@@ -97,11 +97,12 @@ def update_forecasts(now, index, news, quakes):
             "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None})
         # Sismo M6+ em 7 dias: prior global ~0,35/dia, ajustado pela taxa observada
         obs = [s["m6"] for s in series]
-        rate = 0.65 * 0.35 + 0.35 * (sum(obs) / len(obs)) if obs else 0.35
+        bf = (state.get("backfill") or {}).get("m6_per_day")
+        rate = bf if bf else (0.65 * 0.35 + 0.35 * (sum(obs) / len(obs)) if obs else 0.35)
         forecasts.append({
             "id": f"sismo7-{today}", "created": now.isoformat(), "horizon_days": 7,
             "question": "Pelo menos um sismo M6+ no mundo nos próximos 7 dias?",
-            "prob": _clamp(1 - math.exp(-rate * 7)), "baseline": _clamp(1 - math.exp(-0.35 * 7)),
+            "prob": _clamp(1 - math.exp(-rate * 7)), "baseline": _clamp(1 - math.exp(-(bf or 0.35) * 7)),
             "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None,
             "watch_m6_from": now.isoformat()})
         if anomalies:
@@ -130,6 +131,56 @@ def update_forecasts(now, index, news, quakes):
         "resolved": len(done), "open": len(forecasts) - len(done),
         "brier": round(sum(f["brier"] for f in done) / len(done), 4) if done else None,
         "brier_baseline": round(sum(f["brier_baseline"] for f in done) / len(done), 4) if done else None}
+
+def backfill():
+    """Preenche retroativamente 180 dias: USGS, mercados e CISA têm arquivo público.
+    GDELT histórico fica pendente enquanto a API limitar pedidos."""
+    if state.get("backfill"):
+        return
+    from collections import Counter
+    daily = {}
+    def day(d):
+        return daily.setdefault(d, {"date": d, "m6": 0, "quakes45": 0, "kev": 0, "spx_chg": None})
+    try:
+        end = datetime.now(timezone.utc).date()
+        start = end - timedelta(days=180)
+        d = fetch_json("https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson"
+                       f"&starttime={start}&endtime={end}&minmagnitude=4.5&limit=20000", timeout=60)
+        for f in d.get("features", []):
+            dt = datetime.fromtimestamp(f["properties"]["time"] / 1000, timezone.utc).date().isoformat()
+            day(dt)["quakes45"] += 1
+            if f["properties"]["mag"] >= 6:
+                day(dt)["m6"] += 1
+    except Exception as e:
+        state.setdefault("errors", []).append(f"Backfill USGS: {e}")
+    try:
+        d = fetch_json("https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=6mo&interval=1d", timeout=30)
+        r = d["chart"]["result"][0]
+        closes = r["indicators"]["quote"][0]["close"]
+        prev = None
+        for ts, close in zip(r["timestamp"], closes):
+            if close is None:
+                continue
+            dt = datetime.fromtimestamp(ts, timezone.utc).date().isoformat()
+            if prev:
+                day(dt)["spx_chg"] = round((close - prev) / prev * 100, 3)
+            prev = close
+    except Exception as e:
+        state.setdefault("errors", []).append(f"Backfill mercados: {e}")
+    try:
+        d = fetch_json("https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json", timeout=30)
+        for v in d.get("vulnerabilities", []):
+            if v.get("dateAdded"):
+                day(v["dateAdded"])["kev"] += 1
+    except Exception as e:
+        state.setdefault("errors", []).append(f"Backfill CISA: {e}")
+    cutoff = (datetime.now(timezone.utc).date() - timedelta(days=180)).isoformat()
+    rows = [daily[k] for k in sorted(daily) if k >= cutoff]
+    if rows:
+        state["backfill"] = {"days": len(rows), "from": rows[0]["date"], "to": rows[-1]["date"],
+                             "m6_total": sum(r["m6"] for r in rows),
+                             "m6_per_day": round(sum(r["m6"] for r in rows) / max(1, len(rows)), 3),
+                             "daily": rows}
 
 def collect():
     errors = []
@@ -257,6 +308,10 @@ def loop():
     try:
         with open(CACHE_FILE) as f:
             state.update(json.load(f))
+    except Exception:
+        pass
+    try:
+        backfill()
     except Exception:
         pass
     while True:
@@ -443,7 +498,8 @@ async function load(){
  document.getElementById('cyber').innerHTML=d.cyber.map(c=>`<li><b>${esc(c.cve)}</b> ${esc(c.vendor)}: ${esc(c.name)}${c.ransomware?' <span class="m6">[RANSOMWARE]</span>':''} <span class="small">${esc(c.added)}</span></li>`).join('')||'<li>Sem dados.</li>';
 
  const fs=d.forecast_score||{};
- document.getElementById('fscore').textContent=fs.resolved?`Resolvidas: ${fs.resolved} · Brier ${fs.brier} vs linha de base ${fs.brier_baseline} · em aberto: ${fs.open}`:`Em aberto: ${fs.open||0} · ainda sem previsões resolvidas para pontuar.`;
+ const bf=d.backfill; if(bf)document.getElementById('fscore').textContent=`Base histórica retroativa: ${bf.days} dias (${bf.from} a ${bf.to}), ${bf.m6_total} sismos M6+ (${bf.m6_per_day}/dia). `;
+ document.getElementById('fscore').textContent+=fs.resolved?`Resolvidas: ${fs.resolved} · Brier ${fs.brier} vs linha de base ${fs.brier_baseline} · em aberto: ${fs.open}`:`Em aberto: ${fs.open||0} · ainda sem previsões resolvidas para pontuar.`;
  document.getElementById('forecasts').innerHTML=(d.forecasts||[]).slice(-15).reverse().map(f=>`<li><b>${Math.round(f.prob*100)}%</b> ${esc(f.question)} <span class="small">base ${Math.round(f.baseline*100)}% · criada ${new Date(f.created).toLocaleDateString('pt-PT')} · resolve ${new Date(f.resolve_at).toLocaleDateString('pt-PT')}${f.outcome===null?'':f.outcome?' · <span class="up">ACONTECEU</span>':' · <span class="down">NÃO ACONTECEU</span>'}</span></li>`).join('')||'<li>Sem previsões ainda.</li>';
  document.getElementById('anomalies').innerHTML=(d.anomalies||[]).map(a=>`<li><b>${esc(a.country)}</b>: ${a.today} manchetes de conflito${a.z===null?' <span class="small">(linha de base a formar)</span>':` <span class="${a.z>=2?'m6':a.z>=1?'m5':''}">z=${a.z}</span>`}</li>`).join('')||'<li>Sem países nas manchetes atuais.</li>';
  if(d.tension_percentile!=null)document.getElementById('tlevel').textContent+=' · percentil '+d.tension_percentile+' do histórico';
