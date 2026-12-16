@@ -55,11 +55,11 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 .week{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px;margin-top:8px}
 .day{border:1px solid rgba(0,255,136,.35);border-radius:10px;padding:12px 8px;text-align:center;background:rgba(0,255,136,.04)}
 .dname{text-transform:capitalize;font-weight:700;margin-top:4px}.dtemp{font-size:22px;font-weight:800;color:#00ff88}
-@media(min-width:1500px){body{font-size:19px}.wrap{max-width:1900px}h1{font-size:34px}.tabs button{font-size:19px;padding:14px 22px}.card h2{font-size:21px}li{font-size:18px;line-height:1.55}.small{font-size:15px}.big{font-size:84px}}
-@media(min-width:1500px){canvas{width:100%;height:auto}}
+@media(min-width:1100px){body{font-size:19px}.wrap{max-width:1900px}h1{font-size:34px}.tabs button{font-size:19px;padding:14px 22px}.card h2{font-size:21px}li{font-size:18px;line-height:1.55}.small{font-size:15px}.big{font-size:84px}}
+@media(min-width:1100px){canvas{width:100%;height:auto}}
 
 /* modo TV: tudo visível sem scroll */
-@media(min-width:1500px){
+@media(min-width:1100px){
  html,body{height:100%;overflow:hidden;scrollbar-width:none}
  ::-webkit-scrollbar{display:none}
  .wrap{height:100vh;max-width:none;width:100%;display:flex;flex-direction:column;padding:14px 28px 34px;box-sizing:border-box}
@@ -73,16 +73,16 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
  ul{margin:4px 0;padding-left:18px}
  li{font-size:16px;line-height:1.42;margin:2px 0}
  .small{font-size:13px}
- #map{max-height:52vh}
- #radar{max-height:46vh;width:auto;max-width:100%}
- .week{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}.week .day{padding:6px 8px;font-size:14px}.week .day svg{width:34px;height:34px}.dtemp{font-size:19px}
+ #map{width:100%;height:auto;aspect-ratio:2/1;max-height:62vh;object-fit:contain}
+ #radar{width:100%;height:auto;max-height:40vh;object-fit:contain}
+ .week{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}.week .day{padding:4px 6px;font-size:12px;line-height:1.3}.week .day svg{width:26px;height:26px}.dtemp{font-size:16px}.week .small{font-size:11px}
  #errors{position:fixed;left:28px;right:28px;bottom:8px;margin:0}
 }
 :focus-visible{outline:3px solid #00e5ff;outline-offset:2px}
 </style></head><body><div class="wrap">
 <header>
 <div class="headrow"><div><h1>&gt; MIMIR // OSINT<span class="cur">_</span></h1><div class="sub" id="sub">A ligar às fontes…</div></div>
-<button class="refresh" onclick="load()">[ ATUALIZAR ]</button></div>
+<button class="refresh" id="sentinel" onclick="toggleSentinel()">[ SENTINELA ]</button> <button class="refresh" onclick="load()">[ ATUALIZAR ]</button></div>
 <div class="tabs" id="tabs">
 <button data-tab="geral" class="on" onclick="tab('geral')">Visão geral</button>
 <button data-tab="noticias" onclick="tab('noticias')">Manchetes</button>
@@ -102,7 +102,14 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <p class="small">Evolução do índice nas recolhas guardadas. Índice transparente, calculado só dos dados recolhidos. Não é uma previsão.</p></div>
 <div class="card" style="margin-bottom:14px"><h2 id="emtitle">Localização e risco de emergência</h2><div id="emergency"></div></div>
 <div class="card span2"><h2>Mapa mundial de eventos</h2>
-<canvas id="map" width="960" height="480" style="cursor:grab;touch-action:none"></canvas>
+<div style="display:flex;gap:14px;flex-wrap:wrap;margin:6px 0">
+<label class="small"><input type="checkbox" id="lay-quakes" checked onchange="drawMap(DATA)"> Sismos</label>
+<label class="small"><input type="checkbox" id="lay-alerts" checked onchange="drawMap(DATA)"> Alertas</label>
+<label class="small"><input type="checkbox" id="lay-mil" checked onchange="drawMap(DATA)"> Aviões militares</label>
+<label class="small"><input type="checkbox" id="lay-ships" checked onchange="drawMap(DATA)"> Navios</label>
+<label class="small">Linha do tempo <input type="range" id="timeline" min="0" max="100" value="100" oninput="timelineMove(this.value)" style="vertical-align:middle"> <span id="timeline-label">agora</span></label>
+</div>
+<canvas id="map" width="1600" height="800" style="cursor:grab;touch-action:none"></canvas>
 <div id="mapinfo" style="display:none;margin-top:10px;border:1px solid var(--cyan);border-radius:6px;padding:12px;font-size:13.5px;line-height:1.6;background:rgba(0,229,255,.06)"></div>
 <div style="margin-top:8px"><button id="mapreset" class="refresh" style="min-height:38px;padding:6px 14px">[ REPOR MAPA ]</button>
 <span class="small"> roda do rato ou pinça para zoom · arrastar para mover · tocar num objeto para detalhes</span></div>
@@ -156,11 +163,11 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 
 <section class="panel" id="panel-portugal">
 <div class="card" style="margin-bottom:14px"><h2>Previsão 5 dias</h2><div id="forecast5"></div>
-<p class="small">Dados Open-Meteo: temperaturas, probabilidade e quantidade de chuva, vento máximo, índice UV e nascer/pôr do sol.</p></div>
+</div>
 
 <div class="grid" style="margin-top:14px">
-<div class="card span2"><h2>Radar de precipitação // Portugal continental</h2>
-<canvas id="radar" width="960" height="680"></canvas>
+<div class="card span2"><h2 id="radartitle">Radar de precipitação</h2>
+<canvas id="radar" width="960" height="420"></canvas>
 <div style="margin-top:10px"><button id="radarplay" class="refresh" style="min-height:38px;padding:6px 14px">[ ANIMAR ]</button>
 <span class="small" id="radartime"></span></div>
 <p class="small">Radar RainViewer, imagens de 10 em 10 minutos. Verde a vermelho: chuva fraca a intensa.</p></div>
@@ -175,7 +182,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <div class="card"><h2>Opções // Mimir</h2>
 <p class="small">País, cidade e unidade de temperatura. A língua das manchetes define-se no separador Manchetes. Tudo fica guardado neste browser.</p>
 <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px;align-items:center">
-<label class="small">País <input id="focountry" list="countrylist" placeholder="pesquisar país…" onchange="pickCountry(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit;min-width:160px"><datalist id="countrylist"></datalist></label>
+<label class="small">País <input id="focountry" list="countrylist" placeholder="pesquisar país…" oninput="pickCountry(this.value)" onchange="pickCountry(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit;min-width:160px"><datalist id="countrylist"></datalist></label>
 <label class="small">Cidade <input id="focity" list="citylist" placeholder="pesquisar cidade…" oninput="searchCity(this.value)" onchange="pickCity(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit;min-width:180px"><datalist id="citylist"></datalist></label>
 <label class="small">Temperatura <select id="unit" onchange="setUnit(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit"><option value="c">°C</option><option value="f">°F</option></select></label>
 <span class="small" id="localdate"></span>
@@ -265,7 +272,7 @@ let UNIT=localStorage.getItem('mimir-unit')||'c';
 const temp=c=>UNIT==='f'?Math.round(c*9/5+32)+'°F':Math.round(c)+'°C';
 function setUnit(v){UNIT=v;localStorage.setItem('mimir-unit',v);if(DATA)renderClimate();}
 function pickCountry(v){if(FOCUS[v])setFocusCountry(v);}
-function setFocusCountry(v){FCOUNTRY=v;localStorage.setItem('mimir-country',v);FCITY=FOCUS[v].cities[0][0];CITYCOORDS=null;localStorage.removeItem('mimir-coords');localStorage.setItem('mimir-city',FCITY);renderClimate();}
+function setFocusCountry(v){FCOUNTRY=v;setTimeout(drawRadar,100);localStorage.setItem('mimir-country',v);FCITY=FOCUS[v].cities[0][0];CITYCOORDS=null;localStorage.removeItem('mimir-coords');localStorage.setItem('mimir-city',FCITY);renderClimate();}
 let CITYCOORDS=JSON.parse(localStorage.getItem('mimir-coords')||'null');
 let cityResults=[];
 async function searchCity(q){
@@ -276,7 +283,7 @@ async function searchCity(q){
   document.getElementById('citylist').innerHTML=cityResults.map(c=>`<option value="${esc(c.name)}">${esc(c.admin1||'')} · ${esc(c.country||'')} · ${c.population?c.population.toLocaleString('pt-PT')+' hab.':''}</option>`).join('');
  }catch(e){}
 }
-function pickCity(name){
+function pickCity(name){setTimeout(drawRadar,100);
  const c=cityResults.find(x=>x.name===name);
  if(c){FCITY=c.name;CITYCOORDS=[c.latitude,c.longitude];const byCc=Object.keys(FOCUS).find(k=>FOCUS[k].cc===c.country_code);if(byCc&&byCc!==FCOUNTRY){FCOUNTRY=byCc;localStorage.setItem('mimir-country',byCc);} localStorage.setItem('mimir-city',FCITY);localStorage.setItem('mimir-coords',JSON.stringify(CITYCOORDS));renderClimate();}
 }
@@ -294,7 +301,7 @@ async function renderClimate(){
   const u=`https://api.open-meteo.com/v1/forecast?latitude=${city[1]}&longitude=${city[2]}&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code,precipitation&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,weather_code,wind_speed_10m_max,uv_index_max,sunrise,sunset&timezone=${encodeURIComponent(f.tz)}&forecast_days=5`;
   const d=await (await fetch(u)).json();const c=d.current,dy=d.daily;
   const WMO={0:'Céu limpo',1:'Pouco nublado',2:'Parcialmente nublado',3:'Nublado',45:'Nevoeiro',48:'Nevoeiro',51:'Chuvisco',53:'Chuvisco',55:'Chuvisco forte',61:'Chuva fraca',63:'Chuva',65:'Chuva forte',71:'Neve fraca',73:'Neve',75:'Neve forte',80:'Aguaceiros',81:'Aguaceiros',82:'Aguaceiros fortes',95:'Trovoada',96:'Trovoada com granizo',99:'Trovoada com granizo'};
-  document.getElementById('forecast5').innerHTML=`<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">${wicon(c.weather_code,56)}<div><b style="font-size:26px">${temp(c.temperature_2m)}</b> <span>${esc(city[0])} · ${WMO[c.weather_code]||''}</span><div class="small">sensação ${temp(c.apparent_temperature)} · humidade ${c.relative_humidity_2m}% · vento ${Math.round(c.wind_speed_10m)} km/h · chuva ${c.precipitation} mm</div></div></div><div class="week">`+dy.time.map((dt,i)=>`<div class="day">${wicon(dy.weather_code[i],52)}<div class="dname">${new Date(dt+'T12:00').toLocaleDateString(loc,{weekday:'short'})}</div><div class="dtemp">${temp(dy.temperature_2m_max[i])} <span class="small">${temp(dy.temperature_2m_min[i])}</span></div><div class="small">${WMO[dy.weather_code[i]]||''}</div><div class="small">chuva ${dy.precipitation_probability_max[i]??'—'}%${dy.precipitation_sum[i]?` · ${dy.precipitation_sum[i]} mm`:''}<br>vento ${Math.round(dy.wind_speed_10m_max[i])} km/h · UV ${Math.round(dy.uv_index_max[i])}<br>sol ${dy.sunrise[i].slice(-5)}–${dy.sunset[i].slice(-5)}</div></div>`).join('')+'</div>';
+  document.getElementById('forecast5').innerHTML='<div class="week">'+dy.time.map((dt,i)=>`<div class="day" style="display:flex;gap:10px;text-align:left;align-items:center"><div style="text-align:center">${wicon(dy.weather_code[i],40)}<div class="dname">${new Date(dt+'T12:00').toLocaleDateString(loc,{weekday:'short'})}</div><div class="dtemp">${temp(dy.temperature_2m_max[i])} <span class="small">${temp(dy.temperature_2m_min[i])}</span></div></div><div class="small">chuva ${dy.precipitation_probability_max[i]??'—'}%${dy.precipitation_sum[i]?` · ${dy.precipitation_sum[i]} mm`:''}<br>vento ${Math.round(dy.wind_speed_10m_max[i])} km/h<br>UV ${Math.round(dy.uv_index_max[i])}<br>sol ${dy.sunrise[i].slice(-5)}–${dy.sunset[i].slice(-5)}</div></div>`).join('')+'</div>';
  }catch(e){document.getElementById('forecast5').innerHTML='<p class="small">Sem ligação ao Open-Meteo neste browser. Se usas Brave, baixa os Shields para este site, ou tenta recarregar.</p>';}
  // risco de emergência local
  if(DATA){
@@ -345,6 +352,26 @@ async function translateTitles(list){
  try{localStorage.setItem('osint-tr',JSON.stringify(Object.fromEntries(Object.entries(TRCACHE).slice(-300))));}catch(e){}
  renderNews(true);
 }
+
+// modo sentinela: roda separadores
+let SENTINEL=null;
+function toggleSentinel(){
+ const btn=document.getElementById('sentinel');
+ if(SENTINEL){clearInterval(SENTINEL);SENTINEL=null;btn.textContent='[ SENTINELA ]';return;}
+ const tabs=['geral','noticias','desastres','mercados','ciber','previsoes','portugal'];
+ let i=0;btn.textContent='[ PARAR ]';
+ SENTINEL=setInterval(()=>{tab(tabs[i%tabs.length]);i++;},30000);
+ tab(tabs[0]);i=1;
+}
+document.addEventListener('keydown',e=>{if(SENTINEL&&e.key!=='F5')toggleSentinel();});
+// linha do tempo sobre o histórico do índice
+function timelineMove(v){
+ const h=(DATA&&DATA.history)||[];if(!h.length)return;
+ const idx=Math.min(h.length-1,Math.floor(v/100*h.length));
+ const point=h[idx];
+ document.getElementById('timeline-label').textContent=v>=100?'agora':new Date(point.t||point.time||Date.now()).toLocaleString('pt-PT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+' · índice '+(point.index??point.v??'—');
+}
+
 function tab(id){ if(id==='ciber')setTimeout(drawCyber,30);
  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===id));
  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('on',p.id==='panel-'+id));
@@ -370,7 +397,7 @@ function drawMap(d){
   if(info)HITS.push({x:px,y:py,r:Math.max(r,9),info});};
  // Trajetos militares: percorrido a cheio, estimado a tracejado (rumo + velocidade, 30 min)
  const tracks=d.mil_tracks||{};
- (d.mil||[]).forEach(a=>{
+ (document.getElementById('lay-mil').checked?(d.mil||[]):[]).forEach(a=>{
   const pts=tracks[a.hex]||[];
   if(pts.length>1){x.strokeStyle='rgba(0,229,255,.55)';x.lineWidth=1.4;x.beginPath();
    pts.forEach(([lat,lon],i)=>{const[px,py]=proj(lat,lon,W,H);i?x.lineTo(px,py):x.moveTo(px,py);});
@@ -381,7 +408,7 @@ function drawMap(d){
    const[px,py]=proj(a.lat,a.lon,W,H),[qx,qy]=proj(lat2,lon2,W,H);
    x.strokeStyle='rgba(0,229,255,.8)';x.setLineDash([5,5]);x.beginPath();x.moveTo(px,py);x.lineTo(qx,qy);x.stroke();x.setLineDash([]);}
  });
- (d.ships||[]).forEach(a=>{
+ (document.getElementById('lay-ships').checked?(d.ships||[]):[]).forEach(a=>{
   const pts=(d.ship_tracks||{})[String(a.mmsi)]||[];
   if(pts.length>1){x.strokeStyle='rgba(140,180,255,.5)';x.lineWidth=1.2;x.beginPath();
    pts.forEach(([lat,lon],i)=>{const[px,py]=proj(lat,lon,W,H);i?x.lineTo(px,py):x.moveTo(px,py);});
@@ -391,13 +418,13 @@ function drawMap(d){
    const[px,py]=proj(a.lat,a.lon,W,H),[qx,qy]=proj(lat2,lon2,W,H);
    x.strokeStyle='rgba(140,180,255,.85)';x.setLineDash([5,5]);x.beginPath();x.moveTo(px,py);x.lineTo(qx,qy);x.stroke();x.setLineDash([]);}
  });
- (d.ships||[]).forEach(a=>dot(a.lat,a.lon,a.kind==='Militar'?3.4:2.4,a.kind==='Militar'?'#ff3355':a.kind==='Luxo'?'#ffd700':'#8cb4ff',
+ (document.getElementById('lay-ships').checked?(d.ships||[]):[]).forEach(a=>dot(a.lat,a.lon,a.kind==='Militar'?3.4:2.4,a.kind==='Militar'?'#ff3355':a.kind==='Luxo'?'#ffd700':'#8cb4ff',
   `<b>⚓ ${esc(a.name||a.mmsi)}</b> [${esc(a.kind||'')}] ${esc(a.flag)}<br>Zona: ${esc(a.zone||'')}${a.length?' · '+a.length+' m':''}<br>Velocidade: ${a.sog} kt · Rumo: ${a.cog!=null?Math.round(a.cog)+'°':'—'}${a.dest?'<br>Destino: '+esc(a.dest):''}<br><span class="small">Linha cheia: trajeto percorrido · tracejado: estimado 2 h · AIS Open Waters</span>`));
- (d.mil||[]).forEach(a=>dot(a.lat,a.lon,2.6,'#00e5ff',
+ (document.getElementById('lay-mil').checked?(d.mil||[]):[]).forEach(a=>dot(a.lat,a.lon,2.6,'#00e5ff',
   `<b>✈ ${esc(a.flight||a.hex||'Militar')}</b> ${esc(a.type)}<br>Altitude: ${a.alt??'—'} ft · Velocidade: ${a.gs?Math.round(a.gs)+' kt':'—'} · Rumo: ${a.track!=null?Math.round(a.track)+'°':'—'}<br><span class="small">Linha cheia: trajeto percorrido · tracejado: estimado 30 min</span>`));
  d.events.forEach(e=>dot(e.lat,e.lon,3,'#00ff88',`<b>${esc(e.title)}</b><br><span class="small">${esc(e.cat)} · NASA EONET</span>`));
- d.alerts.forEach(a=>dot(a.lat,a.lon,5,'#ff3355',`<b>Alerta ${esc((a.level||'').toUpperCase())}</b><br>${esc(a.title)}<br><span class="small">GDACS</span>`));
- d.quakes.forEach(q=>dot(q.lat,q.lon,Math.max(2,(q.mag-4)*3),'#ffb300',
+ (document.getElementById('lay-alerts').checked?d.alerts:[]).forEach(a=>dot(a.lat,a.lon,5,'#ff3355',`<b>Alerta ${esc((a.level||'').toUpperCase())}</b><br>${esc(a.title)}<br><span class="small">GDACS</span>`));
+ (document.getElementById('lay-quakes').checked?d.quakes:[]).forEach(q=>dot(q.lat,q.lon,Math.max(2,(q.mag-4)*3),'#ffb300',
   `<b>Sismo M${q.mag}</b> ${esc(q.place)}<br><span class="small">${rel(q.time)}${q.tsunami?' · TSUNAMI':''} · USGS</span>`));
 }
 function mapInfo(html){const el=document.getElementById('mapinfo');el.innerHTML=html;el.style.display=html?'block':'none';}
@@ -437,7 +464,9 @@ let RADAR_I=0,RADAR_TIMER=null;
 function drawRadar(){
  const d=DATA;if(!d||!d.radar)return;
  const cv=document.getElementById('radar'),x=cv.getContext('2d'),W=cv.width,H=cv.height;
- const LON0=-12.5,LON1=-5.2,LAT0=35.8,LAT1=43.6;
+ const _f=FOCUS[FCOUNTRY]||FOCUS['Portugal'];const _c=_f.cities[0];
+ const _span=FCOUNTRY==='Portugal'?28:24;
+ const LON0=_c[2]-_span/2,LON1=_c[2]+_span/2,LAT0=_c[1]-7,LAT1=_c[1]+7;
  const px=lon=>(lon-LON0)/(LON1-LON0)*W, py=lat=>(LAT1-lat)/(LAT1-LAT0)*H;
  x.fillStyle='#02100a';x.fillRect(0,0,W,H);
  x.fillStyle='#0a2e1c';x.strokeStyle='rgba(0,255,136,.6)';
@@ -445,8 +474,9 @@ function drawRadar(){
  const frames=d.radar.frames;if(!frames.length)return;
  RADAR_I=Math.min(RADAR_I,frames.length-1);
  const f=frames[RADAR_I];
+ document.getElementById('radartitle').textContent='Radar de precipitação // '+FCOUNTRY;
  document.getElementById('radartime').textContent=' imagem das '+new Date(f.time*1000).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'});
- const z=7,n=2**z;
+ const z=6,n=2**z;
  const tx=lon=>Math.floor((lon+180)/360*n);
  const ty=lat=>Math.floor((1-Math.log(Math.tan(lat*Math.PI/180)+1/Math.cos(lat*Math.PI/180))/Math.PI)/2*n);
  const lonOf=t=>t/n*360-180;
