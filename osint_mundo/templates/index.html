@@ -88,6 +88,11 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 
 <section class="panel" id="panel-noticias">
 <div class="card"><h2>Manchetes // últimas 24 h</h2>
+<div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px;align-items:center">
+<label class="small">Língua <select id="lang" onchange="setLang(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit">
+<option value="orig">Original</option><option value="pt">Português</option><option value="en">English</option></select></label>
+<label class="small">País <select id="country" onchange="COUNTRY=this.value;renderNews()" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit"><option value="">Todos</option></select></label>
+</div>
 <input type="search" id="q" placeholder="> pesquisar manchetes…" oninput="renderNews()">
 <div class="filters" id="filters"></div><ul id="news"></ul></div>
 </section>
@@ -208,7 +213,24 @@ function levelColor(v){ // azul -> verde -> amarelo -> laranja -> vermelho
 }
 
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let DATA=null,CAT='Todas';
+let DATA=null,CAT='Todas',COUNTRY='',LANG=localStorage.getItem('osint-lang')||'orig';
+const TRCACHE=JSON.parse(localStorage.getItem('osint-tr')||'{}');
+function setLang(v){LANG=v;localStorage.setItem('osint-lang',v);renderNews();}
+async function translateTitles(list){
+ if(LANG==='orig')return;
+ const pair=LANG==='pt'?'en|pt':'pt|en';
+ for(const n of list){
+  const key=LANG+':'+n.title;
+  if(TRCACHE[key]){n._shown=TRCACHE[key];continue;}
+  try{
+   const r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(n.title.slice(0,450))+'&langpair='+pair);
+   const j=await r.json();const t=j&&j.responseData&&j.responseData.translatedText;
+   if(t&&!/QUERY LENGTH|INVALID|MYMEMORY WARNING/i.test(t)){TRCACHE[key]=t;n._shown=t;}
+  }catch(e){}
+ }
+ try{localStorage.setItem('osint-tr',JSON.stringify(Object.fromEntries(Object.entries(TRCACHE).slice(-300))));}catch(e){}
+ renderNews(true);
+}
 function tab(id){ if(id==='ciber')setTimeout(drawCyber,30);
  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===id));
  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('on',p.id==='panel-'+id));
@@ -331,12 +353,17 @@ function drawSpark(hist){
  vals.forEach((v,i)=>{const px=i/(vals.length-1)*590+5,py=84-(v-mn)/(mx-mn)*76;i?x.lineTo(px,py):x.moveTo(px,py);});
  x.stroke();
 }
-function renderNews(){
+function renderNews(skipTr){
  const cats=['Todas',...new Set(DATA.news.map(n=>n.cat))];
  document.getElementById('filters').innerHTML=cats.map(c=>`<button class="${c===CAT?'on':''}" onclick="CAT='${c}';renderNews()">${c}</button>`).join('');
+ const countries=[...new Set(DATA.news.map(n=>n.country).filter(Boolean))].sort();
+ const csel=document.getElementById('country');
+ if(csel.options.length!==countries.length+1){csel.innerHTML='<option value="">Todos</option>'+countries.map(c=>`<option ${c===COUNTRY?'selected':''}>${esc(c)}</option>`).join('');}
+ document.getElementById('lang').value=LANG;
  const q=(document.getElementById('q').value||'').toLowerCase();
- const list=DATA.news.filter(n=>(CAT==='Todas'||n.cat===CAT)&&(!q||n.title.toLowerCase().includes(q))).slice(0,40);
- document.getElementById('news').innerHTML=list.map(n=>`<li><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a> <span class="small">[${esc(n.cat)} · ${esc(n.domain||'')} ${esc(n.country||'')}]</span></li>`).join('')||'<li>Sem manchetes para este filtro.</li>';
+ const list=DATA.news.filter(n=>(CAT==='Todas'||n.cat===CAT)&&(!COUNTRY||n.country===COUNTRY)&&(!q||n.title.toLowerCase().includes(q))).slice(0,40);
+ document.getElementById('news').innerHTML=list.map(n=>`<li><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(LANG==='orig'?n.title:(n._shown||n.title))}</a> <span class="small">[${esc(n.cat)} · ${esc(n.domain||'')} ${esc(n.country||'')}]</span></li>`).join('')||'<li>Sem manchetes para este filtro.</li>';
+ if(!skipTr&&LANG!=='orig')translateTitles(list);
 }
 async function load(){
  try{DATA=await (await fetch('/api')).json();}catch(e){document.getElementById('sub').textContent='> sem ligação ao Pi. A tentar outra vez…';return;}
