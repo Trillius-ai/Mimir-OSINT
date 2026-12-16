@@ -1,6 +1,7 @@
 # Mimir OSINT — imagem própria, sem dependências externas.
-# Multi-arch (arm64 no Pi, amd64 no CI): python:3.12-slim cobre ambas.
-FROM python:3.12-slim
+# Multi-arch (arm64 no Pi, amd64 no CI). Alpine: app só usa biblioteca
+# padrão, imagem ~3x mais pequena que a slim.
+FROM python:3.12-alpine
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -13,8 +14,9 @@ WORKDIR /app
 # Utilizador não-root. O entrypoint arranca como root só para acertar
 # permissões do volume /data (no Pi o cache.json antigo é de root) e
 # depois baixa para este utilizador antes de correr a app.
-RUN groupadd --gid 10001 app \
-    && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin app \
+RUN apk add --no-cache tzdata \
+    && addgroup -g 10001 app \
+    && adduser -u 10001 -G app -H -s /sbin/nologin app \
     && mkdir -p /data \
     && chown app:app /data
 
