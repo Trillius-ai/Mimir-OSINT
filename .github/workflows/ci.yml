@@ -33,7 +33,7 @@ jobs:
           docker version || true
           if ! docker build -t osint-mundo:local . > /tmp/build.log 2>&1; then
             tail -20 /tmp/build.log
-            echo "::error::$(tail -5 /tmp/build.log | tr '\n' ' ')"
+            echo "::error::$(tail -12 /tmp/build.log | tr '\n' ' ')"
             exit 1
           fi
           tail -5 /tmp/build.log
