@@ -104,6 +104,8 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <div class="card"><h2>Sismos M4.5+ // USGS</h2><ul id="quakes"></ul></div>
 <div class="card"><h2>Alertas // GDACS</h2><ul id="alerts"></ul></div>
 <div class="card"><h2>Eventos naturais // NASA EONET</h2><ul id="events"></ul></div>
+<div class="card"><h2>Sismos Europa // EMSC</h2><ul id="emsc"></ul></div>
+<div class="card"><h2>Cortes de internet // IODA</h2><ul id="ioda"></ul><p class="small">Países com maior pontuação de interrupção nas últimas 24 h. Cortes nacionais são sinal clássico de crise ou repressão.</p></div>
 </div></section>
 
 <section class="panel" id="panel-mercados">
@@ -272,7 +274,7 @@ async function renderClimate(){
   const d=await (await fetch(u)).json();const c=d.current,dy=d.daily;
   const WMO={0:'Céu limpo',1:'Pouco nublado',2:'Parcialmente nublado',3:'Nublado',45:'Nevoeiro',48:'Nevoeiro',51:'Chuvisco',53:'Chuvisco',55:'Chuvisco forte',61:'Chuva fraca',63:'Chuva',65:'Chuva forte',71:'Neve fraca',73:'Neve',75:'Neve forte',80:'Aguaceiros',81:'Aguaceiros',82:'Aguaceiros fortes',95:'Trovoada',96:'Trovoada com granizo',99:'Trovoada com granizo'};
   document.getElementById('forecast5').innerHTML=`<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">${wicon(c.weather_code,56)}<div><b style="font-size:26px">${temp(c.temperature_2m)}</b> <span>${esc(city[0])} · ${WMO[c.weather_code]||''}</span><div class="small">sensação ${temp(c.apparent_temperature)} · humidade ${c.relative_humidity_2m}% · vento ${Math.round(c.wind_speed_10m)} km/h · chuva ${c.precipitation} mm</div></div></div><div class="week">`+dy.time.map((dt,i)=>`<div class="day">${wicon(dy.weather_code[i],52)}<div class="dname">${new Date(dt+'T12:00').toLocaleDateString(loc,{weekday:'short'})}</div><div class="dtemp">${temp(dy.temperature_2m_max[i])} <span class="small">${temp(dy.temperature_2m_min[i])}</span></div><div class="small">${WMO[dy.weather_code[i]]||''}</div><div class="small">chuva ${dy.precipitation_probability_max[i]??'—'}%${dy.precipitation_sum[i]?` · ${dy.precipitation_sum[i]} mm`:''}<br>vento ${Math.round(dy.wind_speed_10m_max[i])} km/h · UV ${Math.round(dy.uv_index_max[i])}<br>sol ${dy.sunrise[i].slice(-5)}–${dy.sunset[i].slice(-5)}</div></div>`).join('')+'</div>';
- }catch(e){}
+ }catch(e){document.getElementById('forecast5').innerHTML='<p class="small">Sem ligação ao Open-Meteo neste browser. Se usas Brave, baixa os Shields para este site, ou tenta recarregar.</p>';}
  // risco de emergência local
  if(DATA){
   const nearQ=DATA.quakes.map(q=>({...q,km:distKm(city[1],city[2],q.lat,q.lon)})).filter(q=>q.km<800).sort((a,b)=>a.km-b.km);
@@ -453,7 +455,7 @@ function renderNews(skipTr){
  document.getElementById('lang').value=LANG;
  const q=(document.getElementById('q').value||'').toLowerCase();
  const list=DATA.news.filter(n=>(CAT==='Todas'||n.cat===CAT)&&(!COUNTRY||n.country===COUNTRY)&&(!q||n.title.toLowerCase().includes(q))).slice(0,40);
- document.getElementById('news').innerHTML=list.map(n=>`<li><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(LANG==='orig'?n.title:(n._shown||n.title))}</a> <span class="small">[${esc(n.cat)} · ${esc(n.domain||'')} ${esc(n.country||'')}]</span></li>`).join('')||'<li>Sem manchetes para este filtro.</li>';
+ document.getElementById('news').innerHTML=list.map(n=>`<li><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(LANG==='orig'?n.title:(n._shown||n.title))}</a> <span class="small">[${esc(n.cat)} · ${esc(n.domain||'')} ${esc(n.country||'')}]</span> <span style="color:${n.credibility==='corroborada'?'#00ff88':n.credibility==='fonte conhecida'?'#00e5ff':'#ffb300'};font-size:12px">● ${esc(n.credibility||'')}${n.corroboration?` (${n.corroboration} fontes)`:''}</span></li>`).join('')||'<li>Sem manchetes para este filtro.</li>';
  if(!skipTr&&LANG!=='orig')translateTitles(list);
 }
 async function load(){
@@ -493,6 +495,8 @@ async function load(){
  const comp=d.composite||{};
  document.getElementById('composite').textContent=comp.hot?`⚠ ${comp.hot} domínios em anomalia simultânea: ${(comp.domains||[]).join(' · ')}`:'Sem anomalias simultâneas. Linhas de base a formar com as recolhas.';
  document.getElementById('signals').innerHTML=(d.signals||[]).map(sg=>`<li>${esc(sg.name)}: <b>${sg.value}</b>${sg.extra?' <span class="small">'+esc(sg.extra)+'</span>':''}${sg.z===null?' <span class="small">(base a formar)</span>':` <span class="${Math.abs(sg.z)>=2?'m6':Math.abs(sg.z)>=1?'m5':''}">z=${sg.z}</span>`}</li>`).join('')||'<li>Sem sinais ainda.</li>';
+ document.getElementById('emsc').innerHTML=(d.emsc||[]).map(q=>`<li><span class="mag ${q.mag>=6?'m6':q.mag>=5?'m5':''}">M${q.mag}</span> ${esc(q.place||'')} <span class="small">${rel(q.time)}</span></li>`).join('')||'<li>Sem dados EMSC.</li>';
+ document.getElementById('ioda').innerHTML=(d.ioda||[]).map(r=>`<li>${esc(r.country||'')} <span class="small">pontuação ${Math.round(r.score||0).toLocaleString('pt-PT')}</span></li>`).join('')||'<li>Sem cortes relevantes registados.</li>';
  document.getElementById('errors').textContent=d.errors.length?('> fontes com falha: '+d.errors.join(' · ')):'';
 }
 const start=(location.hash||'').slice(1);

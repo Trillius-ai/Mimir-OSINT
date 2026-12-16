@@ -11,6 +11,7 @@ from .config import CACHE_FILE, COLLECT_SECONDS
 from .extra import collect_extra
 from .fetch import fetch, fetch_json
 from .forecast import update_forecasts
+from .credibility import score_news
 from .news import categorize
 from .signals import update_signals
 from .state import lock, state
@@ -56,7 +57,7 @@ def collect():
                                      "domain": domain, "country": "", "cat": categorize(title)})
             except Exception as e:
                 errors.append(f"RSS {domain}: {e}")
-    news = news[:60]
+    news = score_news(news[:60])
     try:
         xml = fetch("https://www.gdacs.org/xml/rss.xml", timeout=25)
         for item in re.findall(r"<item>(.*?)</item>", xml, re.S)[:25]:

@@ -1,5 +1,6 @@
-"""Coletores extra: Polymarket, aeronaves militares e avisos IPMA."""
+"""Coletores extra: Polymarket, aeronaves militares, IPMA, EMSC e IODA."""
 import json
+import time
 
 from .fetch import fetch_json
 
@@ -47,4 +48,21 @@ def collect_extra(errors):
         out["ipma"] = sorted(pt, key=lambda x: {"red": 0, "orange": 1, "yellow": 2}[x["level"]])[:15]
     except Exception as e:
         errors.append(f"IPMA: {e}")
+    try:
+        d = fetch_json("https://www.seismicportal.eu/fdsnws/event/1/query?format=json&limit=20&minmag=4.5&orderby=time", timeout=20)
+        out["emsc"] = [{"mag": f["properties"].get("mag"), "place": f["properties"].get("flynn_region"),
+                        "lat": f["geometry"]["coordinates"][1], "lon": f["geometry"]["coordinates"][0],
+                        "time": f["properties"].get("time")} for f in d.get("features", [])]
+    except Exception as e:
+        errors.append(f"EMSC: {e}")
+    try:
+        now = int(time.time())
+        d = fetch_json(f"https://api.ioda.inetintel.cc.gatech.edu/v2/outages/summary/country?from={now-86400}&until={now}", timeout=25)
+        rows = d.get("data") or []
+        out["ioda"] = sorted(
+            [{"country": r.get("entity", {}).get("name") or r.get("entity", {}).get("code"),
+              "score": r.get("score")} for r in rows if r.get("score")],
+            key=lambda x: -(x["score"] or 0))[:10]
+    except Exception as e:
+        errors.append(f"IODA: {e}")
     return out
