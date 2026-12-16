@@ -20,16 +20,21 @@ def collect_weather(errors):
             d = fetch_json("https://api.open-meteo.com/v1/forecast"
                            f"?latitude={lat}&longitude={lon}"
                            "&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,wind_direction_10m,weather_code,precipitation"
-                           "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code"
-                           "&timezone=Europe%2FLisbon&forecast_days=5", timeout=15)
+                           "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,weather_code,wind_speed_10m_max,uv_index_max,sunrise,sunset"
+                           "&timezone=Europe%2FLisbon&forecast_days=7", timeout=15)
             c, daily = d["current"], d["daily"]
             cities.append({"name": name, "temp": c["temperature_2m"], "feels": c["apparent_temperature"],
                            "hum": c["relative_humidity_2m"], "wind": c["wind_speed_10m"],
                            "wind_dir": c["wind_direction_10m"], "rain": c["precipitation"],
-                           "cond": WMO.get(c["weather_code"], "—"),
+                           "cond": WMO.get(c["weather_code"], "—"), "code": c["weather_code"],
                            "days": [{"date": daily["time"][i], "max": daily["temperature_2m_max"][i],
                                      "min": daily["temperature_2m_min"][i],
                                      "rain_p": daily["precipitation_probability_max"][i],
+                                     "rain_mm": daily["precipitation_sum"][i],
+                                     "wind_max": daily["wind_speed_10m_max"][i],
+                                     "uv": daily["uv_index_max"][i],
+                                     "sunrise": daily["sunrise"][i][-5:], "sunset": daily["sunset"][i][-5:],
+                                     "code": daily["weather_code"][i],
                                      "cond": WMO.get(daily["weather_code"][i], "—")}
                                     for i in range(len(daily["time"]))]})
         except Exception as e:

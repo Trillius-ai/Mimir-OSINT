@@ -52,6 +52,12 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
  .tabs button{padding:11px 12px;font-size:12px}.refresh{width:100%}
  li{font-size:14px}
 }
+.week{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px;margin-top:8px}
+.day{border:1px solid rgba(0,255,136,.35);border-radius:10px;padding:12px 8px;text-align:center;background:rgba(0,255,136,.04)}
+.dname{text-transform:capitalize;font-weight:700;margin-top:4px}.dtemp{font-size:22px;font-weight:800;color:#00ff88}
+@media(min-width:1500px){body{font-size:19px}.wrap{max-width:1900px}h1{font-size:34px}.tabs button{font-size:19px;padding:14px 22px}.card h2{font-size:21px}li{font-size:18px;line-height:1.55}.small{font-size:15px}.big{font-size:84px}}
+@media(min-width:1500px){canvas{width:100%;height:auto}}
+:focus-visible{outline:3px solid #00e5ff;outline-offset:2px}
 </style></head><body><div class="wrap">
 <header>
 <div class="headrow"><div><h1>&gt; ESTADO_DO_MUNDO // OSINT<span class="cur">_</span></h1><div class="sub" id="sub">A ligar às fontes…</div></div>
@@ -63,8 +69,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <button data-tab="mercados" onclick="tab('mercados')">Mercados</button>
 <button data-tab="ciber" onclick="tab('ciber')">Cibersegurança</button>
 <button data-tab="previsoes" onclick="tab('previsoes')">Previsões</button>
-<button data-tab="portugal" onclick="tab('portugal')">Portugal</button>
-<button data-tab="clima" onclick="tab('clima')">Clima</button>
+<button data-tab="portugal" onclick="tab('portugal')">Portugal e Clima</button>
 </div></header>
 
 <section class="panel on" id="panel-geral">
@@ -102,8 +107,12 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 </section>
 
 <section class="panel" id="panel-ciber">
+<div class="grid">
+<div class="card span2"><h2>Mapa de atividade // vulnerabilidades exploradas</h2>
+<canvas id="cybermap" width="960" height="480"></canvas>
+<p class="small">Animação ilustrativa: cada arco liga um centro tecnológico a um alvo, gerado das vulnerabilidades exploradas recentes do catálogo CISA KEV. Não é tráfego de rede real, que não é público; é a visualização dos ataques conhecidos e confirmados.</p></div>
 <div class="card"><h2>Vulnerabilidades exploradas // CISA KEV</h2><ul id="cyber"></ul></div>
-</section>
+</div></section>
 
 
 <section class="panel" id="panel-previsoes">
@@ -117,31 +126,82 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 </div></section>
 
 <section class="panel" id="panel-portugal">
-<div class="grid">
-<div class="card span2"><h2>Avisos meteorológicos // IPMA</h2><ul id="ipma"></ul></div>
-<div class="card"><h2>Sismos perto de Portugal</h2><ul id="ptquakes"></ul>
-<p class="small">Da lista USGS M4.5+, a menos de cerca de 1500 km de Lisboa.</p></div>
-</div></section>
-
-<section class="panel" id="panel-clima">
-<div class="grid">
+<div class="stats" id="cities"></div>
+<div class="grid" style="margin-top:14px">
 <div class="card span2"><h2>Radar de precipitação // Portugal continental</h2>
 <canvas id="radar" width="960" height="680"></canvas>
 <div style="margin-top:10px"><button id="radarplay" class="refresh" style="min-height:38px;padding:6px 14px">[ ANIMAR ]</button>
 <span class="small" id="radartime"></span></div>
 <p class="small">Radar RainViewer, imagens de 10 em 10 minutos. Verde a vermelho: chuva fraca a intensa.</p></div>
-<div class="card"><h2>Avisos // IPMA</h2><ul id="ipma2"></ul></div>
+<div>
+<div class="card"><h2>Avisos meteorológicos // IPMA</h2><ul id="ipma"></ul></div>
+<div class="card" style="margin-top:14px"><h2>Sismos perto de Portugal</h2><ul id="ptquakes"></ul>
+<p class="small">Da lista USGS M4.5+, a menos de cerca de 1500 km de Lisboa.</p></div>
 </div>
-<div class="stats" id="cities" style="margin-top:14px"></div>
-<div class="card"><h2>Previsão 5 dias</h2><div id="forecast5"></div>
-<p class="small">Dados Open-Meteo. Temperaturas máxima/mínima e probabilidade de chuva.</p></div>
+</div>
+<div class="card" style="margin-top:14px"><h2>Previsão da semana</h2><div id="forecast5"></div>
+<p class="small">Dados Open-Meteo: temperaturas, probabilidade e quantidade de chuva, vento máximo, índice UV e nascer/pôr do sol.</p></div>
 </section>
 <p class="err" id="errors"></p>
 </div>
 <script>
+// ícones meteorológicos SVG por código WMO
+function wicon(code,size){
+ size=size||44; const c='#00e5ff',y='#ffd700',g='#9fd8c9';
+ const sun=`<circle cx="22" cy="22" r="9" fill="none" stroke="${y}" stroke-width="3"/>`+[0,45,90,135,180,225,270,315].map(a=>{const r=a*Math.PI/180;return `<line x1="${22+13*Math.cos(r)}" y1="${22+13*Math.sin(r)}" x2="${22+17*Math.cos(r)}" y2="${22+17*Math.sin(r)}" stroke="${y}" stroke-width="3" stroke-linecap="round"/>`}).join('');
+ const cloud=(x,y2)=>`<path d="M${x} ${y2} a8 8 0 1 1 3-15 a10 10 0 0 1 19 3 a7 7 0 0 1-2 12 z" fill="rgba(0,229,255,.12)" stroke="${c}" stroke-width="2.5"/>`;
+ const drops=[16,24,32].map(x=>`<line x1="${x}" y1="34" x2="${x-3}" y2="42" stroke="${c}" stroke-width="3" stroke-linecap="round"/>`).join('');
+ const bolt=`<path d="M24 30 L17 42 h6 L20 50 L31 37 h-7 L28 30 z" fill="${y}"/>`;
+ const snow=[16,24,32].map(x=>`<text x="${x-4}" y="44" fill="#fff" font-size="13">*</text>`).join('');
+ const fog=[30,37,44].map(yy=>`<line x1="10" y1="${yy}" x2="36" y2="${yy}" stroke="${g}" stroke-width="3" stroke-linecap="round"/>`).join('');
+ let inner;
+ if(code===0)inner=sun;
+ else if(code===1||code===2)inner=`<g transform="translate(-6,-8) scale(.75)">${sun}</g>`+cloud(14,36);
+ else if(code===3)inner=cloud(8,34);
+ else if(code===45||code===48)inner=cloud(8,28)+fog;
+ else if(code>=95)inner=cloud(8,30)+bolt;
+ else if(code>=71&&code<=77||code===85||code===86)inner=cloud(8,30)+snow;
+ else if(code>=51)inner=cloud(8,30)+drops;
+ else inner=cloud(8,34);
+ return `<svg width="${size}" height="${size}" viewBox="0 0 48 52" aria-hidden="true">${inner}</svg>`;
+}
+// mapa animado de ciberatividade
+let cyberAnim=null;
+function drawCyber(){
+ const cv=document.getElementById('cybermap'); if(!cv||!DATA)return;
+ const ctx=cv.getContext('2d'),W=cv.width,H=cv.height;
+ const hubs=[[37,-122],[51,0],[52,13],[35,139],[31,121],[55,37],[19,72],[-33,151],[38,-9],[40,-74],[25,55],[-23,-46]];
+ const xy=(lat,lon)=>[(lon+180)/360*W,(90-lat)/180*H];
+ const arcs=[];
+ const n=Math.min(28,Math.max(10,(DATA.cyber||[]).length));
+ for(let i=0;i<n;i++){const a=hubs[i%hubs.length],b=hubs[(i*5+3)%hubs.length];
+  arcs.push({a,b,t:Math.random(),sp:.004+Math.random()*.008,ransom:!!(DATA.cyber[i]&&DATA.cyber[i].ransomware)});}
+ if(cyberAnim)cancelAnimationFrame(cyberAnim);
+ const frame=()=>{
+  ctx.fillStyle='#02120a';ctx.fillRect(0,0,W,H);
+  if(typeof LAND!=='undefined'){ctx.fillStyle='rgba(0,255,136,.10)';ctx.strokeStyle='rgba(0,255,136,.45)';ctx.lineWidth=1;
+   for(const poly of LAND){ctx.beginPath();poly.forEach((pt,i)=>{const[x,y]=xy(pt[1],pt[0]);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.closePath();ctx.fill();ctx.stroke();}}
+  for(const arc of arcs){
+   arc.t+=arc.sp; if(arc.t>1){arc.t=0;arc.b=hubs[Math.floor(Math.random()*hubs.length)];}
+   const[x1,y1]=xy(arc.a[0],arc.a[1]),[x2,y2]=xy(arc.b[0],arc.b[1]);
+   const mx=(x1+x2)/2,my=Math.min(y1,y2)-Math.abs(x2-x1)*.28-20;
+   const col=arc.ransom?'255,51,85':'0,229,255';
+   ctx.strokeStyle=`rgba(${col},.30)`;ctx.lineWidth=1.4;ctx.beginPath();
+   ctx.moveTo(x1,y1);ctx.quadraticCurveTo(mx,my,x2,y2);ctx.stroke();
+   const t=arc.t,px=(1-t)*(1-t)*x1+2*(1-t)*t*mx+t*t*x2,py=(1-t)*(1-t)*y1+2*(1-t)*t*my+t*t*y2;
+   ctx.fillStyle=`rgba(${col},.95)`;ctx.shadowColor=`rgb(${col})`;ctx.shadowBlur=10;
+   ctx.beginPath();ctx.arc(px,py,3,0,7);ctx.fill();ctx.shadowBlur=0;
+   if(t>.92){ctx.strokeStyle=`rgba(${col},${(1-t)*8})`;ctx.beginPath();ctx.arc(x2,y2,(t-.92)*220,0,7);ctx.stroke();}
+  }
+  for(const h of hubs){const[x,y]=xy(h[0],h[1]);ctx.fillStyle='#00ff88';ctx.beginPath();ctx.arc(x,y,2.6,0,7);ctx.fill();}
+  if(document.getElementById('panel-ciber').classList.contains('on'))cyberAnim=requestAnimationFrame(frame);
+ };
+ frame();
+}
+
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let DATA=null,CAT='Todas';
-function tab(id){
+function tab(id){ if(id==='ciber')setTimeout(drawCyber,30);
  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===id));
  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('on',p.id==='panel-'+id));
  location.hash=id;window.scrollTo({top:0});
@@ -305,9 +365,8 @@ async function load(){
  document.getElementById('ipma').innerHTML=(d.ipma||[]).map(w=>`<li><span class="${w.level==='red'?'m6':w.level==='orange'?'m5':''}"><b>${esc(w.level.toUpperCase())}</b></span> ${esc(w.type)} <span class="small">${esc(w.area)} · até ${esc((w.end||'').replace('T',' '))}</span>${w.text?`<br><span class="small">${esc(w.text)}</span>`:''}</li>`).join('')||'<li>Sem avisos ativos.</li>';
  document.getElementById('ptquakes').innerHTML=d.quakes.filter(q=>Math.abs(q.lat-38.7)<13&&Math.abs(q.lon+9.1)<16).map(q=>`<li><span class="mag ${q.mag>=6?'m6':q.mag>=5?'m5':''}">M${q.mag}</span> ${esc(q.place)} <span class="small">${rel(q.time)}</span></li>`).join('')||'<li>Sem sismos M4.5+ perto de Portugal.</li>';
 
- document.getElementById('ipma2').innerHTML=document.getElementById('ipma').innerHTML;
- document.getElementById('cities').innerHTML=(d.weather||[]).map(c=>`<div class="stat"><b>${Math.round(c.temp)}°C</b><span>${esc(c.name)} · ${esc(c.cond)}</span><div class="small">sensação ${Math.round(c.feels)}° · humidade ${c.hum}%<br>vento ${Math.round(c.wind)} km/h · chuva ${c.rain} mm</div></div>`).join('');
- document.getElementById('forecast5').innerHTML=(d.weather||[]).map(c=>`<p style="margin:10px 0"><b>${esc(c.name)}</b><br>`+c.days.map(dd=>`<span class="small">${new Date(dd.date).toLocaleDateString('pt-PT',{weekday:'short'})} ${Math.round(dd.min)}–${Math.round(dd.max)}°C · chuva ${dd.rain_p??'—'}% · ${esc(dd.cond)}</span>`).join('<br>')+'</p>').join('');
+ document.getElementById('cities').innerHTML=(d.weather||[]).map(c=>`<div class="stat">${wicon(c.code,46)}<b>${Math.round(c.temp)}°C</b><span>${esc(c.name)} · ${esc(c.cond)}</span><div class="small">sensação ${Math.round(c.feels)}° · humidade ${c.hum}%<br>vento ${Math.round(c.wind)} km/h · chuva ${c.rain} mm</div></div>`).join('');
+ document.getElementById('forecast5').innerHTML=(d.weather||[]).map(c=>`<div style="margin:16px 0"><b style="font-size:17px">${esc(c.name)}</b><div class="week">`+c.days.map(dd=>`<div class="day">${wicon(dd.code,52)}<div class="dname">${new Date(dd.date+'T12:00').toLocaleDateString('pt-PT',{weekday:'short'})}</div><div class="dtemp">${Math.round(dd.max)}° <span class="small">${Math.round(dd.min)}°</span></div><div class="small">${esc(dd.cond)}</div><div class="small">chuva ${dd.rain_p??'—'}%${dd.rain_mm?` · ${dd.rain_mm} mm`:''}<br>vento ${Math.round(dd.wind_max||0)} km/h · UV ${Math.round(dd.uv||0)}<br>sol ${dd.sunrise||''}–${dd.sunset||''}</div></div>`).join('')+'</div></div>').join('');
  RADAR_I=((d.radar||{}).frames||[]).length-1;drawRadar();
 
  const comp=d.composite||{};
