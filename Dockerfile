@@ -18,8 +18,9 @@ RUN groupadd --gid 10001 app \
     && mkdir -p /data \
     && chown app:app /data
 
-COPY osint_mundo ./osint_mundo
-COPY docker-entrypoint.py /usr/local/bin/docker-entrypoint.py
+COPY --chown=app:app osint_mundo ./osint_mundo
+COPY --chown=app:app docker-entrypoint.py /usr/local/bin/docker-entrypoint.py
+RUN chmod -R a+rX /app /usr/local/bin/docker-entrypoint.py
 
 VOLUME ["/data"]
 EXPOSE 8090
