@@ -57,11 +57,11 @@ def collect_extra(errors):
         errors.append(f"EMSC: {e}")
     try:
         now = int(time.time())
-        d = fetch_json(f"https://api.ioda.inetintel.cc.gatech.edu/v2/outages/summary/country?from={now-86400}&until={now}", timeout=25)
+        d = fetch_json(f"https://api.ioda.inetintel.cc.gatech.edu/v2/outages/summary?entityType=country&from={now-86400}&until={now}&limit=10", timeout=60)
         rows = d.get("data") or []
         out["ioda"] = sorted(
             [{"country": r.get("entity", {}).get("name") or r.get("entity", {}).get("code"),
-              "score": r.get("score")} for r in rows if r.get("score")],
+              "score": (r.get("scores") or {}).get("overall") or r.get("score")} for r in rows if (r.get("scores") or {}).get("overall") or r.get("score")],
             key=lambda x: -(x["score"] or 0))[:10]
     except Exception as e:
         errors.append(f"IODA: {e}")

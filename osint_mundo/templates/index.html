@@ -1,7 +1,7 @@
 <!doctype html><html lang="pt"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#020806">
-<title>ESTADO DO MUNDO // OSINT</title>
+<title>MIMIR // OSINT</title>
 <style>
 :root{--bg:#020806;--panel:#04120c;--panel2:#061a10;--line:#0f3d26;--txt:#c8f7d8;--mut:#5f9c78;--acc:#00ff88;--cyan:#00e5ff;--warn:#ffb300;--bad:#ff3355}
 *{box-sizing:border-box}
@@ -57,6 +57,27 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 .dname{text-transform:capitalize;font-weight:700;margin-top:4px}.dtemp{font-size:22px;font-weight:800;color:#00ff88}
 @media(min-width:1500px){body{font-size:19px}.wrap{max-width:1900px}h1{font-size:34px}.tabs button{font-size:19px;padding:14px 22px}.card h2{font-size:21px}li{font-size:18px;line-height:1.55}.small{font-size:15px}.big{font-size:84px}}
 @media(min-width:1500px){canvas{width:100%;height:auto}}
+
+/* modo TV: tudo visível sem scroll */
+@media(min-width:1500px){
+ html,body{height:100%;overflow:hidden;scrollbar-width:none}
+ ::-webkit-scrollbar{display:none}
+ .wrap{height:100vh;max-width:none;width:100%;display:flex;flex-direction:column;padding:14px 28px 34px;box-sizing:border-box}
+ header{flex:0 0 auto}
+ .panel.on{flex:1;min-height:0;overflow:hidden}
+ .grid{height:100%;align-content:start}
+ .card{overflow-y:auto;overflow-x:hidden;scrollbar-width:none;position:relative}
+ .card::-webkit-scrollbar{display:none}
+ .card:focus{outline:2px solid #00ff88}
+ .grid{grid-template-columns:repeat(auto-fit,minmax(430px,1fr))}
+ ul{margin:4px 0;padding-left:18px}
+ li{font-size:16px;line-height:1.42;margin:2px 0}
+ .small{font-size:13px}
+ #map{max-height:52vh}
+ #radar{max-height:46vh;width:auto;max-width:100%}
+ .week{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}.week .day{padding:6px 8px;font-size:14px}.week .day svg{width:34px;height:34px}.dtemp{font-size:19px}
+ #errors{position:fixed;left:28px;right:28px;bottom:8px;margin:0}
+}
 :focus-visible{outline:3px solid #00e5ff;outline-offset:2px}
 </style></head><body><div class="wrap">
 <header>
@@ -501,6 +522,8 @@ async function load(){
 }
 const start=(location.hash||'').slice(1);
 if(['geral','noticias','desastres','mercados','ciber','previsoes','portugal','clima'].includes(start))tab(start);
+function markScroll(){document.querySelectorAll('.card').forEach(c=>{c.tabIndex=0;let a=c.querySelector('.scrollarrow');if(c.scrollHeight>c.clientHeight+8){if(!a){a=document.createElement('div');a.className='scrollarrow';a.textContent='▼';a.style.cssText='position:sticky;bottom:2px;float:right;color:#00ff88;font-size:18px;text-shadow:0 0 8px #00ff88;pointer-events:none';c.appendChild(a);}a.style.display=c.scrollTop+c.clientHeight>=c.scrollHeight-8?'none':'block';}else if(a)a.style.display='none';c.onscroll=()=>markScroll();});}
+setInterval(markScroll,1500);
 initMap();
 document.getElementById('radarplay').onclick=()=>{
  if(RADAR_TIMER){clearInterval(RADAR_TIMER);RADAR_TIMER=null;return;}
