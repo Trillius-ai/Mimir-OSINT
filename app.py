@@ -39,6 +39,98 @@ def categorize(title):
     return "Geral"
 
 
+# --- Fase 1 preditiva: predictands, registo prospetivo, linhas de base, anomalias ---
+import math
+from datetime import timedelta
+
+def _median(xs):
+    xs = sorted(xs); n = len(xs)
+    return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2 if n else 0
+
+def _robust_z(value, series):
+    if len(series) < 8:
+        return None
+    med = _median(series)
+    mad = _median([abs(x - med) for x in series]) or 0.5
+    return round(0.6745 * (value - med) / mad, 2)
+
+def _clamp(p):
+    return round(min(0.97, max(0.03, p)), 3)
+
+def update_forecasts(now, index, news, quakes):
+    """Registo prospetivo: previsões diárias com probabilidade, linha de base e resolução."""
+    series = state.get("series") or []
+    by_country = {}
+    for n in news:
+        if n.get("cat") == "Conflito" and n.get("country"):
+            by_country[n["country"]] = by_country.get(n["country"], 0) + 1
+    series.append({"t": now.isoformat(), "index": index,
+                   "conflict": sum(1 for n in news if n.get("cat") == "Conflito"),
+                   "countries": by_country,
+                   "m6": sum(1 for q in quakes if q["mag"] >= 6)})
+    state["series"] = series[-2000:]
+
+    # Percentil do índice face ao próprio histórico (índice de anomalia)
+    idx_hist = [s["index"] for s in series]
+    state["tension_percentile"] = round(100 * sum(1 for v in idx_hist if v <= index) / len(idx_hist)) if idx_hist else None
+
+    # Anomalia robusta por país: manchetes de conflito de hoje vs linha de base
+    anomalies = []
+    countries = set(by_country) | {c for s in series for c in s.get("countries", {})}
+    for c in countries:
+        base = [s.get("countries", {}).get(c, 0) for s in series[:-1]]
+        z = _robust_z(by_country.get(c, 0), base)
+        if by_country.get(c, 0) > 0:
+            anomalies.append({"country": c, "today": by_country[c], "z": z})
+    state["anomalies"] = sorted(anomalies, key=lambda a: (a["z"] is not None, a["z"] or 0, a["today"]), reverse=True)[:12]
+
+    forecasts = state.get("forecasts") or []
+    today = now.date().isoformat()
+    if not any(f["created"][:10] == today for f in forecasts):
+        # Linha de base: fração histórica de dias com índice > 50; persistência: índice atual
+        base_rate = (sum(1 for v in idx_hist if v > 50) / len(idx_hist)) if len(idx_hist) >= 8 else 0.35
+        p_tension = _clamp(0.5 * base_rate + 0.5 * (1 / (1 + math.exp(-(index - 50) / 8))))
+        forecasts.append({
+            "id": f"tensao7-{today}", "created": now.isoformat(), "horizon_days": 7,
+            "question": "Índice de tensão acima de 50 daqui a 7 dias?",
+            "prob": p_tension, "baseline": _clamp(base_rate),
+            "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None})
+        # Sismo M6+ em 7 dias: prior global ~0,35/dia, ajustado pela taxa observada
+        obs = [s["m6"] for s in series]
+        rate = 0.65 * 0.35 + 0.35 * (sum(obs) / len(obs)) if obs else 0.35
+        forecasts.append({
+            "id": f"sismo7-{today}", "created": now.isoformat(), "horizon_days": 7,
+            "question": "Pelo menos um sismo M6+ no mundo nos próximos 7 dias?",
+            "prob": _clamp(1 - math.exp(-rate * 7)), "baseline": _clamp(1 - math.exp(-0.35 * 7)),
+            "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None,
+            "watch_m6_from": now.isoformat()})
+        if anomalies:
+            top = anomalies[0]
+            forecasts.append({
+                "id": f"pais1-{today}", "created": now.isoformat(), "horizon_days": 1,
+                "question": f"{top['country']} volta a ter manchetes de conflito amanhã?",
+                "prob": _clamp(0.55 + 0.08 * top["today"]), "baseline": 0.5,
+                "resolve_at": (now + timedelta(days=1)).isoformat(), "outcome": None,
+                "country": top["country"]})
+    # Resolução das previsões vencidas
+    for f in forecasts:
+        if f["outcome"] is None and now.isoformat() >= f["resolve_at"]:
+            if f["id"].startswith("tensao7"):
+                f["outcome"] = 1 if index > 50 else 0
+            elif f["id"].startswith("sismo7"):
+                f["outcome"] = 1 if any(s["m6"] > 0 for s in series if s["t"] >= f.get("watch_m6_from", "")) else 0
+            elif f["id"].startswith("pais1"):
+                f["outcome"] = 1 if by_country.get(f.get("country"), 0) > 0 else 0
+            if f["outcome"] is not None:
+                f["brier"] = round((f["prob"] - f["outcome"]) ** 2, 4)
+                f["brier_baseline"] = round((f["baseline"] - f["outcome"]) ** 2, 4)
+    state["forecasts"] = forecasts[-400:]
+    done = [f for f in forecasts if f["outcome"] is not None]
+    state["forecast_score"] = {
+        "resolved": len(done), "open": len(forecasts) - len(done),
+        "brier": round(sum(f["brier"] for f in done) / len(done), 4) if done else None,
+        "brier_baseline": round(sum(f["brier_baseline"] for f in done) / len(done), 4) if done else None}
+
 def collect():
     errors = []
     quakes, news, markets, cyber, alerts, events = [], [], [], [], [], []
@@ -151,6 +243,7 @@ def collect():
         hist = state.get("history") or []
         hist.append({"t": datetime.now(timezone.utc).isoformat(), "index": index})
         state["history"] = hist[-500:]
+        update_forecasts(datetime.now(timezone.utc), index, news, quakes)
         state["updated"] = datetime.now(timezone.utc).isoformat()
         try:
             os.makedirs("/data", exist_ok=True)
@@ -238,6 +331,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <button data-tab="desastres" onclick="tab('desastres')">Desastres</button>
 <button data-tab="mercados" onclick="tab('mercados')">Mercados</button>
 <button data-tab="ciber" onclick="tab('ciber')">Cibersegurança</button>
+<button data-tab="previsoes" onclick="tab('previsoes')">Previsões</button>
 </div></header>
 
 <section class="panel on" id="panel-geral">
@@ -273,6 +367,15 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <div class="card"><h2>Vulnerabilidades exploradas // CISA KEV</h2><ul id="cyber"></ul></div>
 </section>
 
+
+<section class="panel" id="panel-previsoes">
+<div class="grid">
+<div class="card span2"><h2>Registo prospetivo de previsões</h2>
+<p class="small" id="fscore"></p><ul id="forecasts"></ul>
+<p class="small">Cada previsão é registada antes do evento, com probabilidade e linha de base. Ao resolver, comparamos o erro de Brier: menor é melhor. Só vale se bater a linha de base.</p></div>
+<div class="card"><h2>Anomalia por país</h2><ul id="anomalies"></ul>
+<p class="small">Manchetes de conflito por país face à sua própria linha de base (z robusto). Sem país nas manchetes, sem anomalia: as fontes RSS de reserva não trazem país.</p></div>
+</div></section>
 <p class="err" id="errors"></p>
 </div>
 <script>
@@ -338,10 +441,16 @@ async function load(){
  document.getElementById('events').innerHTML=d.events.slice(0,25).map(e=>`<li><a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.title)}</a> <span class="small">[${esc(e.cat)}]</span></li>`).join('')||'<li>Sem eventos.</li>';
  document.getElementById('markets').innerHTML=d.markets.map(m=>{const ch=m.open?((m.close-m.open)/m.open*100):null;return `<tr><td>${esc(m.name)}</td><td style="text-align:right">${m.close.toLocaleString('pt-PT')}</td><td style="text-align:right" class="${ch>=0?'up':'down'}">${ch===null?'':(ch>=0?'▲ +':'▼ ')+ch.toFixed(2)+'%'}</td></tr>`}).join('')||'<tr><td>Sem dados.</td></tr>';
  document.getElementById('cyber').innerHTML=d.cyber.map(c=>`<li><b>${esc(c.cve)}</b> ${esc(c.vendor)}: ${esc(c.name)}${c.ransomware?' <span class="m6">[RANSOMWARE]</span>':''} <span class="small">${esc(c.added)}</span></li>`).join('')||'<li>Sem dados.</li>';
+
+ const fs=d.forecast_score||{};
+ document.getElementById('fscore').textContent=fs.resolved?`Resolvidas: ${fs.resolved} · Brier ${fs.brier} vs linha de base ${fs.brier_baseline} · em aberto: ${fs.open}`:`Em aberto: ${fs.open||0} · ainda sem previsões resolvidas para pontuar.`;
+ document.getElementById('forecasts').innerHTML=(d.forecasts||[]).slice(-15).reverse().map(f=>`<li><b>${Math.round(f.prob*100)}%</b> ${esc(f.question)} <span class="small">base ${Math.round(f.baseline*100)}% · criada ${new Date(f.created).toLocaleDateString('pt-PT')} · resolve ${new Date(f.resolve_at).toLocaleDateString('pt-PT')}${f.outcome===null?'':f.outcome?' · <span class="up">ACONTECEU</span>':' · <span class="down">NÃO ACONTECEU</span>'}</span></li>`).join('')||'<li>Sem previsões ainda.</li>';
+ document.getElementById('anomalies').innerHTML=(d.anomalies||[]).map(a=>`<li><b>${esc(a.country)}</b>: ${a.today} manchetes de conflito${a.z===null?' <span class="small">(linha de base a formar)</span>':` <span class="${a.z>=2?'m6':a.z>=1?'m5':''}">z=${a.z}</span>`}</li>`).join('')||'<li>Sem países nas manchetes atuais.</li>';
+ if(d.tension_percentile!=null)document.getElementById('tlevel').textContent+=' · percentil '+d.tension_percentile+' do histórico';
  document.getElementById('errors').textContent=d.errors.length?('> fontes com falha: '+d.errors.join(' · ')):'';
 }
 const start=(location.hash||'').slice(1);
-if(['geral','noticias','desastres','mercados','ciber'].includes(start))tab(start);
+if(['geral','noticias','desastres','mercados','ciber','previsoes'].includes(start))tab(start);
 load();setInterval(load,300000);
 </script></body></html>
 """
