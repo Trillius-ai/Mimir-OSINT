@@ -7,12 +7,20 @@ from pathlib import Path
 
 from .config import PORT
 from .state import lock, state
+from .validate import health_report
 
 PAGE = (Path(__file__).parent / "templates" / "index.html").read_text(encoding="utf-8")
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path == "/api":
+        if self.path == "/health":
+            with lock:
+                snapshot = copy.deepcopy(state)
+            report = health_report(snapshot)
+            body = json.dumps(report).encode()
+            self.send_response(200 if report["status"] == "ok" else 503)
+            self.send_header("Content-Type", "application/json")
+        elif self.path == "/api":
             with lock:
                 slim = copy.deepcopy(state)
             # trajetos: no máximo 25 pontos, coordenadas arredondadas,

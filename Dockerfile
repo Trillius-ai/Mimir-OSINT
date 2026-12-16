@@ -1,0 +1,34 @@
+# Mimir OSINT — imagem própria, sem dependências externas.
+# Multi-arch (arm64 no Pi, amd64 no CI): python:3.12-slim cobre ambas.
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    TZ=Europe/Lisbon \
+    OSINT_PORT=8090 \
+    OSINT_CACHE=/data/cache.json
+
+WORKDIR /app
+
+# Utilizador não-root. O entrypoint arranca como root só para acertar
+# permissões do volume /data (no Pi o cache.json antigo é de root) e
+# depois baixa para este utilizador antes de correr a app.
+RUN groupadd --gid 10001 app \
+    && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin app \
+    && mkdir -p /data \
+    && chown app:app /data
+
+COPY osint_mundo ./osint_mundo
+COPY docker-entrypoint.py /usr/local/bin/docker-entrypoint.py
+
+VOLUME ["/data"]
+EXPOSE 8090
+
+# /health devolve 503 enquanto a primeira recolha não terminar ou os
+# dados estiverem velhos/inválidos; start-period dá tempo à recolha.
+HEALTHCHECK --interval=60s --timeout=10s --start-period=240s --retries=3 \
+    CMD python3 -c "import urllib.request,sys; \
+sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=8).status == 200 else 1)"
+
+ENTRYPOINT ["python3", "/usr/local/bin/docker-entrypoint.py"]
+CMD ["python3", "-m", "osint_mundo"]

@@ -4,9 +4,9 @@ import json
 import time
 import urllib.request
 
+from .fetch import fetch, fetch_json
 from .state import state
 
-from .fetch import fetch, fetch_json
 
 def collect_extra(errors):
     """Polymarket, voos militares, IPMA. Devolve dict para o estado."""
@@ -159,7 +159,8 @@ def collect_extra(errors):
         for line in txt.splitlines():
             p = line.strip().rstrip(";").split(";")
             if len(p) >= 6 and p[0].isdigit():
-                es.append(float(p[4])); pt.append(float(p[5]))
+                es.append(float(p[4]))
+                pt.append(float(p[5]))
         if pt:
             idx = min(len(pt) - 1, (now.hour * 60 + now.minute) // 15)
             out["electricity"] = {

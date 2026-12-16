@@ -11,8 +11,6 @@ Fontes:
   EUA 233 -> cerca de 15.
 """
 import io
-import json
-import time
 import urllib.request
 import zipfile
 from datetime import datetime, timedelta, timezone
@@ -22,6 +20,11 @@ from .state import state
 
 ROOTS = {"15", "18", "19", "20"}  # postura militar, agressão, combate, violência em massa
 ARMED = {"MIL", "UAF", "REB", "INS", "SEP", "SPY"}  # tipos de ator CAMEO armados
+
+
+def is_armed_event(actor_types, root):
+    """Filtro de ruído: ator armado, exceto violência em massa (raiz 20)."""
+    return root == "20" or bool(set(actor_types) & ARMED)
 
 
 def _get(url, timeout=30):
@@ -68,8 +71,7 @@ def _gdelt_events(errors):
             if mentions < 3 or not (-90 <= lat <= 90 and -180 <= lon <= 180):
                 continue
             # tipos de ator: Actor1Type1-3 = f[12:15], Actor2Type1-3 = f[22:25]
-            armed = bool({f[12], f[13], f[14], f[22], f[23], f[24]} & ARMED)
-            if not armed and f[28] != "20":
+            if not is_armed_event([f[12], f[13], f[14], f[22], f[23], f[24]], f[28]):
                 continue
             place = f[52].strip()
             existing[f[0]] = {

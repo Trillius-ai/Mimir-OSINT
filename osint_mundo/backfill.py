@@ -1,16 +1,15 @@
 """Preenchimento retroativo de 180 dias a partir dos arquivos públicos."""
-import os
 from datetime import datetime, timedelta, timezone
 
 from .fetch import fetch_json
 from .state import state
+
 
 def backfill():
     """Preenche retroativamente 180 dias: USGS, mercados e CISA têm arquivo público.
     GDELT histórico fica pendente enquanto a API limitar pedidos."""
     if state.get("backfill"):
         return
-    from collections import Counter
     daily = {}
     def day(d):
         return daily.setdefault(d, {"date": d, "m6": 0, "quakes45": 0, "kev": 0, "spx_chg": None})

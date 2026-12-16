@@ -9,15 +9,17 @@ from datetime import datetime, timedelta, timezone
 
 from .backfill import backfill
 from .config import CACHE_FILE, COLLECT_SECONDS
+from .credibility import score_news
 from .extra import collect_extra
 from .fetch import fetch, fetch_json
 from .forecast import update_forecasts
-from .credibility import score_news
 from .news import categorize
 from .signals import update_signals
 from .state import lock, state
+from .validate import validate_state
 from .war import collect_war
 from .weather import collect_weather
+
 
 def collect():
     errors = []
@@ -267,6 +269,18 @@ def collect():
         update_signals(datetime.now(timezone.utc), index, news, markets)
         update_forecasts(datetime.now(timezone.utc), index, news, quakes, war24)
         state["updated"] = datetime.now(timezone.utc).isoformat()
+        # Validação de precisão/atualidade, não-fatal: fica em
+        # state["validation"] e os erros graves juntam-se a errors.
+        try:
+            validation = validate_state(state)
+            state["validation"] = validation
+            for issue in validation["issues"]:
+                if issue["level"] == "erro":
+                    errors.append(f"Validação [{issue['domain']}]: {issue['message']}")
+            state["errors"] = errors
+        except Exception as e:
+            errors.append(f"Validação: {e}")
+            state["errors"] = errors
         try:
             os.makedirs("/data", exist_ok=True)
             with open(CACHE_FILE, "w") as f:

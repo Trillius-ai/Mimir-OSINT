@@ -4,9 +4,10 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 
-from .config import TRACK_SECONDS, USER_AGENT
+from .config import TRACK_SECONDS
 from .fetch import fetch_json
 from .state import lock, state
+
 
 def mil_loop():
     """Voos militares de 5 em 5 min para desenhar trajetos (limite da fonte gratuita)."""

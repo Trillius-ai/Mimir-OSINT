@@ -14,14 +14,11 @@ Fontes públicas e gratuitas, sem chaves de API. Recolha de 30 em 30 minutos.
 
 ## Como corre no Pi
 
-Um único ficheiro Python, só biblioteca padrão, num contentor Docker:
+Pacote Python só com biblioteca padrão, em imagem Docker própria
+(`Dockerfile`, utilizador não-root, healthcheck em `/health`):
 
 ```bash
-docker run -d --name osint-mundo --restart unless-stopped \
-  -e TZ=Europe/Lisbon -p 8090:8090 \
-  -v ~/osint-mundo/app.py:/app.py:ro \
-  -v ~/osint-mundo/data:/data \
-  python:3.12-slim python3 /app.py
+docker compose up -d --build
 ```
 
 Painel em `http://<ip-do-pi>:8090`, só na rede local.
@@ -55,11 +52,36 @@ osint_mundo/
   signals.py     sinais físicos e anomalia composta
   backfill.py    preenchimento retroativo de 180 dias
   news.py        categorias de manchetes
-  server.py      servidor HTTP (página + /api)
+  validate.py    validação de precisão/atualidade do estado
+  server.py      servidor HTTP (página + /api + /health)
   templates/     index.html
 tests/           testes das peças puras, sem rede
 pyproject.toml   metadados do projeto (sem dependências)
-compose.yaml     serviço Docker
+Dockerfile       imagem própria (python:3.12-slim, não-root, healthcheck)
+compose.yaml     serviço Docker (build local, porta 8090, volume ./data)
+.github/         CI: ruff + pytest + build Docker + smoke test
 ```
+
+## Docker, CI e validação de dados
+
+- **Docker**: `docker compose up -d --build` constrói `osint-mundo:local`
+  (arm64 no Pi, amd64 no CI), corre como utilizador não-root e persiste
+  os dados em `./data`. O entrypoint acerta as permissões do volume, por
+  isso o `cache.json` antigo (de root) continua a funcionar.
+- **Saúde e frescura**: `GET /health` devolve JSON com estado geral
+  (`ok`/`degradado`, HTTP 200/503), idade da última recolha e de cada
+  domínio lento (históricos, ofertas, manchetes 30 dias, satélites,
+  trajetos), n.º de erros de fontes e o resultado da validação.
+- **Validação**: no fim de cada recolha, `validate.py` verifica esquema,
+  intervalos plausíveis (coordenadas, magnitudes, preços, probabilidades,
+  componentes do índice dentro dos tetos e a somar o total), frescura
+  (recolha > 75 min ou domínios de 6 h > 13 h geram aviso; timestamps no
+  futuro são erro) e coerência cruzada (ex.: eventos de conflito 24 h).
+  O resultado fica em `state["validation"]`; nunca derruba a recolha.
+- **CI** (`.github/workflows/ci.yml`, em push/PR, sem segredos): ruff,
+  pytest sem rede, build da imagem com buildx (sem push) e smoke test
+  que sobe o contentor e exige resposta JSON de `/health`.
+- **Testes locais**: `pip install -r requirements-dev.txt && pytest -q`
+  (pytest/ruff são só de desenvolvimento; a app não tem dependências).
 
 Sem dependências externas: só biblioteca padrão do Python 3.11+.

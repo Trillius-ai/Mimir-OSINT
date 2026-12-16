@@ -2,6 +2,7 @@
 from .forecast import _robust_z
 from .state import state
 
+
 def update_signals(now, index, news, markets):
     """Sinais físicos: fluxo de petroleiros por zona, densidade militar, anomalia composta."""
     ships = state.get("ships") or []

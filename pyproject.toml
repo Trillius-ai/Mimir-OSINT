@@ -23,3 +23,14 @@ osint_mundo = ["templates/*.html"]
 [tool.ruff]
 line-length = 110
 target-version = "py311"
+
+# Regras que o CI impõe: erros reais (E/F) e ordenação de imports (I).
+# BLE/S110 (except genérico) são intencionais nos coletores: uma fonte
+# em baixo nunca pode derrubar a recolha nem o servidor.
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+ignore = ["E501"]  # URLs das fontes são longas; partir prejudica a leitura
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
