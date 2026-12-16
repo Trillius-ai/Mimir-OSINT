@@ -75,7 +75,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <section class="panel on" id="panel-geral">
 <div class="grid">
 <div class="card"><h2>Índice de tensão global</h2><div class="big" id="tindex">--</div>
-<div id="tlevel"></div><div class="bar"><i id="tbar" style="width:0%"></i></div><ul id="tparts"></ul>
+<div id="tlevel"></div><div class="bar"><div id="tbar" style="height:100%;width:0%"></div></div><ul id="tparts"></ul>
 <canvas id="spark" width="600" height="90" style="margin-top:12px"></canvas>
 <p class="small">Evolução do índice nas recolhas guardadas. Índice transparente, calculado só dos dados recolhidos. Não é uma previsão.</p></div>
 <div class="card span2"><h2>Mapa mundial de eventos</h2>
@@ -345,18 +345,12 @@ async function load(){
  const strong=d.quakes.filter(q=>q.mag>=6).length;
  const red=d.alerts.filter(a=>['orange','red'].includes((a.level||'').toLowerCase())).length;
  const conflict=d.news.filter(n=>n.cat==='Conflito').length;
- document.getElementById('stats').innerHTML=[
-  [d.tension?d.tension.index:'--','Índice de tensão'],[conflict,'Manchetes de conflito'],
-  [d.quakes.length,'Sismos M4.5+'],[strong,'Sismos M6+'],
-  [red,'Alertas laranja/vermelho'],[d.events.length,'Eventos naturais']]
-  .map(([v,l])=>`<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
  const t=d.tension||{index:0,level:'—',parts:{}};
  const tc=levelColor(t.index);
  const ti=document.getElementById('tindex');ti.textContent=t.index;ti.style.color=tc;ti.style.textShadow=`0 0 24px ${tc}`;
  const tl=document.getElementById('tlevel');tl.textContent='NÍVEL: '+t.level.toUpperCase()+' // 0-100';tl.style.color=tc;tl.style.fontWeight='700';
  const tb=document.getElementById('tbar');tb.style.width=t.index+'%';tb.style.background=`linear-gradient(90deg,${levelColor(0)},${levelColor(t.index/2)},${tc})`;tb.style.boxShadow=`0 0 14px ${tc}`;
- const caps={'Conflitos nas manchetes':35,'Desastres e alertas':30,'Mercados em queda':20,'Cibersegurança':15};
- document.getElementById('tparts').innerHTML=Object.entries(t.parts).map(([k,v])=>{const pct=Math.round(v/(caps[k]||35)*100);return `<li>${esc(k)}: <b style="color:${levelColor(pct)}">${v}</b> <span class="small">/ ${caps[k]||35}</span><div class="bar" style="height:7px;margin:4px 0 8px"><i style="width:${pct}%;background:${levelColor(pct)}"></i></div></li>`}).join('');
+ document.getElementById('tparts').innerHTML=Object.entries(t.parts).map(([k,v])=>`<li>${esc(k)}: <b>${v}</b></li>`).join('');
  drawSpark(d.history);drawMap(d);renderNews();
  document.getElementById('quakes').innerHTML=d.quakes.slice(0,25).map(q=>`<li><span class="mag ${q.mag>=6?'m6':q.mag>=5?'m5':''}">M${q.mag}</span> <a href="${esc(q.url)}" target="_blank" rel="noopener">${esc(q.place)}</a>${q.tsunami?' <b class="m6">TSUNAMI</b>':''} <span class="small">${rel(q.time)}</span></li>`).join('')||'<li>Sem sismos registados.</li>';
  document.getElementById('alerts').innerHTML=d.alerts.slice(0,25).map(a=>`<li><span class="${(a.level||'').toLowerCase()==='red'?'m6':'m5'}"><b>${esc((a.level||'').toUpperCase())}</b></span> <a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a></li>`).join('')||'<li>Sem alertas.</li>';
