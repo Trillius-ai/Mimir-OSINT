@@ -112,11 +112,16 @@ def collect():
     for m in markets[:3]:
         if m["open"]:
             drops.append(max(0.0, -(m["close"] - m["open"]) / m["open"] * 100))
+    mil = extra.get("mil") or state.get("mil") or []
+    mil_hot = sum(1 for a in mil if (12 <= a["lat"] <= 42 and 32 <= a["lon"] <= 63)
+                  or (35 <= a["lat"] <= 70 and 20 <= a["lon"] <= 45)
+                  or (15 <= a["lat"] <= 40 and 105 <= a["lon"] <= 130))
     parts = {
-        "Conflitos nas manchetes": min(35, conflict * 1.6),
-        "Desastres e alertas": min(30, strong * 8 + orange_red * 4 + min(6, len(events) * 0.1)),
+        "Conflitos nas manchetes": min(30, conflict * 1.4),
+        "Desastres e alertas": min(25, strong * 8 + orange_red * 4 + min(6, len(events) * 0.1)),
         "Mercados em queda": min(20, (sum(drops) / len(drops) if drops else 0) * 8),
-        "Cibersegurança": min(15, sum(1 for c in cyber if c["ransomware"]) * 3 + sum(1 for c in cyber if c["added"] >= (datetime.now(timezone.utc) - timedelta(days=3)).date().isoformat()) * 1.0),
+        "Movimentos militares": min(15, len(mil) / 25 + mil_hot / 6),
+        "Cibersegurança": min(10, sum(1 for c in cyber if c["ransomware"]) * 3 + sum(1 for c in cyber if c["added"] >= (datetime.now(timezone.utc) - timedelta(days=3)).date().isoformat()) * 1.0),
     }
     index = round(sum(parts.values()))
     level = "Baixo" if index < 25 else "Moderado" if index < 45 else "Elevado" if index < 65 else "Severo"
