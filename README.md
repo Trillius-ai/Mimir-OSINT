@@ -85,3 +85,84 @@ compose.yaml     serviço Docker (build local, porta 8090, volume ./data)
   (pytest/ruff são só de desenvolvimento; a app não tem dependências).
 
 Sem dependências externas: só biblioteca padrão do Python 3.11+.
+
+## Chaves de API (opcionais)
+
+O Mimir funciona **sem nenhuma chave**: todas as fontes atuais são públicas.
+As chaves abaixo são apenas para fontes extra planeadas (incêndios por
+satélite em tempo quase real, conflitos curados). Todas são gratuitas e
+pedidas em nome do utilizador; nenhuma deve ir para o Git nem para a imagem
+Docker — guarda-as num ficheiro `.env` local (ignorado pelo Git) ou em
+variáveis de ambiente do serviço, e nunca as coles em chats ou issues.
+
+### NASA FIRMS — MAP_KEY (pontos de calor de incêndios)
+
+É uma chave **diferente** da chave geral da NASA (api.nasa.gov): a do
+api.nasa.gov não serve para o FIRMS.
+
+1. Abre <https://firms.modaps.eosdis.nasa.gov/api/map_key/> e escolhe
+   **Get MAP_KEY**.
+2. Introduz o teu email; a chave (32 caracteres) é emitida de imediato
+   na página e/ou por email. Não precisa de conta Earthdata.
+3. Limite: 5 000 transações por janela de 10 minutos — muito acima do
+   que uma recolha de 30 em 30 minutos precisa.
+4. Testar sem expor a chave em logs (vai no caminho do URL, por isso não
+   registes URLs completos do FIRMS):
+   `https://firms.modaps.eosdis.nasa.gov/api/area/csv/<MAP_KEY>/VIIRS_SNPP_NRT/-9.6,36.9,-6.2,42.2/1`
+   Uma chave inválida devolve `Invalid MAP_KEY.` — verifica que copiaste
+   só a chave, sem espaços antes/depois.
+5. Variável prevista: `FIRMS_MAP_KEY`.
+
+### NASA (api.nasa.gov) — chave geral
+
+Para APIs gerais da NASA (ex.: NeoWs/asteroides, APOD). Os asteroides do
+Mimir vêm hoje do JPL sem chave, por isso esta é opcional.
+
+1. Abre <https://api.nasa.gov/> e preenche o formulário de registo
+   (nome, email e uso pretendido).
+2. A chave chega por email, de imediato.
+3. Limite típico: 1 000 pedidos por hora por chave.
+4. Variável prevista: `NASA_API_KEY`.
+
+### UCDP — token de acesso (conflitos curados)
+
+A API do Uppsala Conflict Data Program exige token desde 2025; os
+downloads em massa continuam sem token.
+
+1. Lê <https://ucdp.uu.se/apidocs/> — lá está o email atual do
+   responsável pela API e um modelo de mensagem.
+2. Envia um email curto a descrever o projeto/uso pretendido.
+   Resposta indicada: 3 a 5 dias úteis. Gratuito.
+3. O token vai no cabeçalho `x-ucdp-access-token` de cada pedido
+   (não funciona colado na barra de endereços do browser).
+4. Quota indicada: 5 000 pedidos por dia.
+5. Variável prevista: `UCDP_TOKEN`.
+
+### ACLED — conta de acesso (conflitos curados)
+
+1. Regista-te em <https://acleddata.com/> (Register / Access data) com
+   o teu email e descreve o uso.
+2. O nível de acesso e a atualidade dos dados dependem do tipo de conta
+   aprovado; confirma as condições na conta antes de integrar.
+3. Variáveis previstas: `ACLED_EMAIL` e `ACLED_KEY` (conforme o método
+   de autenticação indicado na conta).
+
+### OpenSky Network — conta (aeronaves, opcional)
+
+Os aviões militares vêm hoje do adsb.lol sem chave. Uma conta OpenSky
+aumenta os créditos diários se um dia for preciso.
+
+1. Regista-te em <https://opensky-network.org/>.
+2. Usa as credenciais da conta na API; limites conforme o tipo de conta.
+3. Variáveis previstas: `OPENSKY_USERNAME` e `OPENSKY_PASSWORD`.
+
+### Regras de segurança das chaves
+
+- Uma chave por serviço, em nome do utilizador; nunca partilhar nem
+  reutilizar chaves de terceiros.
+- Guardar só em `.env` local ou variáveis de ambiente; `.env` está no
+  `.gitignore` e nunca entra na imagem Docker.
+- Se uma chave aparecer num log, commit ou chat, revoga-a e pede outra.
+- Ao integrar uma fonte nova, documenta aqui a variável, o limite e o
+  comportamento quando a chave falta (a app deve continuar a funcionar
+  sem ela, apenas sem essa fonte).
