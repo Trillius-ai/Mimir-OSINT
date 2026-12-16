@@ -96,8 +96,28 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
     Previsões e War Map perdiam o fundo na TV. */
  .panel.on>.grid{grid-auto-rows:minmax(0,1fr)}
  .card{min-height:0}
- #panel-opcoes.on{display:flex;flex-direction:column}
- #panel-opcoes .card{flex:1;min-height:0}
+}
+
+/* mobile/tablet: nenhuma tab pode transbordar na horizontal */
+@media(max-width:1099px){
+ html,body{overflow-x:hidden}
+ #panel-espaco .grid{grid-template-columns:1fr 1fr !important}
+ #panel-espaco .card:last-child{grid-column:span 2}
+}
+@media(max-width:640px){
+ #panel-espaco .grid{grid-template-columns:1fr !important}
+ #panel-espaco .card:last-child{grid-column:span 1}
+ .headrow{flex-direction:column;align-items:stretch}
+ .headrow .refresh{width:auto;flex:1}
+ header{position:static}
+ .tabs button{padding:10px 10px;font-size:11.5px;min-height:42px}
+ .card{padding:12px}
+ .week{grid-template-columns:repeat(2,1fr)}
+ #globe{width:min(100%,82vw) !important}
+ select,input{max-width:100%}
+ #esschartinfo{display:block;margin-top:6px}
+ .big{font-size:56px}
+ li{font-size:14.5px}
 }
 :focus-visible{outline:3px solid #00e5ff;outline-offset:2px}
 </style></head><body><div class="wrap">
@@ -107,25 +127,24 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <div class="tabs" id="tabs">
 <button data-tab="geral" class="on" onclick="tab('geral')">Visão geral</button>
 <button data-tab="noticias" onclick="tab('noticias')">Manchetes</button>
-<button data-tab="warmap" onclick="tab('warmap')">War Map</button>
 <button data-tab="desastres" onclick="tab('desastres')">Desastres</button>
 <button data-tab="mercados" onclick="tab('mercados')">Mercados</button>
 <button data-tab="ciber" onclick="tab('ciber')">Cibersegurança</button>
 <button data-tab="previsoes" onclick="tab('previsoes')">Previsões</button>
 <button data-tab="espaco" onclick="tab('espaco')">Espaço</button>
 <button data-tab="portugal" onclick="tab('portugal')">Clima</button>
-<button data-tab="opcoes" onclick="tab('opcoes')">Opções</button>
 </div></header>
 
 <section class="panel on" id="panel-geral">
 <div class="grid">
-<div class="card"><h2>Índice de tensão global</h2><div class="big" id="tindex">--</div>
-<div id="tlevel"></div><div class="bar"><div id="tbar" style="height:100%;width:0%"></div></div><ul id="tparts"></ul>
+<div class="card"><h2>Índice de estabilidade global // tensão</h2><div class="big" id="tindex">--</div>
+<div id="tlevel"></div><div class="bar"><div id="tbar" style="height:100%;width:0%"></div></div><ul id="tparts"></ul><p class="small" id="tdetail"></p>
 <canvas id="spark" width="600" height="90" style="margin-top:12px"></canvas>
 <p class="small">Evolução do índice nas recolhas guardadas. Índice transparente, calculado só dos dados recolhidos. Não é uma previsão.</p></div>
 <div class="card" style="margin-bottom:14px"><h2 id="emtitle">Localização e risco de emergência</h2><div id="emergency"></div></div>
 <div class="card span2"><h2>Mapa mundial de eventos</h2>
 <div style="display:flex;gap:14px;flex-wrap:wrap;margin:6px 0">
+<label class="small"><input type="checkbox" id="lay-war" checked onchange="drawMap(DATA)"> Conflitos (War Map)</label>
 <label class="small"><input type="checkbox" id="lay-quakes" checked onchange="drawMap(DATA)"> Sismos</label>
 <label class="small"><input type="checkbox" id="lay-alerts" checked onchange="drawMap(DATA)"> Alertas</label>
 <label class="small"><input type="checkbox" id="lay-mil" checked onchange="drawMap(DATA)"> Aviões militares</label>
@@ -133,44 +152,31 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <label class="small"><input type="checkbox" id="lay-fires" checked onchange="drawMap(DATA)"> Incêndios</label>
 <label class="small"><input type="checkbox" id="lay-cyber" onchange="drawMap(DATA)"> Ciber</label>
 <label class="small"><input type="checkbox" id="lay-lisbon" checked onchange="drawMap(DATA)"> Lisboa: ar, mar e essenciais</label>
-<label class="small">Linha do tempo <input type="range" id="timeline" min="0" max="100" value="100" oninput="timelineMove(this.value)" style="vertical-align:middle"> <span id="timeline-label">agora</span></label>
 </div>
 <canvas id="map" width="1600" height="800" style="cursor:grab;touch-action:none"></canvas>
 <div id="mapinfo" style="display:none;margin-top:10px;border:1px solid var(--cyan);border-radius:6px;padding:12px;font-size:13.5px;line-height:1.6;background:rgba(0,229,255,.06)"></div>
 <div style="margin-top:8px"><button id="mapreset" class="refresh" style="min-height:38px;padding:6px 14px">[ REPOR MAPA ]</button>
 <span class="small"> roda do rato ou pinça para zoom · arrastar para mover · tocar num objeto para detalhes</span></div>
-<div class="legend"><span style="color:#ffb300">●</span> sismos (tamanho = magnitude) · <span style="color:#ff3355">●</span> alertas GDACS · <span style="color:#00ff88">●</span> eventos naturais NASA EONET · <span style="color:#00e5ff">●</span> aeronaves militares · <span style="color:#8cb4ff">●</span> petroleiros · <span style="color:#ff3355">●</span> navios militares · <span style="color:#ffd700">●</span> iates de luxo · <span style="color:#ff6a00">●</span> incêndios EONET · <span style="color:#b478ff">●</span> centros ciber (opcional) · <span style="color:#ffd700">●</span> Lisboa ar/mar/essenciais</div></div>
+<div class="legend"><span style="color:#ff3355">●</span> conflitos: combate · <span style="color:#ff6a00">●</span> agressão · <span style="color:#b478ff">●</span> violência em massa · <span style="color:#ffb300">●</span> sismos (tamanho = magnitude) · <span style="color:#ff3355">●</span> alertas GDACS · <span style="color:#00ff88">●</span> eventos naturais NASA EONET · <span style="color:#00e5ff">●</span> aeronaves militares · <span style="color:#8cb4ff">●</span> petroleiros · <span style="color:#ff3355">●</span> navios militares · <span style="color:#ffd700">●</span> iates de luxo · <span style="color:#ff6a00">●</span> incêndios EONET · <span style="color:#b478ff">●</span> centros ciber (opcional) · <span style="color:#ffd700">●</span> Lisboa ar/mar/essenciais</div></div>
+<div class="card"><h2>Conflitos // países com mais eventos</h2><div style="display:flex;gap:16px;flex-wrap:wrap;margin:6px 0" id="warstats"></div><ul id="wartop"></ul>
+<p class="small">Eventos estruturados GDELT com ator armado, sem manchetes. A codificação é ruidosa: vale o agregado por país.</p></div>
+<div class="card"><h2>Conflitos // eventos mais mencionados</h2><ul id="warlist"></ul></div>
 </div></section>
 
 <section class="panel" id="panel-noticias">
 <div class="card"><h2>Manchetes // últimas 24 h</h2>
 <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px;align-items:center">
-<label class="small">Língua <select id="lang" onchange="setLang(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit">
-<option value="orig">Original</option><option value="pt">Português</option><option value="en">English</option></select></label>
 <label class="small">País <select id="country" onchange="COUNTRY=this.value;renderNews()" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit"><option value="">Todos</option></select></label>
 </div>
 <input type="search" id="q" placeholder="> pesquisar manchetes…" oninput="renderNews()">
 <div class="filters" id="filters"></div><ul id="news"></ul></div>
 </section>
 
-<section class="panel" id="panel-warmap">
-<div class="grid">
-<div class="card span2"><h2>War Map // conflitos sem manchetes</h2>
-<div style="display:flex;gap:16px;flex-wrap:wrap;margin:6px 0" id="warstats"></div>
-<canvas id="warmap" width="1600" height="800" style="width:100%;height:auto"></canvas>
-<div class="legend"><span style="color:#ff3355">●</span> combate · <span style="color:#ff6a00">●</span> agressão · <span style="color:#b478ff">●</span> violência em massa · <span style="color:#00e5ff">●</span> postura militar · tamanho = menções</div>
-<p class="small">Eventos estruturados GDELT 2.0 (códigos CAMEO, ficheiros de 15 em 15 min), não manchetes: ator, alvo, local e intensidade codificados automaticamente a partir de relatos. Só entram eventos com pelo menos um ator armado (militar, rebelde, insurgente…), para o crime interno não encher o mapa; a violência em massa entra sempre. A codificação continua ruidosa, por isso o que vale é o agregado por país e a densidade no mapa, não um evento isolado.</p></div>
-<div class="card"><h2>Países com mais eventos // 24 h</h2><ul id="wartop"></ul></div>
-<div class="card"><h2>Eventos mais mencionados</h2><ul id="warlist"></ul></div>
-</div></section>
-
 <section class="panel" id="panel-desastres">
 <div class="grid">
 <div class="card"><h2>Sismos M4.5+ // USGS</h2><ul id="quakes"></ul></div>
 <div class="card"><h2>Alertas // GDACS</h2><ul id="alerts"></ul></div>
 <div class="card"><h2>Eventos naturais // NASA EONET</h2><ul id="events"></ul></div>
-<div class="card"><h2>Sismos Europa // EMSC</h2><ul id="emsc"></ul></div>
-<div class="card"><h2>Cortes de internet // IODA</h2><ul id="ioda"></ul><p class="small">Países com maior pontuação de interrupção nas últimas 24 h. Cortes nacionais são sinal clássico de crise ou repressão.</p></div>
 </div></section>
 
 <section class="panel" id="panel-mercados">
@@ -179,10 +185,10 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <p class="small">Eletricidade OMIE Portugal, índice de preços alimentares FAO e movimentos de petróleo, gás e trigo. Entra no índice global como Bens essenciais (máx. 10) e no risco local.</p></div>
 <div class="card"><h2>Eletricidade doméstica // ofertas mais baratas</h2><ul id="offers-list"></ul>
 <p class="small">API Poupa Energia (ADENE), ofertas ativas avaliadas para tarifa simples, 4,6 kVA e 2.500 kWh/ano, sem impostos nem taxas. Estimativa para comparar, não é a fatura final.</p></div>
-<div class="card span2"><h2>Bens essenciais // passado e valor potencial a 120 dias</h2>
+<div class="card span2"><h2>Bens essenciais e índices // passado e valor potencial a 120 dias</h2>
 <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:6px 0">
 <label class="small">Bem <select id="essasset" onchange="drawEssChart()" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit">
-<option>Petróleo WTI</option><option>Gás natural</option><option>Trigo</option></select></label>
+<option>Petróleo WTI</option><option>Gás natural</option><option>Trigo</option><option>S&P 500</option><option>Dow Jones</option><option>Nasdaq</option><option>VIX</option></select></label>
 <span class="small" id="esschartinfo"></span></div>
 <canvas id="esschart" width="1600" height="520" style="width:100%;height:auto"></canvas>
 <div class="legend"><span style="color:#00ff88">—</span> passado (1 ano, fechos diários Yahoo) · <span style="color:#ffd700">- -</span> trajetória central a 120 dias · banda = intervalo provável (±1 desvio da volatilidade histórica)</div>
@@ -193,15 +199,11 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 
 <section class="panel" id="panel-ciber">
 <div class="grid">
-<div class="card span2"><h2>Mapa de atividade // vulnerabilidades exploradas</h2>
-<div style="display:flex;gap:16px;flex-wrap:wrap;margin:6px 0" id="cyberstats"></div>
-<canvas id="cybermap" width="1600" height="800" style="width:100%;height:auto"></canvas>
-<div class="grid" style="margin-top:12px"><div><h2 style="font-size:15px">Feed de incidentes</h2><ul id="cyberfeed"></ul></div>
-<div><h2 style="font-size:15px">Origens e tipos</h2><ul id="cyberrank"></ul></div></div>
-<p class="small">Como o mapa do xscript.net, isto é uma simulação visual: arcos, origens e tipos são gerados no browser. A diferença é que a intensidade, o feed e o nível de ameaça vêm de dados reais recolhidos, vulnerabilidades exploradas CISA KEV e cortes de internet IODA. Não é tráfego de rede real, que não é público.</p></div>
-<div class="card"><h2>Vulnerabilidades exploradas // CISA KEV</h2><ul id="cyber"></ul></div>
+<div class="card"><h2>Vulnerabilidades exploradas // CISA KEV</h2><ul id="cyber"></ul>
+<p class="small">Vulnerabilidades confirmadas em exploração ativa. Entra no índice global como Cibersegurança, com os cortes IODA.</p></div>
+<div class="card"><h2>Cortes de internet // IODA</h2><ul id="ioda"></ul>
+<p class="small">Países com maior pontuação de interrupção nas últimas 24 h. Cortes nacionais são sinal clássico de crise ou repressão.</p></div>
 </div></section>
-
 
 <section class="panel" id="panel-previsoes">
 <div class="grid">
@@ -210,7 +212,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <p class="small">Cada previsão é registada antes do evento, com probabilidade e linha de base. Ao resolver, comparamos o erro de Brier: menor é melhor. Só vale se bater a linha de base.</p></div>
 <div class="card"><h2>Sinais físicos e anomalia composta</h2><p class="small" id="composite"></p><ul id="signals"></ul></div>
 <div class="card"><h2>Anomalia por país</h2><ul id="anomalies"></ul>
-<p class="small">Manchetes de conflito por país face à sua própria linha de base (z robusto). Sem país nas manchetes, sem anomalia: as fontes RSS de reserva não trazem país.</p></div>
+<p class="small">Eventos de conflito ativo (War Map) por país nas últimas 24 h, face à linha de base de cada país (z robusto).</p></div>
 </div></section>
 
 <section class="panel" id="panel-espaco"><div class="grid" style="grid-template-columns:minmax(300px,1fr) minmax(300px,1fr) minmax(520px,1.8fr)">
@@ -224,6 +226,18 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <p class="small">Globo 3D animado: arrastar para rodar. ISS real (wheretheiss.at) e órbitas de satélites CelesTrak propagadas por Kepler simplificado, boas para visualização, não para navegação.</p></div>
 </div></section>
 <section class="panel" id="panel-portugal">
+
+<div class="card"><h2>Opções // Mimir</h2>
+<p class="small">Língua preferencial das notícias e da interface, país, cidade e unidade de temperatura. Tudo fica guardado neste browser.</p>
+<div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px;align-items:center">
+<label class="small">País <input id="focountry" list="countrylist" placeholder="pesquisar país…" oninput="pickCountry(this.value)" onchange="pickCountry(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit;min-width:160px"><datalist id="countrylist"></datalist></label>
+<label class="small">Cidade <input id="focity" list="citylist" placeholder="pesquisar cidade…" oninput="searchCity(this.value)" onchange="pickCity(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit;min-width:180px"><datalist id="citylist"></datalist></label>
+<label class="small">Língua <select id="lang" onchange="setLang(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit"><option value="pt">Português</option><option value="en">English</option><option value="orig">Original</option></select></label>
+<label class="small">Temperatura <select id="unit" onchange="setUnit(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit"><option value="c">°C</option><option value="f">°F</option></select></label>
+<span class="small" id="localdate"></span>
+</div>
+</div>
+
 <div class="card" style="margin-bottom:14px"><h2>Previsão 5 dias</h2><div id="forecast5"></div>
 </div>
 
@@ -237,21 +251,11 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <div class="card" style="max-height:240px;overflow-y:auto"><h2>Avisos meteorológicos // IPMA</h2><ul id="ipma"></ul></div>
 <div class="card" style="margin-top:14px"><h2 id="ptqtitle">Sismos perto de Portugal</h2><ul id="ptquakes"></ul>
 <p class="small">Da lista USGS M4.5+, a menos de cerca de 1500 km de Lisboa.</p></div>
-<div class="card" style="margin-top:14px"><h2>Ar e mar // Lisboa</h2><ul id="armar-list"></ul>
+<div class="card" style="margin-top:14px"><h2 id="armartitle">Ar e mar // Lisboa</h2><ul id="armar-list"></ul>
 <p class="small">AQI europeu e partículas, ondulação na costa e voos civis. Entra no índice global como Ar e mar (máx. 10) e no risco local.</p></div>
 </div>
 </div>
 </section>
-<section class="panel" id="panel-opcoes">
-<div class="card"><h2>Opções // Mimir</h2>
-<p class="small">País, cidade e unidade de temperatura. A língua das manchetes define-se no separador Manchetes. Tudo fica guardado neste browser.</p>
-<div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px;align-items:center">
-<label class="small">País <input id="focountry" list="countrylist" placeholder="pesquisar país…" oninput="pickCountry(this.value)" onchange="pickCountry(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit;min-width:160px"><datalist id="countrylist"></datalist></label>
-<label class="small">Cidade <input id="focity" list="citylist" placeholder="pesquisar cidade…" oninput="searchCity(this.value)" onchange="pickCity(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit;min-width:180px"><datalist id="citylist"></datalist></label>
-<label class="small">Temperatura <select id="unit" onchange="setUnit(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit"><option value="c">°C</option><option value="f">°F</option></select></label>
-<span class="small" id="localdate"></span>
-</div>
-</div></section>
 <p class="err" id="errors"></p>
 </div>
 <script>
@@ -277,39 +281,6 @@ function wicon(code,size){
 }
 // mapa animado de ciberatividade
 let cyberAnim=null;
-function drawCyber(){
- const cv=document.getElementById('cybermap'); if(!cv||!DATA)return;
- const ctx=cv.getContext('2d'),W=cv.width,H=cv.height;
- const hubs=[[37,-122],[51,0],[52,13],[35,139],[31,121],[55,37],[19,72],[-33,151],[38,-9],[40,-74],[25,55],[-23,-46]];
- const xy=(lat,lon)=>[(lon+180)/360*W,(90-lat)/180*H];
- const arcs=[];
- const n=Math.min(28,Math.max(10,(DATA.cyber||[]).length));
- for(let i=0;i<n;i++){const a=hubs[i%hubs.length],b=hubs[(i*5+3)%hubs.length];
-  arcs.push({a,b,t:Math.random(),sp:.003+Math.random()*.007,ransom:!!(DATA.cyber[i]&&DATA.cyber[i].ransomware),type:['DDoS','Malware','Brute force','SQL injection','Port scan','Phishing'][i%6]});}
- if(cyberAnim)cancelAnimationFrame(cyberAnim);
- const frame=()=>{
-  ctx.fillStyle='#02120a';ctx.fillRect(0,0,W,H);
-  if(typeof LAND!=='undefined'){ctx.fillStyle='rgba(0,255,136,.10)';ctx.strokeStyle='rgba(0,255,136,.45)';ctx.lineWidth=1;
-   for(const poly of LAND){ctx.beginPath();poly.forEach((pt,i)=>{const[x,y]=xy(pt[1],pt[0]);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.closePath();ctx.fill();ctx.stroke();}}
-  for(const arc of arcs){
-   arc.t+=arc.sp; if(arc.t>1){arc.t=0;arc.b=hubs[Math.floor(Math.random()*hubs.length)];}
-   const[x1,y1]=xy(arc.a[0],arc.a[1]),[x2,y2]=xy(arc.b[0],arc.b[1]);
-   const mx=(x1+x2)/2,my=Math.min(y1,y2)-Math.abs(x2-x1)*.28-20;
-   const col=arc.ransom?'255,51,85':({DDoS:'255,140,0',Malware:'255,51,85','Brute force':'255,215,0','SQL injection':'180,120,255','Port scan':'0,229,255',Phishing:'255,120,200'})[arc.type]||'0,229,255';
-   ctx.strokeStyle=`rgba(${col},.30)`;ctx.lineWidth=1.4;ctx.beginPath();
-   ctx.moveTo(x1,y1);ctx.quadraticCurveTo(mx,my,x2,y2);ctx.stroke();
-   const t=arc.t,px=(1-t)*(1-t)*x1+2*(1-t)*t*mx+t*t*x2,py=(1-t)*(1-t)*y1+2*(1-t)*t*my+t*t*y2;
-   ctx.fillStyle=`rgba(${col},.95)`;ctx.shadowColor=`rgb(${col})`;ctx.shadowBlur=10;
-   ctx.beginPath();ctx.arc(px,py,3,0,7);ctx.fill();ctx.shadowBlur=0;
-   if(t>.92){ctx.strokeStyle=`rgba(${col},${(1-t)*8})`;ctx.beginPath();ctx.arc(x2,y2,(t-.92)*220,0,7);ctx.stroke();}
-  }
-  for(const h of hubs){const[x,y]=xy(h[0],h[1]);ctx.fillStyle='#00ff88';ctx.beginPath();ctx.arc(x,y,2.6,0,7);ctx.fill();}
-  if(document.getElementById('panel-ciber').classList.contains('on'))cyberAnim=requestAnimationFrame(frame);
- };
- frame();
-}
-
-
 function levelColor(v){ // azul -> verde -> amarelo -> laranja -> vermelho
  const stops=[[0,[0,140,255]],[25,[0,229,255]],[45,[0,255,136]],[65,[255,215,0]],[82,[255,140,0]],[100,[255,51,85]]];
  v=Math.max(0,Math.min(100,v));
@@ -390,32 +361,77 @@ async function renderClimate(){
     <p class="small">Índice simples a partir dos dados recolhidos. Em emergência real, liga 112.</p>`;
   document.getElementById('ptqtitle').textContent='Sismos perto de '+city[0];
   }
+ // Ar e mar da cidade escolhida, direto do Open-Meteo (fallback: dados de Lisboa do Pi)
+ try{
+  const [aqr,mrr]=await Promise.all([
+   fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${city[1]}&longitude=${city[2]}&current=european_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,uv_index`).then(r=>r.json()).catch(()=>null),
+   fetch(`https://marine-api.open-meteo.com/v1/marine?latitude=${city[1]}&longitude=${city[2]}&current=wave_height,wave_period,sea_surface_temperature&hourly=wave_height&forecast_days=2`).then(r=>r.json()).catch(()=>null)]);
+  if(aqr&&aqr.current){
+   const a=aqr.current,m=mrr&&mrr.current;
+   const wmax=mrr&&mrr.hourly?Math.max(...mrr.hourly.wave_height.filter(v=>v!=null)):null;
+   document.getElementById('armartitle').textContent='Ar e mar // '+city[0];
+   document.getElementById('armar-list').innerHTML=
+    `<li>Qualidade do ar em ${esc(city[0])}: AQI europeu <b>${a.european_aqi??'—'}</b> <span class="small">PM2.5 ${a.pm2_5??'—'} µg/m³ · PM10 ${a.pm10??'—'} · ozono ${a.ozone??'—'} · NO₂ ${a.nitrogen_dioxide??'—'} · UV ${a.uv_index??'—'}</span></li>`
+    +(m?`<li>Ondulação ao largo de ${esc(city[0])}: <b>${m.wave_height??'—'} m</b> <span class="small">período ${m.wave_period??'—'} s · água ${m.sea_surface_temperature??'—'} °C · máx. 48 h ${wmax!=null?wmax.toFixed(2):'—'} m</span></li>`
+       :'<li class="small">Sem dados de ondulação para esta localização (interior).</li>');
+  }
+ }catch(e){}
+
 }
 
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let DATA=null,CAT='Todas',COUNTRY='',LANG=localStorage.getItem('osint-lang')||'orig';
+let DATA=null,CAT='Todas',COUNTRY='',LANG=localStorage.getItem('osint-lang')||'pt';
 const TRCACHE=JSON.parse(localStorage.getItem('osint-tr')||'{}');
-function setLang(v){LANG=v;localStorage.setItem('osint-lang',v);renderNews();}
+function setLang(v){LANG=v;localStorage.setItem('osint-lang',v);applyLang();if(DATA)renderNews();}
+// Interface bilingue: textos estáticos PT/EN conforme a língua preferencial
+const I18N={'Visão geral':'Overview','Manchetes':'Headlines','Desastres':'Disasters','Mercados':'Markets','Cibersegurança':'Cybersecurity','Previsões':'Forecasts','Espaço':'Space','Clima':'Climate',
+'Índice de estabilidade global // tensão':'Global stability index // tension','Mapa mundial de eventos':'World events map',
+'Conflitos // países com mais eventos':'Conflicts // countries with most events','Conflitos // eventos mais mencionados':'Conflicts // most mentioned events',
+'Manchetes // últimas 24 h':'Headlines // last 24 h','Sismos M4.5+ // USGS':'Earthquakes M4.5+ // USGS','Alertas // GDACS':'Alerts // GDACS',
+'Eventos naturais // NASA EONET':'Natural events // NASA EONET','Mercados e energia':'Markets and energy',
+'Bens essenciais // energia e alimentos':'Essential goods // energy and food','Eletricidade doméstica // ofertas mais baratas':'Household electricity // cheapest offers',
+'Bens essenciais e índices // passado e valor potencial a 120 dias':'Essential goods and indices // past and 120-day potential value',
+'Mercados de previsão // Polymarket geopolítica':'Prediction markets // Polymarket geopolitics',
+'Vulnerabilidades exploradas // CISA KEV':'Exploited vulnerabilities // CISA KEV','Cortes de internet // IODA':'Internet outages // IODA',
+'Registo prospetivo de previsões':'Prospective forecast registry','Sinais físicos e anomalia composta':'Physical signals and composite anomaly',
+'Anomalia por país':'Anomaly by country','Clima solar':'Solar weather','Objetos próximos e ISS':'Near objects and ISS',
+'Globo orbital // ISS e satélites':'Orbital globe // ISS and satellites','Opções // Mimir':'Options // Mimir','Previsão 5 dias':'5-day forecast',
+'Avisos meteorológicos // IPMA':'Weather warnings // IPMA','Língua':'Language','País':'Country','Cidade':'City','Temperatura':'Temperature','Todos':'All',
+'[ SENTINELA ]':'[ SENTINEL ]','[ ATUALIZAR ]':'[ REFRESH ]','[ ANIMAR ]':'[ ANIMATE ]'};
+function applyLang(){
+ const en=LANG==='en';
+ document.querySelectorAll('button,h2,label,option').forEach(el=>{
+  if(!el.dataset.pt)el.dataset.pt=el.textContent.trim();
+  const pt=el.dataset.pt;
+  if(el.children.length===0||el.tagName==='OPTION')el.textContent=en?(I18N[pt]||pt):pt;
+ });
+ const sel=document.getElementById('lang'); if(sel)sel.value=LANG;
+}
+
 async function translateTitles(list){
  if(LANG==='orig')return;
- const pair=LANG==='pt'?'en|pt':'pt|en';
- for(const n of list){
-  const key=LANG+':'+n.title;
-  if(TRCACHE[key]){n._shown=TRCACHE[key];continue;}
+ const pending=list.filter(n=>{const k=LANG+':'+n.title;
+  if(TRCACHE[k]&&!/DISTINCT|PLEASE SELECT|MYMEMORY|QUERY LENGTH/i.test(TRCACHE[k])){n._shown=TRCACHE[k];return false;} return true;});
+ if(!pending.length){renderNews(true);return;}
+ let done=0;
+ async function one(n){
   try{
    let t=null;
    try{
     const r=await fetch('http://'+location.hostname+':8091/translate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({q:n.title,target:LANG})});
-    const j=await r.json();t=j&&j.translatedText;
+    const j=await r.json();t=j&&j.translatedText;if(j&&j.source===LANG)t=n.title;
    }catch(e){}
-   if(!t){ // fallback: serviço público, para línguas que o tradutor local não cobre
+   if(!t){
     const r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(n.title.slice(0,450))+'&langpair=autodetect|'+LANG);
     const j=await r.json();const tt=j&&j.responseData&&j.responseData.translatedText;
-    if(tt&&!/QUERY LENGTH|INVALID|MYMEMORY WARNING/i.test(tt))t=tt;
+    if(tt&&!/QUERY LENGTH|INVALID|MYMEMORY|DISTINCT|PLEASE SELECT|NO QUERY|TOO MANY/i.test(tt))t=tt;
    }
-   if(t){TRCACHE[key]=t;n._shown=t;}
+   if(t){TRCACHE[LANG+':'+n.title]=t;n._shown=t;}
   }catch(e){}
+  if(++done%6===0)renderNews(true); // mostrar à medida que traduz
  }
+ const queue=[...pending];
+ await Promise.all(Array.from({length:6},async()=>{while(queue.length)await one(queue.shift());}));
  try{localStorage.setItem('osint-tr',JSON.stringify(Object.fromEntries(Object.entries(TRCACHE).slice(-300))));}catch(e){}
  renderNews(true);
 }
@@ -497,17 +513,6 @@ function drawGlobe(){
 // War Map: eventos GDELT CAMEO
 const WARROOT={'19':['Combate','#ff3355'],'18':['Agressão','#ff6a00'],'20':['Violência em massa','#b478ff'],'15':['Postura militar','#00e5ff']};
 function warEvents(){return (DATA&&DATA.war_events)||[];}
-function drawWar(){
- const cv=document.getElementById('warmap'); if(!cv||!DATA)return;
- const ctx=cv.getContext('2d'),W=cv.width,H=cv.height;
- ctx.fillStyle='#010a05';ctx.fillRect(0,0,W,H);
- const px=(lat,lon)=>[(lon+180)/360*W,(90-lat)/180*H];
- ctx.fillStyle='#062b18';ctx.strokeStyle='rgba(0,255,136,.35)';ctx.lineWidth=1;
- for(const poly of LAND){ctx.beginPath();poly.forEach((pt,i)=>{const [x,y]=px(pt[1],pt[0]);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.closePath();ctx.fill();ctx.stroke();}
- for(const e of warEvents()){const [x,y]=px(e.lat,e.lon);const c=(WARROOT[e.root]||[])[1]||'#fff';
-  ctx.fillStyle=c;ctx.globalAlpha=.75;ctx.beginPath();ctx.arc(x,y,2+Math.min(7,e.mentions*.5),0,7);ctx.fill();}
- ctx.globalAlpha=1;
-}
 function renderWar(){
  const ev=warEvents(); if(!document.getElementById('warstats'))return;
  const byRoot={},byCountry={};
@@ -524,7 +529,6 @@ function renderWar(){
   const r=WARROOT[e.root]||['Evento','#fff'];
   const who=[e.a1,e.a2].filter(Boolean).join(' → ')||'atores não identificados';
   return `<li><span style="color:${r[1]}">●</span> <b>${r[0]}</b> ${esc(who)}<br><span class="small">${esc(e.place)} · ${e.mentions} menções · ${e.ts.slice(6,8)}/${e.ts.slice(4,6)} ${e.ts.slice(8,10)}:${e.ts.slice(10,12)} UTC</span></li>`;}).join('')||'<li>Sem dados ainda.</li>';
- if(document.getElementById('panel-warmap').classList.contains('on'))drawWar();
 }
 
 
@@ -579,7 +583,7 @@ function toggleSentinel(){
  const btn=document.getElementById('sentinel');
  if(SENTINEL){clearInterval(SENTINEL);SENTINEL=null;btn.textContent='[ SENTINELA ]';document.body.style.cursor='';try{document.exitFullscreen();}catch(e){}return;}
  CAT='Todas';renderNews();try{const el=document.documentElement;(el.requestFullscreen||el.webkitRequestFullscreen||el.mozRequestFullScreen||function(){}).call(el);}catch(e){}
- const tabs=['geral','noticias','warmap','desastres','mercados','ciber','previsoes','espaco','portugal'];
+ const tabs=['geral','noticias','desastres','mercados','ciber','previsoes','espaco','portugal'];
  let i=0;btn.textContent='[ PARAR ]';
  SENTINEL=setInterval(()=>{tab(tabs[i%tabs.length]);i++;},30000);
  tab(tabs[0]);i=1;
@@ -587,15 +591,8 @@ function toggleSentinel(){
 document.addEventListener('keydown',e=>{if(SENTINEL&&e.key!=='F5')toggleSentinel();});
 let CURSOR_T=null;
 document.addEventListener('mousemove',()=>{document.body.style.cursor='';clearTimeout(CURSOR_T);CURSOR_T=setTimeout(()=>{if(SENTINEL)document.body.style.cursor='none';},3000);});
-// linha do tempo sobre o histórico do índice
-function timelineMove(v){
- const h=(DATA&&DATA.history)||[];if(!h.length)return;
- const idx=Math.min(h.length-1,Math.floor(v/100*h.length));
- const point=h[idx];
- document.getElementById('timeline-label').textContent=v>=100?'agora':new Date(point.t||point.time||Date.now()).toLocaleString('pt-PT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+' · índice '+(point.index??point.v??'—');
-}
 
-function tab(id){ if(id==='ciber')setTimeout(drawCyber,30); if(id==='warmap')setTimeout(drawWar,30); if(id==='mercados')setTimeout(drawEssChart,30); if(id==='espaco')setTimeout(drawGlobe,30);
+function tab(id){ if(id==='mercados')setTimeout(drawEssChart,30); if(id==='espaco')setTimeout(drawGlobe,30);
  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===id));
  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('on',p.id==='panel-'+id));
  location.hash=id;window.scrollTo({top:0});
@@ -655,6 +652,10 @@ function drawMap(d){
  if(document.getElementById('lay-lisbon').checked){const aq=d.air_quality||{},mar=d.marine||{},el=d.electricity||{},fl=d.flights_lisbon||{};
   dot(38.72,-9.14,6,'#ffd700',`<b>Lisboa: ar, mar e essenciais</b><br>AQI europeu ${aq.european_aqi??'—'} · PM2.5 ${aq.pm2_5??'—'} µg/m³<br>Ondulação ${mar.wave_height??'—'} m · período ${mar.wave_period??'—'} s<br>Eletricidade média ${el.pt_avg??'—'} €/MWh · voos civis perto ${fl.count??'—'}`);}
  (document.getElementById('lay-alerts').checked?d.alerts:[]).forEach(a=>dot(a.lat,a.lon,5,'#ff3355',`<b>Alerta ${esc((a.level||'').toUpperCase())}</b><br>${esc(a.title)}<br><span class="small">GDACS</span>`));
+ if(document.getElementById('lay-war').checked)(d.war_events||[]).forEach(e=>{
+  const r=WARROOT[e.root]||['Evento','#fff'];
+  dot(e.lat,e.lon,2+Math.min(6,e.mentions*.5),r[1],
+   `<b>${r[0]}</b> ${esc([e.a1,e.a2].filter(Boolean).join(' → ')||'atores não identificados')}<br>${esc(e.place)} · ${e.mentions} menções<br><span class="small">Evento estruturado GDELT CAMEO, ator armado · codificação automática ruidosa</span>`);});
  (document.getElementById('lay-quakes').checked?d.quakes:[]).forEach(q=>dot(q.lat,q.lon,Math.max(2,(q.mag-4)*3),'#ffb300',
   `<b>Sismo M${q.mag}</b> ${esc(q.place)}<br><span class="small">${rel(q.time)}${q.tsunami?' · TSUNAMI':''} · USGS</span>`));
 }
@@ -752,26 +753,22 @@ async function load(){
  const ti=document.getElementById('tindex');ti.textContent=t.index;ti.style.color=tc;ti.style.textShadow=`0 0 24px ${tc}`;
  const tl=document.getElementById('tlevel');tl.textContent='NÍVEL: '+t.level.toUpperCase()+' // 0-100';tl.style.color=tc;tl.style.fontWeight='700';
  const tb=document.getElementById('tbar');tb.style.width=t.index+'%';tb.style.background=`linear-gradient(90deg,${levelColor(0)},${levelColor(t.index/2)},${tc})`;tb.style.boxShadow=`0 0 14px ${tc}`;
- const caps={'Conflitos (manchetes + War Map)':25,'Desastres e alertas':20,'Mercados em queda':15,'Movimentos militares':10,'Cibersegurança':5,'Espaço':5,'Bens essenciais':10,'Ar e mar':10};
+ const caps={'Conflitos ativos (War Map)':28,'Sinais cruzados (anomalia + Polymarket)':2,'Manchetes de conflito (30 dias)':5,'Desastres e alertas':15,'Mercados em queda':15,'Movimentos militares':10,'Cibersegurança':5,'Espaço':5,'Bens essenciais':10,'Ar e mar':5};
  document.getElementById('tparts').innerHTML=Object.entries(t.parts).map(([k,v])=>{const pct=Math.round(v/(caps[k]||30)*100);return `<li>${esc(k)}: <b style="color:${levelColor(pct)}">${v}</b> <span class="small">/ ${caps[k]||30}</span><div style="height:9px;background:#03240f;border:1px solid rgba(0,255,136,.4);border-radius:4px;overflow:hidden;margin:5px 0 10px"><div style="height:100%;width:${Math.max(pct,2)}%;background:${levelColor(pct)};box-shadow:0 0 10px ${levelColor(pct)}"></div></div></li>`}).join('');
+ const td=t.detail||{};
+ document.getElementById('tdetail').textContent=td.war24_events!=null?
+  `Conflitos ativos: ${td.war24_events} eventos com ator armado em ${td.war_countries} países nas últimas 24 h · escalada 6 h ×${td.war_escalation} · ${td.mil_total} aviões militares (${td.mil_hot} em zonas quentes) · ${td.ships_mil} navios militares · VIX ${td.vix} · índices ${td.markets_drawdown}% abaixo do pico de 6 meses, ${td.markets_ret3m}% em 3 meses. O índice pesa sobretudo conflitos ativos e movimentos militares reais; manchetes de conflito são ${td.news_share30}% dos artigos dos últimos 30 dias (${td.news_articles30} artigos) e valem no máximo 5 pontos.`:'';
  drawSpark(d.history);drawMap(d);renderWar();drawEssChart();renderNews();renderClimate(); if(document.getElementById('panel-espaco').classList.contains('on'))drawGlobe();
  document.getElementById('quakes').innerHTML=d.quakes.slice(0,25).map(q=>`<li><span class="mag ${q.mag>=6?'m6':q.mag>=5?'m5':''}">M${q.mag}</span> <a href="${esc(q.url)}" target="_blank" rel="noopener">${esc(q.place)}</a>${q.tsunami?' <b class="m6">TSUNAMI</b>':''} <span class="small">${rel(q.time)}</span></li>`).join('')||'<li>Sem sismos registados.</li>';
  document.getElementById('alerts').innerHTML=d.alerts.slice(0,25).map(a=>`<li><span class="${(a.level||'').toLowerCase()==='red'?'m6':'m5'}"><b>${esc((a.level||'').toUpperCase())}</b></span> <a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a></li>`).join('')||'<li>Sem alertas.</li>';
  document.getElementById('events').innerHTML=d.events.slice(0,25).map(e=>`<li><a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.title)}</a> <span class="small">[${esc(e.cat)}]</span></li>`).join('')||'<li>Sem eventos.</li>';
  document.getElementById('markets').innerHTML=d.markets.map(m=>{const ch=m.open?((m.close-m.open)/m.open*100):null;return `<tr><td>${esc(m.name)}</td><td style="text-align:right">${m.close.toLocaleString('pt-PT')}</td><td style="text-align:right" class="${ch>=0?'up':'down'}">${ch===null?'':(ch>=0?'▲ +':'▼ ')+ch.toFixed(2)+'%'}</td></tr>`}).join('')||'<tr><td>Sem dados.</td></tr>';
  document.getElementById('cyber').innerHTML=d.cyber.map(c=>`<li><b>${esc(c.cve)}</b> ${esc(c.vendor)}: ${esc(c.name)}${c.ransomware?' <span class="m6">[RANSOMWARE]</span>':''} <span class="small">${esc(c.added)}</span></li>`).join('')||'<li>Sem dados.</li>';
- const cyc=d.cyber||[],rans=cyc.filter(c=>c.ransomware).length,iod=d.ioda||[];
- document.getElementById('cyberstats').innerHTML=`<span class="small">NÍVEL DE AMEAÇA <b style="color:${levelColor(Math.min(100,rans*25+cyc.length*5))}">${rans>=2?'ELEVADO':rans?'MODERADO':'BAIXO'}</b></span><span class="small">vulnerabilidades exploradas recentes <b>${cyc.length}</b></span><span class="small">com ransomware <b>${rans}</b></span><span class="small">países com cortes IODA <b>${iod.length}</b></span><span class="small">SIMULAÇÃO VISUAL baseada em dados reais CISA/IODA</span>`;
- const hubs2=['São Francisco','Londres','Berlim','Tóquio','Xangai','Moscovo','Bombaim','Sydney','Lisboa','Nova Iorque','Dubai','São Paulo'];
- document.getElementById('cyberfeed').innerHTML=cyc.slice(0,8).map((c,i)=>`<li><span class="small">${esc(c.added)}</span> <b>${c.ransomware?'Ransomware':'Exploração'}</b> ${hubs2[(i*5+3)%12]} → ${hubs2[i%12]} <span class="small">${esc(c.cve)} · ${esc(c.vendor)}</span></li>`).join('')||'<li>Sem incidentes.</li>';
- const types=['DDoS','Malware','Brute force','SQL injection','Port scan','Phishing'];
- document.getElementById('cyberrank').innerHTML=types.map((t,i)=>`<li>${t} <span class="small">${Math.max(1,Math.round(cyc.length*(6-i)/3))} sinais</span></li>`).join('')+iod.slice(0,5).map(r=>`<li>Corte de internet: ${esc(r.country||'')} <span class="small">IODA ${Math.round(r.score||0).toLocaleString('pt-PT')}</span></li>`).join('');
-
  const fs=d.forecast_score||{};
  const bf=d.backfill; if(bf)document.getElementById('fscore').textContent=`Base histórica retroativa: ${bf.days} dias (${bf.from} a ${bf.to}), ${bf.m6_total} sismos M6+ (${bf.m6_per_day}/dia). `;
  document.getElementById('fscore').textContent+=fs.resolved?`Resolvidas: ${fs.resolved} · Brier ${fs.brier} vs linha de base ${fs.brier_baseline} · em aberto: ${fs.open}`:`Em aberto: ${fs.open||0} · ainda sem previsões resolvidas para pontuar.`;
  document.getElementById('forecasts').innerHTML=(d.forecasts||[]).slice(-15).reverse().map(f=>`<li><b>${Math.round(f.prob*100)}%</b> ${esc(f.question)} <span class="small">base ${Math.round(f.baseline*100)}% · criada ${new Date(f.created).toLocaleDateString('pt-PT')} · resolve ${new Date(f.resolve_at).toLocaleDateString('pt-PT')}${f.outcome===null?'':f.outcome?' · <span class="up">ACONTECEU</span>':' · <span class="down">NÃO ACONTECEU</span>'}</span></li>`).join('')||'<li>Sem previsões ainda.</li>';
- document.getElementById('anomalies').innerHTML=(d.anomalies||[]).map(a=>`<li><b>${esc(a.country)}</b>: ${a.today} manchetes de conflito${a.z===null?' <span class="small">(linha de base a formar)</span>':` <span class="${a.z>=2?'m6':a.z>=1?'m5':''}">z=${a.z}</span>`}</li>`).join('')||'<li>Sem países nas manchetes atuais.</li>';
+ document.getElementById('anomalies').innerHTML=(d.anomalies||[]).map(a=>`<li><b>${esc(a.country)}</b>: ${a.today} manchetes de conflito${a.z===null?' <span class="small">(linha de base a formar)</span>':` <span class="${a.z>=2?'m6':a.z>=1?'m5':''}">z=${a.z}</span>`}</li>`).join('')||'<li>Sem eventos de conflito ativo registados.</li>';
  if(d.tension_percentile!=null)document.getElementById('tlevel').textContent+=' · percentil '+d.tension_percentile+' do histórico';
 
  document.getElementById('polymarket').innerHTML=(d.polymarket||[]).map(m=>`<li><b>${Math.round(m.prob*100)}%</b> <a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.title)}</a> <span class="small">vol 24h $${m.vol24.toLocaleString('pt-PT')} · até ${esc(m.end)}</span></li>`).join('')||'<li>Sem dados.</li>';
@@ -783,8 +780,7 @@ async function load(){
  const comp=d.composite||{};
  document.getElementById('composite').textContent=comp.hot?`⚠ ${comp.hot} domínios em anomalia simultânea: ${(comp.domains||[]).join(' · ')}`:'Sem anomalias simultâneas. Linhas de base a formar com as recolhas.';
  document.getElementById('signals').innerHTML=(d.signals||[]).map(sg=>`<li>${esc(sg.name)}: <b>${sg.value}</b>${sg.extra?' <span class="small">'+esc(sg.extra)+'</span>':''}${sg.z===null?' <span class="small">(base a formar)</span>':` <span class="${Math.abs(sg.z)>=2?'m6':Math.abs(sg.z)>=1?'m5':''}">z=${sg.z}</span>`}</li>`).join('')||'<li>Sem sinais ainda.</li>';
- document.getElementById('emsc').innerHTML=(d.emsc||[]).map(q=>`<li><span class="mag ${q.mag>=6?'m6':q.mag>=5?'m5':''}">M${q.mag}</span> ${esc(q.place||'')} <span class="small">${rel(q.time)}</span></li>`).join('')||'<li>Sem dados EMSC.</li>';
- document.getElementById('ioda').innerHTML=(d.ioda||[]).map(r=>`<li>${esc(r.country||'')} <span class="small">pontuação ${Math.round(r.score||0).toLocaleString('pt-PT')}</span></li>`).join('')||'<li>Sem cortes relevantes registados.</li>';
+  document.getElementById('ioda').innerHTML=(d.ioda||[]).map(r=>`<li>${esc(r.country||'')} <span class="small">pontuação ${Math.round(r.score||0).toLocaleString('pt-PT')}</span></li>`).join('')||'<li>Sem cortes relevantes registados.</li>';
  const sw=d.space_weather||{},aq=d.air_quality||{},mar=d.marine||{},el=d.electricity||{},fd=d.food||{},fl=d.flights_lisbon||{},iss=d.iss||{},fx=d.fx||{};
  const kp=sw.kp??0,kpc=levelColor(kp/9*100);
  const ki=document.getElementById('kpindex');ki.textContent=sw.kp??'—';ki.style.color=kpc;ki.style.textShadow=`0 0 24px ${kpc}`;
@@ -812,8 +808,9 @@ async function load(){
   +(off.count?`<li class="small">${off.count} ofertas avaliadas · mediana ${off.median_annual.toLocaleString('pt-PT')} €/ano · perfil ${esc(off.profile)}</li>`:'<li>A recolher ofertas…</li>');
  document.getElementById('errors').textContent=d.errors.length?('> fontes com falha: '+d.errors.join(' · ')):'';
 }
+applyLang();
 const start=(location.hash||'').slice(1);
-if(['geral','noticias','warmap','desastres','mercados','ciber','previsoes','espaco','portugal','clima'].includes(start))tab(start);
+if(['geral','noticias','desastres','mercados','ciber','previsoes','espaco','portugal','clima'].includes(start))tab(start);
 function markScroll(){document.querySelectorAll('.card').forEach(c=>{c.tabIndex=0;let a=c.querySelector('.scrollarrow');if(c.scrollHeight>c.clientHeight+8){if(!a){a=document.createElement('div');a.className='scrollarrow';a.textContent='▼';a.style.cssText='position:sticky;bottom:2px;float:right;color:#00ff88;font-size:18px;text-shadow:0 0 8px #00ff88;pointer-events:none';c.appendChild(a);}a.style.display=c.scrollTop+c.clientHeight>=c.scrollHeight-8?'none':'block';}else if(a)a.style.display='none';c.onscroll=()=>markScroll();});}
 setInterval(markScroll,1500);
 // Anti-suspensão: Wake Lock só existe em contexto seguro (HTTPS/localhost),

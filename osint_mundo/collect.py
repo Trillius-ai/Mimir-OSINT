@@ -1,5 +1,6 @@
 """Recolha principal de 30 em 30 minutos e índice de tensão."""
 import json
+import math
 import os
 import re
 import time
@@ -104,7 +105,33 @@ def collect():
                           "added": v["dateAdded"], "ransomware": v.get("knownRansomwareCampaignUse") == "Known"})
     except Exception as e:
         errors.append(f"CISA: {e}")
+    # Manchetes de conflito dos últimos 30 dias (GDELT timelinevolraw):
+    # quota de artigos de conflito no total monitorizado, não só o dia atual.
+    nc30 = state.get("news_conflict_30d") or {}
+    if time.time() - nc30.get("fetched", 0) > 6 * 3600:
+        try:
+            time.sleep(6)  # GDELT limita pedidos seguidos do mesmo IP
+            q30 = "(war OR conflict OR attack OR invasion OR ceasefire)"
+            d30 = fetch_json("https://api.gdeltproject.org/api/v2/doc/doc?query="
+                             + urllib.request.quote(q30)
+                             + "&mode=timelinevolraw&timespan=30d&format=json", timeout=40)
+            rows = (d30.get("timeline") or [{}])[0].get("data") or []
+            tot = sum(r.get("value") or 0 for r in rows)
+            norm = sum(r.get("norm") or 0 for r in rows)
+            last7 = rows[-7:]
+            tot7 = sum(r.get("value") or 0 for r in last7)
+            norm7 = sum(r.get("norm") or 0 for r in last7)
+            if norm and norm7:
+                nc30 = {"fetched": time.time(), "articles": tot, "days": len(rows),
+                        "share": round(tot / norm * 100, 2),
+                        "share7": round(tot7 / norm7 * 100, 2)}
+        except Exception as e:
+            errors.append(f"GDELT 30d: {e}")
     extra = collect_extra(errors)
+    if nc30:
+        # Persistir (ou manter) a quota de 30 dias no estado; sem isto,
+        # cada recolha voltava a pedir ao GDELT e arriscava um 429.
+        extra["news_conflict_30d"] = nc30
     extra.update(collect_weather(errors))
     extra.update(collect_war(errors))
     # Índice de tensão transparente, 0 a 100
@@ -138,28 +165,90 @@ def collect():
     mar = extra.get("marine") or {}
     airsea_pts = min(10, max(0, ((aq.get("european_aqi") or 0) - 40) / 12)
                      + max(0, (mar.get("wave_height") or 0) - 2) * 1.5)
+    # Conflitos ATIVOS (War Map/GDELT com ator armado), não manchetes:
+    # intensidade ponderada por tipo e menções nas últimas 24 h, amplitude
+    # geográfica e escalada (últimas 6 h contra as 18 h anteriores).
+    war = extra.get("war_events") or state.get("war_events") or []
+    now = datetime.now(timezone.utc)
+    cut24 = (now - timedelta(days=1)).strftime("%Y%m%d%H%M%S")
+    cut6 = (now - timedelta(hours=6)).strftime("%Y%m%d%H%M%S")
+    weights = {"19": 3, "20": 6, "18": 2, "15": 1}
+    def war_score(rows):
+        return sum(weights.get(e.get("root"), 1)
+                   * (1 + math.log10(max(1, e.get("mentions") or 1))) for e in rows)
+    war24 = [e for e in war if e.get("ts", "") >= cut24]
+    war6 = [e for e in war24 if e.get("ts", "") >= cut6]
+    score24, score6 = war_score(war24), war_score(war6)
+    prior_rate = (score24 - score6) / 18 if score24 > score6 else 0
+    escalation = (score6 / 6) / prior_rate if prior_rate else 1.0
+    war_countries = len({e.get("country") for e in war24 if e.get("country")})
+    war_pts = min(28, 22 * (1 - math.exp(-score24 / 1800))
+                  + min(3, war_countries / 15)
+                  + min(3, max(0, escalation - 1) * 3))
+    ships = extra.get("ships") or state.get("ships") or []
+    ships_mil = sum(1 for a in ships if a.get("kind") == "Militar")
+    mil_total = extra.get("mil_count") or len(mil)
+    vix = next((m["close"] for m in markets if m["name"] == "VIX"), 0) or 0
+    ioda = extra.get("ioda") or state.get("ioda") or []
+    ioda_bad = sum(1 for c in ioda if (c.get("score") or 0) > 50000)
+    fires = sum(1 for e in events if "fire" in (e.get("cat", "") + e.get("title", "")).lower())
+    # Mercados: não é só o dia. Drawdown desde o pico de 6 meses e tendência
+    # de 3 meses dos índices contam mais do que uma sessão verde no meio
+    # de uma correção.
+    hist = (extra.get("market_history") or state.get("market_history") or {}).get("series") or {}
+    drawdowns, ret3 = [], []
+    for name in ("S&P 500", "Dow Jones", "Nasdaq"):
+        closes = [pt[1] for pt in hist.get(name, []) if pt[1]]
+        if len(closes) > 63:
+            drawdowns.append(max(0.0, (1 - closes[-1] / max(closes)) * 100))
+            ret3.append((closes[-1] / closes[-64] - 1) * 100)
+    avg_dd = sum(drawdowns) / len(drawdowns) if drawdowns else 0
+    avg_ret3 = sum(ret3) / len(ret3) if ret3 else 0
+    markets_pts = min(15, min(4, (sum(drops) / len(drops) if drops else 0) * 2)
+                      + min(6, avg_dd * 0.4)
+                      + min(3, max(0, -avg_ret3) * 0.25)
+                      + min(2, max(0, (vix - 20) / 4)))
+    # Sinais cruzados: anomalia composta (sinais físicos) e mercados de
+    # previsão geopolíticos entram no índice, com peso pequeno.
+    hot = (state.get("composite") or {}).get("hot", 0)
+    pm = extra.get("polymarket") or state.get("polymarket") or []
+    pm_risk = max([min(p.get("prob") or 0, 1 - (p.get("prob") or 0)) for p in pm], default=0)
+    cross_pts = min(2, hot * 0.5 + pm_risk * 1.5)
     parts = {
-        # War Map: só as últimas 24 h contam (o arquivo guarda 7 dias);
-        # com o filtro de atores armados são ~200-500/dia, daí /120 até 5 pontos
-        "Conflitos (manchetes + War Map)": min(25, conflict * 1.2 + min(5, sum(
-            1 for e in (extra.get("war_events") or [])
-            if e.get("ts", "") >= (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y%m%d%H%M%S")) / 120)),
-        "Desastres e alertas": min(20, strong * 7 + orange_red * 3 + min(5, len(events) * 0.1)),
-        "Mercados em queda": min(15, (sum(drops) / len(drops) if drops else 0) * 6),
-        "Movimentos militares": min(10, len(mil) / 35 + mil_hot / 9),
-        "Cibersegurança": min(5, sum(1 for c in cyber if c["ransomware"]) * 1.5 + sum(1 for c in cyber if c["added"] >= (datetime.now(timezone.utc) - timedelta(days=3)).date().isoformat()) * 0.5),
+        "Conflitos ativos (War Map)": war_pts,
+        "Sinais cruzados (anomalia + Polymarket)": cross_pts,
+        "Manchetes de conflito (30 dias)": min(5, (nc30.get("share") or 0) * 0.3
+                                               + min(1, max(0, (nc30.get("share7") or 0)
+                                                            - (nc30.get("share") or 0)) * 0.5))
+            if nc30.get("share") else min(5, conflict * 0.8),
+        "Desastres e alertas": min(15, strong * 5 + orange_red * 2.5
+                                   + min(3, len(events) * 0.1) + min(2, fires * 0.3)),
+        "Mercados em queda": markets_pts,
+        "Movimentos militares": min(10, mil_total / 60 + mil_hot / 8 + ships_mil * 0.2),
+        "Cibersegurança": min(5, min(3.5, sum(1 for c in cyber if c["ransomware"]) * 1.5
+                                     + sum(1 for c in cyber if c["added"] >= (now - timedelta(days=3)).date().isoformat()) * 0.5)
+                              + min(1.5, ioda_bad * 0.3)),
         "Espaço": space_pts,
         "Bens essenciais": ess_pts,
-        "Ar e mar": airsea_pts,
+        "Ar e mar": min(5, airsea_pts / 2),
     }
     index = round(sum(parts.values()))
-    level = "Baixo" if index < 25 else "Moderado" if index < 45 else "Elevado" if index < 65 else "Severo"
+    level = "Baixo" if index < 30 else "Moderado" if index < 50 else "Elevado" if index < 70 else "Severo"
     with lock:
         for key, val in [("quakes", quakes), ("news", news), ("markets", markets),
                          ("cyber", cyber), ("alerts", alerts), ("events", events)]:
             if val:
                 state[key] = val
-        state["tension"] = {"index": index, "level": level, "parts": {k: round(v, 1) for k, v in parts.items()}}
+        state["tension"] = {"index": index, "level": level,
+                            "parts": {k: round(v, 1) for k, v in parts.items()},
+                            "detail": {"war24_events": len(war24), "war_countries": war_countries,
+                                       "war_escalation": round(escalation, 2),
+                                       "mil_total": mil_total, "mil_hot": mil_hot,
+                                       "ships_mil": ships_mil, "vix": vix,
+                                       "markets_drawdown": round(avg_dd, 1),
+                                       "markets_ret3m": round(avg_ret3, 1),
+                                       "news_share30": nc30.get("share"),
+                                       "news_articles30": nc30.get("articles")}}
         state.update({k: v for k, v in extra.items() if v not in (None, [], {})})
         tracks = state.get("mil_tracks") or {}
         now_ts = datetime.now(timezone.utc).timestamp()
@@ -170,12 +259,13 @@ def collect():
                     pts.append([a["lat"], a["lon"], now_ts])
                 tracks[a["hex"]] = [pt for pt in pts if now_ts - pt[2] < 21600][-80:]
         state["mil_tracks"] = {k: v for k, v in tracks.items() if v and now_ts - v[-1][2] < 21600}
+        state.pop("ukraine_front", None)
         state["errors"] = errors
         hist = state.get("history") or []
-        hist.append({"t": datetime.now(timezone.utc).isoformat(), "index": index})
+        hist.append({"t": datetime.now(timezone.utc).isoformat(), "index": index, "v": 2})
         state["history"] = hist[-500:]
         update_signals(datetime.now(timezone.utc), index, news, markets)
-        update_forecasts(datetime.now(timezone.utc), index, news, quakes)
+        update_forecasts(datetime.now(timezone.utc), index, news, quakes, war24)
         state["updated"] = datetime.now(timezone.utc).isoformat()
         try:
             os.makedirs("/data", exist_ok=True)

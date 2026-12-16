@@ -75,6 +75,11 @@ def collect_extra(errors):
     try:
         d = fetch_json("https://api.adsb.lol/v2/mil", timeout=20)
         ac = [a for a in d.get("ac", []) if a.get("lat") is not None]
+        def _hot(a):
+            return ((12 <= a["lat"] <= 42 and 32 <= a["lon"] <= 63)
+                    or (35 <= a["lat"] <= 70 and 20 <= a["lon"] <= 45)
+                    or (15 <= a["lat"] <= 40 and 105 <= a["lon"] <= 130))
+        ac.sort(key=lambda a: not _hot(a))
         out["mil_count"] = len(ac)
         out["mil"] = [{"hex": a.get("hex"), "lat": a["lat"], "lon": a["lon"],
                        "flight": (a.get("flight") or "").strip(), "type": a.get("t") or "",
@@ -251,10 +256,11 @@ def collect_extra(errors):
     # Histórico diário 1 ano para o gráfico passado + projeção 120 dias (Mercados).
     # Só de 6 em 6 horas: é dado diário, não precisa de mais.
     old_hist = state.get("market_history") or {}
-    if time.time() - old_hist.get("fetched", 0) > 6 * 3600:
+    if time.time() - old_hist.get("fetched", 0) > 6 * 3600 or "S&P 500" not in (old_hist.get("series") or {}):
         series = {}
         for symbol, name in [("CL=F", "Petróleo WTI"), ("NG=F", "Gás natural"),
-                             ("ZW=F", "Trigo")]:
+                             ("ZW=F", "Trigo"), ("^GSPC", "S&P 500"),
+                             ("^DJI", "Dow Jones"), ("^IXIC", "Nasdaq"), ("^VIX", "VIX")]:
             try:
                 d = fetch_json("https://query1.finance.yahoo.com/v8/finance/chart/"
                                + urllib.request.quote(symbol) + "?range=1y&interval=1d", timeout=20)

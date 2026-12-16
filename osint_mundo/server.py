@@ -1,4 +1,6 @@
 """Servidor HTTP: página e API JSON."""
+import copy
+import gzip
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -12,9 +14,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/api":
             with lock:
-                body = json.dumps(state).encode()
+                slim = copy.deepcopy(state)
+            # trajetos: no máximo 25 pontos, coordenadas arredondadas,
+            # sem timestamps (a UI só desenha a linha)
+            for key in ("mil_tracks", "ship_tracks"):
+                tracks = slim.get(key) or {}
+                slim[key] = {k: [[round(pt[0], 3), round(pt[1], 3)]
+                                  for pt in (v[::max(1, len(v) // 25)] if len(v) > 25 else v)]
+                             for k, v in tracks.items()}
+            slim.pop("ukraine_front", None)
+            body = json.dumps(slim).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
+            if "gzip" in (self.headers.get("Accept-Encoding") or ""):
+                body = gzip.compress(body, 6)
+                self.send_header("Content-Encoding", "gzip")
         elif self.path in ("/", "/index.html"):
             body = PAGE.encode()
             self.send_response(200)
