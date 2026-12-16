@@ -77,19 +77,42 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
  #radar{width:100%;height:auto;max-height:40vh;object-fit:contain}
  .week{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}.week .day{padding:4px 6px;font-size:12px;line-height:1.3}.week .day svg{width:26px;height:26px}.dtemp{font-size:16px}.week .small{font-size:11px}
  #errors{position:fixed;left:28px;right:28px;bottom:8px;margin:0}
+
+ /* Manchetes e Clima: cartão/grelha ocupam o resto do ecrã e fazem scroll
+    por dentro, em vez de o fundo ficar cortado pelo overflow do painel */
+ #panel-noticias.on{display:flex;flex-direction:column}
+ #panel-noticias .card{flex:1;min-height:0}
+ #panel-portugal.on{display:flex;flex-direction:column}
+ #panel-portugal>.card{flex:0 0 auto}
+ #panel-portugal>.grid{flex:1;min-height:0;height:auto}
+ #panel-portugal .grid>.card{max-height:100%}
+ #panel-portugal .grid>div:not(.card){overflow-y:auto;min-height:0;max-height:100%;scrollbar-width:none}
+ #panel-portugal .grid>div:not(.card)::-webkit-scrollbar{display:none}
+
+ /* Restantes tabs: as linhas da grelha repartem a altura do ecrã e cada
+    cartão faz scroll por dentro (setinha verde), em vez de a última linha
+    ficar cortada pelo overflow do painel. Sem isto, Desastres (listas de
+    25), Mercados (gráfico + ofertas + Polymarket), Cibersegurança,
+    Previsões e War Map perdiam o fundo na TV. */
+ .panel.on>.grid{grid-auto-rows:minmax(0,1fr)}
+ .card{min-height:0}
+ #panel-opcoes.on{display:flex;flex-direction:column}
+ #panel-opcoes .card{flex:1;min-height:0}
 }
 :focus-visible{outline:3px solid #00e5ff;outline-offset:2px}
 </style></head><body><div class="wrap">
 <header>
 <div class="headrow"><div><h1>&gt; MIMIR // OSINT<span class="cur">_</span></h1><div class="sub" id="sub">A ligar às fontes…</div></div>
-<button class="refresh" id="sentinel" onclick="toggleSentinel()">[ SENTINELA ]</button> <button class="refresh" onclick="load()">[ ATUALIZAR ]</button></div>
+<button class="refresh" id="sentinel" onclick="toggleSentinel()">[ SENTINELA ]</button> <span class="small" id="wakestate" title="Anti-suspensão do ecrã"></span> <button class="refresh" onclick="load()">[ ATUALIZAR ]</button></div>
 <div class="tabs" id="tabs">
 <button data-tab="geral" class="on" onclick="tab('geral')">Visão geral</button>
 <button data-tab="noticias" onclick="tab('noticias')">Manchetes</button>
+<button data-tab="warmap" onclick="tab('warmap')">War Map</button>
 <button data-tab="desastres" onclick="tab('desastres')">Desastres</button>
 <button data-tab="mercados" onclick="tab('mercados')">Mercados</button>
 <button data-tab="ciber" onclick="tab('ciber')">Cibersegurança</button>
 <button data-tab="previsoes" onclick="tab('previsoes')">Previsões</button>
+<button data-tab="espaco" onclick="tab('espaco')">Espaço</button>
 <button data-tab="portugal" onclick="tab('portugal')">Clima</button>
 <button data-tab="opcoes" onclick="tab('opcoes')">Opções</button>
 </div></header>
@@ -107,13 +130,16 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <label class="small"><input type="checkbox" id="lay-alerts" checked onchange="drawMap(DATA)"> Alertas</label>
 <label class="small"><input type="checkbox" id="lay-mil" checked onchange="drawMap(DATA)"> Aviões militares</label>
 <label class="small"><input type="checkbox" id="lay-ships" checked onchange="drawMap(DATA)"> Navios</label>
+<label class="small"><input type="checkbox" id="lay-fires" checked onchange="drawMap(DATA)"> Incêndios</label>
+<label class="small"><input type="checkbox" id="lay-cyber" onchange="drawMap(DATA)"> Ciber</label>
+<label class="small"><input type="checkbox" id="lay-lisbon" checked onchange="drawMap(DATA)"> Lisboa: ar, mar e essenciais</label>
 <label class="small">Linha do tempo <input type="range" id="timeline" min="0" max="100" value="100" oninput="timelineMove(this.value)" style="vertical-align:middle"> <span id="timeline-label">agora</span></label>
 </div>
 <canvas id="map" width="1600" height="800" style="cursor:grab;touch-action:none"></canvas>
 <div id="mapinfo" style="display:none;margin-top:10px;border:1px solid var(--cyan);border-radius:6px;padding:12px;font-size:13.5px;line-height:1.6;background:rgba(0,229,255,.06)"></div>
 <div style="margin-top:8px"><button id="mapreset" class="refresh" style="min-height:38px;padding:6px 14px">[ REPOR MAPA ]</button>
 <span class="small"> roda do rato ou pinça para zoom · arrastar para mover · tocar num objeto para detalhes</span></div>
-<div class="legend"><span style="color:#ffb300">●</span> sismos (tamanho = magnitude) · <span style="color:#ff3355">●</span> alertas GDACS · <span style="color:#00ff88">●</span> eventos naturais NASA EONET · <span style="color:#00e5ff">●</span> aeronaves militares · <span style="color:#8cb4ff">●</span> petroleiros · <span style="color:#ff3355">●</span> navios militares · <span style="color:#ffd700">●</span> iates de luxo</div></div>
+<div class="legend"><span style="color:#ffb300">●</span> sismos (tamanho = magnitude) · <span style="color:#ff3355">●</span> alertas GDACS · <span style="color:#00ff88">●</span> eventos naturais NASA EONET · <span style="color:#00e5ff">●</span> aeronaves militares · <span style="color:#8cb4ff">●</span> petroleiros · <span style="color:#ff3355">●</span> navios militares · <span style="color:#ffd700">●</span> iates de luxo · <span style="color:#ff6a00">●</span> incêndios EONET · <span style="color:#b478ff">●</span> centros ciber (opcional) · <span style="color:#ffd700">●</span> Lisboa ar/mar/essenciais</div></div>
 </div></section>
 
 <section class="panel" id="panel-noticias">
@@ -127,6 +153,17 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <div class="filters" id="filters"></div><ul id="news"></ul></div>
 </section>
 
+<section class="panel" id="panel-warmap">
+<div class="grid">
+<div class="card span2"><h2>War Map // conflitos sem manchetes</h2>
+<div style="display:flex;gap:16px;flex-wrap:wrap;margin:6px 0" id="warstats"></div>
+<canvas id="warmap" width="1600" height="800" style="width:100%;height:auto"></canvas>
+<div class="legend"><span style="color:#ff3355">●</span> combate · <span style="color:#ff6a00">●</span> agressão · <span style="color:#b478ff">●</span> violência em massa · <span style="color:#00e5ff">●</span> postura militar · tamanho = menções</div>
+<p class="small">Eventos estruturados GDELT 2.0 (códigos CAMEO, ficheiros de 15 em 15 min), não manchetes: ator, alvo, local e intensidade codificados automaticamente a partir de relatos. Só entram eventos com pelo menos um ator armado (militar, rebelde, insurgente…), para o crime interno não encher o mapa; a violência em massa entra sempre. A codificação continua ruidosa, por isso o que vale é o agregado por país e a densidade no mapa, não um evento isolado.</p></div>
+<div class="card"><h2>Países com mais eventos // 24 h</h2><ul id="wartop"></ul></div>
+<div class="card"><h2>Eventos mais mencionados</h2><ul id="warlist"></ul></div>
+</div></section>
+
 <section class="panel" id="panel-desastres">
 <div class="grid">
 <div class="card"><h2>Sismos M4.5+ // USGS</h2><ul id="quakes"></ul></div>
@@ -138,6 +175,18 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 
 <section class="panel" id="panel-mercados">
 <div class="grid"><div class="card"><h2>Mercados e energia</h2><table id="markets"></table></div>
+<div class="card"><h2>Bens essenciais // energia e alimentos</h2><ul id="ess-list"></ul>
+<p class="small">Eletricidade OMIE Portugal, índice de preços alimentares FAO e movimentos de petróleo, gás e trigo. Entra no índice global como Bens essenciais (máx. 10) e no risco local.</p></div>
+<div class="card"><h2>Eletricidade doméstica // ofertas mais baratas</h2><ul id="offers-list"></ul>
+<p class="small">API Poupa Energia (ADENE), ofertas ativas avaliadas para tarifa simples, 4,6 kVA e 2.500 kWh/ano, sem impostos nem taxas. Estimativa para comparar, não é a fatura final.</p></div>
+<div class="card span2"><h2>Bens essenciais // passado e valor potencial a 120 dias</h2>
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:6px 0">
+<label class="small">Bem <select id="essasset" onchange="drawEssChart()" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit">
+<option>Petróleo WTI</option><option>Gás natural</option><option>Trigo</option></select></label>
+<span class="small" id="esschartinfo"></span></div>
+<canvas id="esschart" width="1600" height="520" style="width:100%;height:auto"></canvas>
+<div class="legend"><span style="color:#00ff88">—</span> passado (1 ano, fechos diários Yahoo) · <span style="color:#ffd700">- -</span> trajetória central a 120 dias · banda = intervalo provável (±1 desvio da volatilidade histórica)</div>
+<p class="small">Projeção estatística, não previsão: deriva e volatilidade dos retornos diários do último ano, projetadas 120 dias. Serve para ver a ordem de grandeza e a incerteza, não para decidir compras.</p></div>
 <div class="card span2"><h2>Mercados de previsão // Polymarket geopolítica</h2><ul id="polymarket"></ul>
 <p class="small">Probabilidade implícita do mercado, ordenado por volume de 24 h. Só mercados com probabilidade entre 1% e 99%.</p></div></div>
 </section>
@@ -145,8 +194,11 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <section class="panel" id="panel-ciber">
 <div class="grid">
 <div class="card span2"><h2>Mapa de atividade // vulnerabilidades exploradas</h2>
-<canvas id="cybermap" width="960" height="480"></canvas>
-<p class="small">Animação ilustrativa: cada arco liga um centro tecnológico a um alvo, gerado das vulnerabilidades exploradas recentes do catálogo CISA KEV. Não é tráfego de rede real, que não é público; é a visualização dos ataques conhecidos e confirmados.</p></div>
+<div style="display:flex;gap:16px;flex-wrap:wrap;margin:6px 0" id="cyberstats"></div>
+<canvas id="cybermap" width="1600" height="800" style="width:100%;height:auto"></canvas>
+<div class="grid" style="margin-top:12px"><div><h2 style="font-size:15px">Feed de incidentes</h2><ul id="cyberfeed"></ul></div>
+<div><h2 style="font-size:15px">Origens e tipos</h2><ul id="cyberrank"></ul></div></div>
+<p class="small">Como o mapa do xscript.net, isto é uma simulação visual: arcos, origens e tipos são gerados no browser. A diferença é que a intensidade, o feed e o nível de ameaça vêm de dados reais recolhidos, vulnerabilidades exploradas CISA KEV e cortes de internet IODA. Não é tráfego de rede real, que não é público.</p></div>
 <div class="card"><h2>Vulnerabilidades exploradas // CISA KEV</h2><ul id="cyber"></ul></div>
 </div></section>
 
@@ -161,6 +213,16 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <p class="small">Manchetes de conflito por país face à sua própria linha de base (z robusto). Sem país nas manchetes, sem anomalia: as fontes RSS de reserva não trazem país.</p></div>
 </div></section>
 
+<section class="panel" id="panel-espaco"><div class="grid" style="grid-template-columns:minmax(300px,1fr) minmax(300px,1fr) minmax(520px,1.8fr)">
+<div class="card"><h2>Clima solar</h2><div class="big" id="kpindex">--</div>
+<div id="kplevel"></div><div class="bar"><div id="kpbar" style="height:100%;width:0%"></div></div><ul id="solar-list"></ul>
+<p class="small">Índice geomagnético Kp e alertas NOAA. Kp 5 ou mais é tempestade geomagnética, com efeitos possíveis em GPS, rádio e redes elétricas.</p></div>
+<div class="card"><h2>Objetos próximos e ISS</h2><ul id="space-list"></ul>
+<p class="small">Asteroides NASA/JPL em distâncias lunares; menos de 1 é dentro da órbita da Lua. Entra no índice global como componente Espaço (máx. 5).</p></div>
+<div class="card"><h2>Globo orbital // ISS e satélites</h2>
+<canvas id="globe" width="900" height="900" style="width:min(100%,72vh);height:auto;display:block;margin:auto;cursor:grab;touch-action:none"></canvas>
+<p class="small">Globo 3D animado: arrastar para rodar. ISS real (wheretheiss.at) e órbitas de satélites CelesTrak propagadas por Kepler simplificado, boas para visualização, não para navegação.</p></div>
+</div></section>
 <section class="panel" id="panel-portugal">
 <div class="card" style="margin-bottom:14px"><h2>Previsão 5 dias</h2><div id="forecast5"></div>
 </div>
@@ -172,9 +234,11 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <span class="small" id="radartime"></span></div>
 <p class="small">Radar RainViewer, imagens de 10 em 10 minutos. Verde a vermelho: chuva fraca a intensa.</p></div>
 <div>
-<div class="card"><h2>Avisos meteorológicos // IPMA</h2><ul id="ipma"></ul></div>
+<div class="card" style="max-height:240px;overflow-y:auto"><h2>Avisos meteorológicos // IPMA</h2><ul id="ipma"></ul></div>
 <div class="card" style="margin-top:14px"><h2 id="ptqtitle">Sismos perto de Portugal</h2><ul id="ptquakes"></ul>
 <p class="small">Da lista USGS M4.5+, a menos de cerca de 1500 km de Lisboa.</p></div>
+<div class="card" style="margin-top:14px"><h2>Ar e mar // Lisboa</h2><ul id="armar-list"></ul>
+<p class="small">AQI europeu e partículas, ondulação na costa e voos civis. Entra no índice global como Ar e mar (máx. 10) e no risco local.</p></div>
 </div>
 </div>
 </section>
@@ -221,7 +285,7 @@ function drawCyber(){
  const arcs=[];
  const n=Math.min(28,Math.max(10,(DATA.cyber||[]).length));
  for(let i=0;i<n;i++){const a=hubs[i%hubs.length],b=hubs[(i*5+3)%hubs.length];
-  arcs.push({a,b,t:Math.random(),sp:.004+Math.random()*.008,ransom:!!(DATA.cyber[i]&&DATA.cyber[i].ransomware)});}
+  arcs.push({a,b,t:Math.random(),sp:.003+Math.random()*.007,ransom:!!(DATA.cyber[i]&&DATA.cyber[i].ransomware),type:['DDoS','Malware','Brute force','SQL injection','Port scan','Phishing'][i%6]});}
  if(cyberAnim)cancelAnimationFrame(cyberAnim);
  const frame=()=>{
   ctx.fillStyle='#02120a';ctx.fillRect(0,0,W,H);
@@ -231,7 +295,7 @@ function drawCyber(){
    arc.t+=arc.sp; if(arc.t>1){arc.t=0;arc.b=hubs[Math.floor(Math.random()*hubs.length)];}
    const[x1,y1]=xy(arc.a[0],arc.a[1]),[x2,y2]=xy(arc.b[0],arc.b[1]);
    const mx=(x1+x2)/2,my=Math.min(y1,y2)-Math.abs(x2-x1)*.28-20;
-   const col=arc.ransom?'255,51,85':'0,229,255';
+   const col=arc.ransom?'255,51,85':({DDoS:'255,140,0',Malware:'255,51,85','Brute force':'255,215,0','SQL injection':'180,120,255','Port scan':'0,229,255',Phishing:'255,120,200'})[arc.type]||'0,229,255';
    ctx.strokeStyle=`rgba(${col},.30)`;ctx.lineWidth=1.4;ctx.beginPath();
    ctx.moveTo(x1,y1);ctx.quadraticCurveTo(mx,my,x2,y2);ctx.stroke();
    const t=arc.t,px=(1-t)*(1-t)*x1+2*(1-t)*t*mx+t*t*x2,py=(1-t)*(1-t)*y1+2*(1-t)*t*my+t*t*y2;
@@ -308,7 +372,9 @@ async function renderClimate(){
   const nearQ=DATA.quakes.map(q=>({...q,km:distKm(city[1],city[2],q.lat,q.lon)})).filter(q=>q.km<800).sort((a,b)=>a.km-b.km);
   const gd=(DATA.alerts||[]).filter(a=>a.level.toLowerCase()!=='green');
   const ipma=FCOUNTRY==='Portugal'?(DATA.ipma||[]):[];
-  const score=Math.min(100,(nearQ.some(q=>q.mag>=5.5)?35:nearQ.length?15:0)+(ipma.some(w=>w.level==='red')?40:ipma.some(w=>w.level==='orange')?25:ipma.length?10:0)+(gd.length?15:0));
+  const aq2=DATA.air_quality||{},mar2=DATA.marine||{},el2=DATA.electricity||{},fd2=DATA.food||{},sw2=DATA.space_weather||{};
+  const envPts=Math.min(20,Math.max(0,((aq2.european_aqi||0)-40)/6)+Math.max(0,((mar2.wave_height||0)-2)*3)+Math.max(0,((el2.pt_avg||100)-150)/15)+Math.max(0,(fd2.change_pct||0)*2)+Math.max(0,((sw2.kp||0)-4)*3));
+  const score=Math.min(100,Math.round((nearQ.some(q=>q.mag>=5.5)?35:nearQ.length?15:0)+(ipma.some(w=>w.level==='red')?40:ipma.some(w=>w.level==='orange')?25:ipma.length?10:0)+(gd.length?15:0)+envPts));
   document.getElementById('emtitle').textContent='Localização e risco de emergência // '+city[0];
   document.getElementById('emergency').innerHTML=
    `<div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap"><div class="big" style="font-size:52px;color:${levelColor(score)}">${score}</div><div>
@@ -318,6 +384,7 @@ async function renderClimate(){
     <li>Sismos M4.5+ a menos de 800 km: <b>${nearQ.length}</b>${nearQ.length?` · mais próximo M${nearQ[0].mag} a ${Math.round(nearQ[0].km)} km, ${esc(nearQ[0].place)}`:''}</li>
     ${FCOUNTRY==='Portugal'?`<li>Avisos IPMA ativos: <b>${ipma.length}</b>${ipma.length?' · '+ipma.map(w=>esc(w.level.toUpperCase())+' '+esc(w.type)).join(', '):''}</li>`:''}
     <li>Alertas GDACS laranja/vermelho no mundo: <b>${gd.length}</b></li>
+    <li>Ar, mar e essenciais: AQI <b>${aq2.european_aqi??'—'}</b> · ondulação <b>${mar2.wave_height??'—'} m</b> · eletricidade média <b>${el2.pt_avg??'—'} €/MWh</b> · alimentos FAO <b>${fd2.change_pct>0?'+':''}${fd2.change_pct??'—'}%</b> · Kp <b>${sw2.kp??'—'}</b></li>
     <li>Proteção civil local: <a href="${f.pc[1]}" target="_blank" rel="noopener">${esc(f.pc[0])}</a></li>
     </ul>
     <p class="small">Índice simples a partir dos dados recolhidos. Em emergência real, liga 112.</p>`;
@@ -353,17 +420,173 @@ async function translateTitles(list){
  renderNews(true);
 }
 
+
+// globo 3D orbital
+let GLOBE_ROT=-9,GLOBE_TILT=18,GLOBE_DRAG=null;
+function satPos(sat,now){
+ const epoch=new Date(sat.epoch+'Z').getTime(); if(!epoch||!sat.mm)return null;
+ const n=sat.mm*2*Math.PI/86400, M=(sat.ma*Math.PI/180)+n*(now-epoch)/1000;
+ let E=M; for(let i=0;i<5;i++)E=E-(E-sat.ecc*Math.sin(E)-M)/(1-sat.ecc*Math.cos(E));
+ const nu=2*Math.atan2(Math.sqrt(1+sat.ecc)*Math.sin(E/2),Math.sqrt(1-sat.ecc)*Math.cos(E/2));
+ const a=Math.pow(398600/Math.pow(n,2),1/3), r=a*(1-sat.ecc*Math.cos(E));
+ const u=sat.argp*Math.PI/180+nu, O=sat.raan*Math.PI/180, inc=sat.inc*Math.PI/180;
+ const x=r*(Math.cos(O)*Math.cos(u)-Math.sin(O)*Math.sin(u)*Math.cos(inc));
+ const y=r*(Math.sin(O)*Math.cos(u)+Math.cos(O)*Math.sin(u)*Math.cos(inc));
+ const z=r*Math.sin(u)*Math.sin(inc);
+ const gmst=(280.4606+360.9856473*((now/86400000)-10957.5))*Math.PI/180;
+ const lon=((Math.atan2(y,x)-gmst)*180/Math.PI+540)%360-180;
+ const lat=Math.asin(z/r)*180/Math.PI;
+ return {lat,lon,alt:r-6371};
+}
+function drawGlobe(){
+ const cv=document.getElementById('globe'); if(!cv)return; if(!DATA){setTimeout(drawGlobe,600);return;}
+ const x=cv.getContext('2d'),W=cv.width,H=cv.height,cx=W/2,cy=H/2,R=Math.min(W,H)*.42;
+ const rot=GLOBE_ROT*Math.PI/180,tilt=GLOBE_TILT*Math.PI/180;
+ const proj3=(lat,lon,alt)=>{const la=lat*Math.PI/180,lo=(lon-GLOBE_ROT)*Math.PI/180;
+  const rr=R*(1+(alt||0)/6371*.55);
+  let px=rr*Math.cos(la)*Math.sin(lo),py=-rr*Math.sin(la),pz=rr*Math.cos(la)*Math.cos(lo);
+  const y2=py*Math.cos(tilt)-pz*Math.sin(tilt),z2=py*Math.sin(tilt)+pz*Math.cos(tilt);
+  return [cx+px,cy+y2,z2];};
+ const frame=()=>{
+  x.clearRect(0,0,W,H);
+  const g=x.createRadialGradient(cx-R*.35,cy-R*.35,R*.1,cx,cy,R);
+  g.addColorStop(0,'rgba(0,229,255,.20)');g.addColorStop(.75,'rgba(0,80,60,.35)');g.addColorStop(1,'rgba(0,20,14,.9)');
+  x.fillStyle=g;x.beginPath();x.arc(cx,cy,R,0,7);x.fill();
+  x.strokeStyle='rgba(0,255,136,.65)';x.lineWidth=2;x.stroke();
+  x.strokeStyle='rgba(0,255,136,.16)';x.lineWidth=1;
+  for(let lon=-180;lon<180;lon+=30){x.beginPath();let started=false;
+   for(let lat=-90;lat<=90;lat+=4){const[px,py,pz]=proj3(lat,lon,0);if(pz<0){started=false;continue;}
+    started?x.lineTo(px,py):x.moveTo(px,py);started=true;}x.stroke();}
+  for(let lat=-60;lat<=60;lat+=30){x.beginPath();let started=false;
+   for(let lon=-180;lon<=180;lon+=4){const[px,py,pz]=proj3(lat,lon,0);if(pz<0){started=false;continue;}
+    started?x.lineTo(px,py):x.moveTo(px,py);started=true;}x.stroke();}
+  if(typeof LAND!=='undefined'){x.fillStyle='rgba(0,255,136,.30)';x.strokeStyle='rgba(0,255,136,.8)';
+   for(const poly of LAND){x.beginPath();let started=false;
+    for(const pt of poly){const[px,py,pz]=proj3(pt[1],pt[0],0);if(pz<0){started=false;continue;}
+     started?x.lineTo(px,py):x.moveTo(px,py);started=true;}
+    x.fill();x.stroke();}}
+  const now=Date.now();
+  for(const sat of (DATA.satellites||[])){
+   const pos=satPos(sat,now); if(!pos)continue;
+   x.strokeStyle='rgba(0,229,255,.20)';x.lineWidth=1;x.beginPath();let started=false;
+   for(let k=0;k<=60;k++){const pp=satPos(sat,now+k*90000);if(!pp)continue;
+    const[px,py,pz]=proj3(pp.lat,pp.lon,pp.alt);if(pz<0){started=false;continue;}
+    started?x.lineTo(px,py):x.moveTo(px,py);started=true;}
+   x.stroke();
+   const[px,py,pz]=proj3(pos.lat,pos.lon,pos.alt);
+   if(pz>=0){x.fillStyle='#00e5ff';x.shadowColor='#00e5ff';x.shadowBlur=8;
+    x.beginPath();x.arc(px,py,2.6,0,7);x.fill();x.shadowBlur=0;}
+  }
+  const iss=DATA.iss||{};
+  if(iss.lat!=null){const[px,py,pz]=proj3(iss.lat,iss.lon,iss.alt);
+   x.strokeStyle='rgba(255,215,0,.55)';x.lineWidth=1.6;x.beginPath();let started=false;
+   for(let k=0;k<=90;k++){const lon=iss.lon+k*4,lat=51.6*Math.sin((iss.lon+k*4)*Math.PI/180);
+    const[qx,qy,qz]=proj3(lat,lon,iss.alt);if(qz<0){started=false;continue;}
+    started?x.lineTo(qx,qy):x.moveTo(qx,qy);started=true;}
+   x.stroke();
+   if(pz>=0){x.fillStyle='#ffd700';x.shadowColor='#ffd700';x.shadowBlur=16;
+    x.beginPath();x.arc(px,py,6,0,7);x.fill();x.shadowBlur=0;
+    x.fillStyle='#ffd700';x.font='700 22px monospace';x.fillText('ISS',px+12,py-10);}}
+  if(!GLOBE_DRAG)GLOBE_ROT+=0.045;
+  if(document.getElementById('panel-espaco').classList.contains('on'))requestAnimationFrame(frame);
+ };
+ frame();
+}
+
+
+// War Map: eventos GDELT CAMEO
+const WARROOT={'19':['Combate','#ff3355'],'18':['Agressão','#ff6a00'],'20':['Violência em massa','#b478ff'],'15':['Postura militar','#00e5ff']};
+function warEvents(){return (DATA&&DATA.war_events)||[];}
+function drawWar(){
+ const cv=document.getElementById('warmap'); if(!cv||!DATA)return;
+ const ctx=cv.getContext('2d'),W=cv.width,H=cv.height;
+ ctx.fillStyle='#010a05';ctx.fillRect(0,0,W,H);
+ const px=(lat,lon)=>[(lon+180)/360*W,(90-lat)/180*H];
+ ctx.fillStyle='#062b18';ctx.strokeStyle='rgba(0,255,136,.35)';ctx.lineWidth=1;
+ for(const poly of LAND){ctx.beginPath();poly.forEach((pt,i)=>{const [x,y]=px(pt[1],pt[0]);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.closePath();ctx.fill();ctx.stroke();}
+ for(const e of warEvents()){const [x,y]=px(e.lat,e.lon);const c=(WARROOT[e.root]||[])[1]||'#fff';
+  ctx.fillStyle=c;ctx.globalAlpha=.75;ctx.beginPath();ctx.arc(x,y,2+Math.min(7,e.mentions*.5),0,7);ctx.fill();}
+ ctx.globalAlpha=1;
+}
+function renderWar(){
+ const ev=warEvents(); if(!document.getElementById('warstats'))return;
+ const byRoot={},byCountry={};
+ for(const e of ev){byRoot[e.root]=(byRoot[e.root]||0)+1;byCountry[e.country]=(byCountry[e.country]||0)+1;}
+ const top=Object.entries(byCountry).sort((a,b)=>b[1]-a[1]).slice(0,12);
+ const stat=(n,l,c)=>`<div><div style="font-size:30px;color:${c};text-shadow:0 0 10px ${c}">${n}</div><div class="small">${l}</div></div>`;
+ document.getElementById('warstats').innerHTML=
+  stat(ev.length,'eventos guardados','#ff3355')+stat(byRoot['19']||0,'combates','#ff3355')+
+  stat(byRoot['18']||0,'agressões','#ff6a00')+stat(byRoot['20']||0,'violência em massa','#b478ff')+
+  stat(byRoot['15']||0,'postura militar','#00e5ff');
+ document.getElementById('wartop').innerHTML=top.map(([c,n])=>`<li>${esc(c)} <b>${n}</b></li>`).join('')||'<li>Sem dados ainda.</li>';
+ const list=[...ev].sort((a,b)=>b.mentions-a.mentions||b.ts.localeCompare(a.ts)).slice(0,20);
+ document.getElementById('warlist').innerHTML=list.map(e=>{
+  const r=WARROOT[e.root]||['Evento','#fff'];
+  const who=[e.a1,e.a2].filter(Boolean).join(' → ')||'atores não identificados';
+  return `<li><span style="color:${r[1]}">●</span> <b>${r[0]}</b> ${esc(who)}<br><span class="small">${esc(e.place)} · ${e.mentions} menções · ${e.ts.slice(6,8)}/${e.ts.slice(4,6)} ${e.ts.slice(8,10)}:${e.ts.slice(10,12)} UTC</span></li>`;}).join('')||'<li>Sem dados ainda.</li>';
+ if(document.getElementById('panel-warmap').classList.contains('on'))drawWar();
+}
+
+
+// Gráfico bens essenciais: passado 1 ano + projeção estatística 120 dias
+function drawEssChart(){
+ const cv=document.getElementById('esschart'); if(!cv||!DATA)return;
+ const name=document.getElementById('essasset').value;
+ const pts=((DATA.market_history||{}).series||{})[name]||[];
+ const info=document.getElementById('esschartinfo');
+ const ctx=cv.getContext('2d'),W=cv.width,H=cv.height,pad={l:90,r:30,t:30,b:50};
+ ctx.fillStyle='#010a05';ctx.fillRect(0,0,W,H);
+ if(pts.length<30){info.textContent='A recolher histórico…';return;}
+ const closes=pts.map(p=>p[1]),last=closes[closes.length-1];
+ const rets=[];for(let i=1;i<closes.length;i++)rets.push(Math.log(closes[i]/closes[i-1]));
+ const mu=rets.reduce((a,b)=>a+b,0)/rets.length;
+ const sigma=Math.sqrt(rets.reduce((a,b)=>a+(b-mu)*(b-mu),0)/rets.length);
+ const HZ=120,proj=[],up=[],dn=[];
+ for(let t=0;t<=HZ;t++){const m=last*Math.exp((mu-sigma*sigma/2)*t),b=sigma*Math.sqrt(t);
+  proj.push(m);up.push(m*Math.exp(b));dn.push(m*Math.exp(-b));}
+ const all=closes.concat(up,dn);let lo=Math.min(...all),hi=Math.max(...all);
+ const span=(hi-lo)||1;lo-=span*.05;hi+=span*.05;
+ const n=closes.length+HZ;
+ const X=i=>pad.l+(W-pad.l-pad.r)*i/(n-1), Y=v=>pad.t+(H-pad.t-pad.b)*(1-(v-lo)/(hi-lo));
+ ctx.strokeStyle='rgba(0,255,136,.15)';ctx.fillStyle='#7fae94';ctx.font='20px monospace';
+ for(let g=0;g<=4;g++){const v=lo+(hi-lo)*g/4,y=Y(v);
+  ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(W-pad.r,y);ctx.stroke();
+  ctx.fillText(v>=100?v.toFixed(0):v.toFixed(2),8,y+6);}
+ const fmt=t=>new Date(t*1000).toLocaleDateString('pt-PT',{month:'short',year:'2-digit'});
+ ctx.fillText(fmt(pts[0][0]),pad.l,H-15);
+ ctx.fillText('hoje',X(closes.length-1)-20,H-15);
+ ctx.fillText('+120 dias',W-pad.r-110,H-15);
+ // banda
+ ctx.fillStyle='rgba(255,215,0,.13)';ctx.beginPath();
+ up.forEach((v,t)=>{const x=X(closes.length-1+t);t?ctx.lineTo(x,Y(v)):ctx.moveTo(x,Y(v));});
+ for(let t=HZ;t>=0;t--)ctx.lineTo(X(closes.length-1+t),Y(dn[t]));
+ ctx.closePath();ctx.fill();
+ // passado
+ ctx.strokeStyle='#00ff88';ctx.lineWidth=2.5;ctx.shadowColor='#00ff88';ctx.shadowBlur=6;ctx.beginPath();
+ closes.forEach((v,i)=>i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v)));ctx.stroke();
+ // projeção central
+ ctx.strokeStyle='#ffd700';ctx.shadowColor='#ffd700';ctx.setLineDash([10,8]);ctx.beginPath();
+ proj.forEach((v,t)=>{const x=X(closes.length-1+t);t?ctx.lineTo(x,Y(v)):ctx.moveTo(x,Y(v));});ctx.stroke();
+ ctx.setLineDash([]);ctx.shadowBlur=0;
+ const pct=v=>(v>=0?'+':'')+v.toFixed(1)+'%';
+ const past=(last/closes[0]-1)*100,cent=(proj[HZ]/last-1)*100;
+ info.innerHTML=`<b>${name}</b> agora <b>${last.toLocaleString('pt-PT')}</b> · 1 ano ${pct(past)} · a 120 dias: central <b>${proj[HZ].toLocaleString('pt-PT',{maximumFractionDigits:2})}</b> (${pct(cent)}), provável entre ${dn[HZ].toLocaleString('pt-PT',{maximumFractionDigits:2})} e ${up[HZ].toLocaleString('pt-PT',{maximumFractionDigits:2})}`;
+}
+
 // modo sentinela: roda separadores
 let SENTINEL=null;
 function toggleSentinel(){
  const btn=document.getElementById('sentinel');
- if(SENTINEL){clearInterval(SENTINEL);SENTINEL=null;btn.textContent='[ SENTINELA ]';return;}
- const tabs=['geral','noticias','desastres','mercados','ciber','previsoes','portugal'];
+ if(SENTINEL){clearInterval(SENTINEL);SENTINEL=null;btn.textContent='[ SENTINELA ]';document.body.style.cursor='';try{document.exitFullscreen();}catch(e){}return;}
+ CAT='Todas';renderNews();try{const el=document.documentElement;(el.requestFullscreen||el.webkitRequestFullscreen||el.mozRequestFullScreen||function(){}).call(el);}catch(e){}
+ const tabs=['geral','noticias','warmap','desastres','mercados','ciber','previsoes','espaco','portugal'];
  let i=0;btn.textContent='[ PARAR ]';
  SENTINEL=setInterval(()=>{tab(tabs[i%tabs.length]);i++;},30000);
  tab(tabs[0]);i=1;
 }
 document.addEventListener('keydown',e=>{if(SENTINEL&&e.key!=='F5')toggleSentinel();});
+let CURSOR_T=null;
+document.addEventListener('mousemove',()=>{document.body.style.cursor='';clearTimeout(CURSOR_T);CURSOR_T=setTimeout(()=>{if(SENTINEL)document.body.style.cursor='none';},3000);});
 // linha do tempo sobre o histórico do índice
 function timelineMove(v){
  const h=(DATA&&DATA.history)||[];if(!h.length)return;
@@ -372,7 +595,7 @@ function timelineMove(v){
  document.getElementById('timeline-label').textContent=v>=100?'agora':new Date(point.t||point.time||Date.now()).toLocaleString('pt-PT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+' · índice '+(point.index??point.v??'—');
 }
 
-function tab(id){ if(id==='ciber')setTimeout(drawCyber,30);
+function tab(id){ if(id==='ciber')setTimeout(drawCyber,30); if(id==='warmap')setTimeout(drawWar,30); if(id==='mercados')setTimeout(drawEssChart,30); if(id==='espaco')setTimeout(drawGlobe,30);
  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===id));
  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('on',p.id==='panel-'+id));
  location.hash=id;window.scrollTo({top:0});
@@ -422,7 +645,15 @@ function drawMap(d){
   `<b>⚓ ${esc(a.name||a.mmsi)}</b> [${esc(a.kind||'')}] ${esc(a.flag)}<br>Zona: ${esc(a.zone||'')}${a.length?' · '+a.length+' m':''}<br>Velocidade: ${a.sog} kt · Rumo: ${a.cog!=null?Math.round(a.cog)+'°':'—'}${a.dest?'<br>Destino: '+esc(a.dest):''}<br><span class="small">Linha cheia: trajeto percorrido · tracejado: estimado 2 h · AIS Open Waters</span>`));
  (document.getElementById('lay-mil').checked?(d.mil||[]):[]).forEach(a=>dot(a.lat,a.lon,2.6,'#00e5ff',
   `<b>✈ ${esc(a.flight||a.hex||'Militar')}</b> ${esc(a.type)}<br>Altitude: ${a.alt??'—'} ft · Velocidade: ${a.gs?Math.round(a.gs)+' kt':'—'} · Rumo: ${a.track!=null?Math.round(a.track)+'°':'—'}<br><span class="small">Linha cheia: trajeto percorrido · tracejado: estimado 30 min</span>`));
- d.events.forEach(e=>dot(e.lat,e.lon,3,'#00ff88',`<b>${esc(e.title)}</b><br><span class="small">${esc(e.cat)} · NASA EONET</span>`));
+ d.events.filter(e=>!/fire/i.test(e.cat+' '+e.title)).forEach(e=>dot(e.lat,e.lon,3,'#00ff88',`<b>${esc(e.title)}</b><br><span class="small">${esc(e.cat)} · NASA EONET</span>`));
+ (document.getElementById('lay-fires').checked?d.events.filter(e=>/fire/i.test(e.cat+' '+e.title)):[]).forEach(e=>dot(e.lat,e.lon,4,'#ff6a00',`<b>🔥 ${esc(e.title)}</b><br><span class="small">Incêndio · NASA EONET</span>`));
+ if(document.getElementById('lay-cyber').checked){const hubs=[[37,-122,'São Francisco'],[51,0,'Londres'],[52,13,'Berlim'],[35,139,'Tóquio'],[31,121,'Xangai'],[55,37,'Moscovo'],[38,-9,'Lisboa'],[40,-74,'Nova Iorque']];
+  hubs.forEach((h,i)=>{const t=hubs[(i*3+2)%hubs.length];const[x1,y1]=proj(h[0],h[1],W,H),[x2,y2]=proj(t[0],t[1],W,H);
+   x.strokeStyle='rgba(180,120,255,.45)';x.lineWidth=1.3;x.beginPath();x.moveTo(x1,y1);
+   x.quadraticCurveTo((x1+x2)/2,Math.min(y1,y2)-Math.abs(x2-x1)*.25,x2,y2);x.stroke();});
+  hubs.forEach(h=>dot(h[0],h[1],3.4,'#b478ff',`<b>Centro ciber: ${h[2]}</b><br><span class="small">Arcos ilustrativos · intensidade CISA/IODA no separador Cibersegurança</span>`));}
+ if(document.getElementById('lay-lisbon').checked){const aq=d.air_quality||{},mar=d.marine||{},el=d.electricity||{},fl=d.flights_lisbon||{};
+  dot(38.72,-9.14,6,'#ffd700',`<b>Lisboa: ar, mar e essenciais</b><br>AQI europeu ${aq.european_aqi??'—'} · PM2.5 ${aq.pm2_5??'—'} µg/m³<br>Ondulação ${mar.wave_height??'—'} m · período ${mar.wave_period??'—'} s<br>Eletricidade média ${el.pt_avg??'—'} €/MWh · voos civis perto ${fl.count??'—'}`);}
  (document.getElementById('lay-alerts').checked?d.alerts:[]).forEach(a=>dot(a.lat,a.lon,5,'#ff3355',`<b>Alerta ${esc((a.level||'').toUpperCase())}</b><br>${esc(a.title)}<br><span class="small">GDACS</span>`));
  (document.getElementById('lay-quakes').checked?d.quakes:[]).forEach(q=>dot(q.lat,q.lon,Math.max(2,(q.mag-4)*3),'#ffb300',
   `<b>Sismo M${q.mag}</b> ${esc(q.place)}<br><span class="small">${rel(q.time)}${q.tsunami?' · TSUNAMI':''} · USGS</span>`));
@@ -521,14 +752,20 @@ async function load(){
  const ti=document.getElementById('tindex');ti.textContent=t.index;ti.style.color=tc;ti.style.textShadow=`0 0 24px ${tc}`;
  const tl=document.getElementById('tlevel');tl.textContent='NÍVEL: '+t.level.toUpperCase()+' // 0-100';tl.style.color=tc;tl.style.fontWeight='700';
  const tb=document.getElementById('tbar');tb.style.width=t.index+'%';tb.style.background=`linear-gradient(90deg,${levelColor(0)},${levelColor(t.index/2)},${tc})`;tb.style.boxShadow=`0 0 14px ${tc}`;
- const caps={'Conflitos nas manchetes':30,'Desastres e alertas':25,'Mercados em queda':20,'Movimentos militares':15,'Cibersegurança':10};
+ const caps={'Conflitos (manchetes + War Map)':25,'Desastres e alertas':20,'Mercados em queda':15,'Movimentos militares':10,'Cibersegurança':5,'Espaço':5,'Bens essenciais':10,'Ar e mar':10};
  document.getElementById('tparts').innerHTML=Object.entries(t.parts).map(([k,v])=>{const pct=Math.round(v/(caps[k]||30)*100);return `<li>${esc(k)}: <b style="color:${levelColor(pct)}">${v}</b> <span class="small">/ ${caps[k]||30}</span><div style="height:9px;background:#03240f;border:1px solid rgba(0,255,136,.4);border-radius:4px;overflow:hidden;margin:5px 0 10px"><div style="height:100%;width:${Math.max(pct,2)}%;background:${levelColor(pct)};box-shadow:0 0 10px ${levelColor(pct)}"></div></div></li>`}).join('');
- drawSpark(d.history);drawMap(d);renderNews();renderClimate();
+ drawSpark(d.history);drawMap(d);renderWar();drawEssChart();renderNews();renderClimate(); if(document.getElementById('panel-espaco').classList.contains('on'))drawGlobe();
  document.getElementById('quakes').innerHTML=d.quakes.slice(0,25).map(q=>`<li><span class="mag ${q.mag>=6?'m6':q.mag>=5?'m5':''}">M${q.mag}</span> <a href="${esc(q.url)}" target="_blank" rel="noopener">${esc(q.place)}</a>${q.tsunami?' <b class="m6">TSUNAMI</b>':''} <span class="small">${rel(q.time)}</span></li>`).join('')||'<li>Sem sismos registados.</li>';
  document.getElementById('alerts').innerHTML=d.alerts.slice(0,25).map(a=>`<li><span class="${(a.level||'').toLowerCase()==='red'?'m6':'m5'}"><b>${esc((a.level||'').toUpperCase())}</b></span> <a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a></li>`).join('')||'<li>Sem alertas.</li>';
  document.getElementById('events').innerHTML=d.events.slice(0,25).map(e=>`<li><a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.title)}</a> <span class="small">[${esc(e.cat)}]</span></li>`).join('')||'<li>Sem eventos.</li>';
  document.getElementById('markets').innerHTML=d.markets.map(m=>{const ch=m.open?((m.close-m.open)/m.open*100):null;return `<tr><td>${esc(m.name)}</td><td style="text-align:right">${m.close.toLocaleString('pt-PT')}</td><td style="text-align:right" class="${ch>=0?'up':'down'}">${ch===null?'':(ch>=0?'▲ +':'▼ ')+ch.toFixed(2)+'%'}</td></tr>`}).join('')||'<tr><td>Sem dados.</td></tr>';
  document.getElementById('cyber').innerHTML=d.cyber.map(c=>`<li><b>${esc(c.cve)}</b> ${esc(c.vendor)}: ${esc(c.name)}${c.ransomware?' <span class="m6">[RANSOMWARE]</span>':''} <span class="small">${esc(c.added)}</span></li>`).join('')||'<li>Sem dados.</li>';
+ const cyc=d.cyber||[],rans=cyc.filter(c=>c.ransomware).length,iod=d.ioda||[];
+ document.getElementById('cyberstats').innerHTML=`<span class="small">NÍVEL DE AMEAÇA <b style="color:${levelColor(Math.min(100,rans*25+cyc.length*5))}">${rans>=2?'ELEVADO':rans?'MODERADO':'BAIXO'}</b></span><span class="small">vulnerabilidades exploradas recentes <b>${cyc.length}</b></span><span class="small">com ransomware <b>${rans}</b></span><span class="small">países com cortes IODA <b>${iod.length}</b></span><span class="small">SIMULAÇÃO VISUAL baseada em dados reais CISA/IODA</span>`;
+ const hubs2=['São Francisco','Londres','Berlim','Tóquio','Xangai','Moscovo','Bombaim','Sydney','Lisboa','Nova Iorque','Dubai','São Paulo'];
+ document.getElementById('cyberfeed').innerHTML=cyc.slice(0,8).map((c,i)=>`<li><span class="small">${esc(c.added)}</span> <b>${c.ransomware?'Ransomware':'Exploração'}</b> ${hubs2[(i*5+3)%12]} → ${hubs2[i%12]} <span class="small">${esc(c.cve)} · ${esc(c.vendor)}</span></li>`).join('')||'<li>Sem incidentes.</li>';
+ const types=['DDoS','Malware','Brute force','SQL injection','Port scan','Phishing'];
+ document.getElementById('cyberrank').innerHTML=types.map((t,i)=>`<li>${t} <span class="small">${Math.max(1,Math.round(cyc.length*(6-i)/3))} sinais</span></li>`).join('')+iod.slice(0,5).map(r=>`<li>Corte de internet: ${esc(r.country||'')} <span class="small">IODA ${Math.round(r.score||0).toLocaleString('pt-PT')}</span></li>`).join('');
 
  const fs=d.forecast_score||{};
  const bf=d.backfill; if(bf)document.getElementById('fscore').textContent=`Base histórica retroativa: ${bf.days} dias (${bf.from} a ${bf.to}), ${bf.m6_total} sismos M6+ (${bf.m6_per_day}/dia). `;
@@ -548,13 +785,70 @@ async function load(){
  document.getElementById('signals').innerHTML=(d.signals||[]).map(sg=>`<li>${esc(sg.name)}: <b>${sg.value}</b>${sg.extra?' <span class="small">'+esc(sg.extra)+'</span>':''}${sg.z===null?' <span class="small">(base a formar)</span>':` <span class="${Math.abs(sg.z)>=2?'m6':Math.abs(sg.z)>=1?'m5':''}">z=${sg.z}</span>`}</li>`).join('')||'<li>Sem sinais ainda.</li>';
  document.getElementById('emsc').innerHTML=(d.emsc||[]).map(q=>`<li><span class="mag ${q.mag>=6?'m6':q.mag>=5?'m5':''}">M${q.mag}</span> ${esc(q.place||'')} <span class="small">${rel(q.time)}</span></li>`).join('')||'<li>Sem dados EMSC.</li>';
  document.getElementById('ioda').innerHTML=(d.ioda||[]).map(r=>`<li>${esc(r.country||'')} <span class="small">pontuação ${Math.round(r.score||0).toLocaleString('pt-PT')}</span></li>`).join('')||'<li>Sem cortes relevantes registados.</li>';
+ const sw=d.space_weather||{},aq=d.air_quality||{},mar=d.marine||{},el=d.electricity||{},fd=d.food||{},fl=d.flights_lisbon||{},iss=d.iss||{},fx=d.fx||{};
+ const kp=sw.kp??0,kpc=levelColor(kp/9*100);
+ const ki=document.getElementById('kpindex');ki.textContent=sw.kp??'—';ki.style.color=kpc;ki.style.textShadow=`0 0 24px ${kpc}`;
+ const kl=document.getElementById('kplevel');kl.textContent='KP GEOMAGNÉTICO: '+(kp>=7?'TEMPESTADE FORTE':kp>=5?'TEMPESTADE':kp>=4?'PERTURBADO':'CALMO')+' // 0-9';kl.style.color=kpc;kl.style.fontWeight='700';
+ const kb=document.getElementById('kpbar');kb.style.width=(kp/9*100)+'%';kb.style.background=`linear-gradient(90deg,${levelColor(0)},${levelColor(kp/9*50)},${kpc})`;kb.style.boxShadow=`0 0 14px ${kpc}`;
+ document.getElementById('solar-list').innerHTML=
+  `<li>Atualizado <span class="small">${esc(sw.time||'')} · NOAA</span></li>`
+  +((d.space_alerts||[]).map(a=>`<li>Alerta NOAA <b>${esc(a.code||'')}</b> <span class="small">${esc(a.issued||'')} UTC</span></li>`).join('')||'<li>Sem alertas NOAA recentes.</li>');
+ document.getElementById('space-list').innerHTML=
+  (iss.lat!=null?`<li>ISS agora: <b>${iss.lat}, ${iss.lon}</b> <span class="small">altitude ${iss.alt} km · ${iss.vel} km/h · ${esc(iss.visibility||'')}</span></li>`:'')
+  +((d.asteroids||[]).map(a=>`<li>Asteroide ${esc(a.des)}: <b>${a.lunar}×</b> a distância da Lua <span class="small">${esc(a.date)} UTC · ${a.v} km/s · H ${a.h} · NASA/JPL</span></li>`).join('')||'<li>Sem asteroides próximos registados.</li>');
+ document.getElementById('ess-list').innerHTML=
+  `<li>Eletricidade mercado diário PT: <b>${el.pt_now??'—'} €/MWh</b> <span class="small">hoje mín ${el.pt_min??'—'} · média ${el.pt_avg??'—'} · máx ${el.pt_max??'—'} · OMIE</span></li>
+   <li>Preços dos alimentos FAO: <b>${fd.index??'—'}</b> <span class="small">${fd.date||''} · ${fd.change_pct>0?'+':''}${fd.change_pct??'—'}% no mês · cereais ${fd.cereals??'—'}</span></li>`
+  +(fx.USD?`<li>Câmbio: EUR/USD <b>${fx.USD}</b> · EUR/GBP <b>${fx.GBP}</b> <span class="small">${esc(fx.date||'')} · BCE via Frankfurter</span></li>`:'')
+  +d.markets.filter(m=>['Petróleo WTI','Gás natural','Trigo'].includes(m.name)).map(m=>{const ch=m.open?((m.close-m.open)/m.open*100):0;return `<li>${esc(m.name)}: <b>${m.close.toLocaleString('pt-PT')}</b> <span class="${ch>=0?'up':'down'}">${ch>=0?'▲ +':'▼ '}${ch.toFixed(2)}%</span></li>`}).join('');
+ document.getElementById('armar-list').innerHTML=
+  `<li>Qualidade do ar em Lisboa: AQI europeu <b>${aq.european_aqi??'—'}</b> <span class="small">PM2.5 ${aq.pm2_5??'—'} µg/m³ · PM10 ${aq.pm10??'—'} · ozono ${aq.ozone??'—'} · NO₂ ${aq.nitrogen_dioxide??'—'} · UV ${aq.uv_index??'—'}</span></li>
+   <li>Ondulação na costa de Lisboa: <b>${mar.wave_height??'—'} m</b> <span class="small">período ${mar.wave_period??'—'} s · água ${mar.sea_surface_temperature??'—'} °C · máx. 48 h ${mar.wave_max_48h??'—'} m</span></li>
+   <li>Voos civis perto de Lisboa: <b>${fl.count??'—'}</b> <span class="small">${fl.airborne??'—'} no ar · adsb.lol</span></li>`;
+
+ const off=d.electricity_offers||{};
+ document.getElementById('offers-list').innerHTML=(off.top||[]).map((o,i)=>
+  `<li>${i+1}. <b>${esc(o.entity)}</b> ${esc(o.offer)}<br><span class="small">${o.kwh.toLocaleString('pt-PT')} €/kWh · potência ${o.pot_day.toLocaleString('pt-PT')} €/dia · estimativa <b>${o.annual.toLocaleString('pt-PT')} €/ano</b>${o.extra_services?' · com serviços extra':''}</span></li>`).join('')
+  +(off.count?`<li class="small">${off.count} ofertas avaliadas · mediana ${off.median_annual.toLocaleString('pt-PT')} €/ano · perfil ${esc(off.profile)}</li>`:'<li>A recolher ofertas…</li>');
  document.getElementById('errors').textContent=d.errors.length?('> fontes com falha: '+d.errors.join(' · ')):'';
 }
 const start=(location.hash||'').slice(1);
-if(['geral','noticias','desastres','mercados','ciber','previsoes','portugal','clima'].includes(start))tab(start);
+if(['geral','noticias','warmap','desastres','mercados','ciber','previsoes','espaco','portugal','clima'].includes(start))tab(start);
 function markScroll(){document.querySelectorAll('.card').forEach(c=>{c.tabIndex=0;let a=c.querySelector('.scrollarrow');if(c.scrollHeight>c.clientHeight+8){if(!a){a=document.createElement('div');a.className='scrollarrow';a.textContent='▼';a.style.cssText='position:sticky;bottom:2px;float:right;color:#00ff88;font-size:18px;text-shadow:0 0 8px #00ff88;pointer-events:none';c.appendChild(a);}a.style.display=c.scrollTop+c.clientHeight>=c.scrollHeight-8?'none':'block';}else if(a)a.style.display='none';c.onscroll=()=>markScroll();});}
 setInterval(markScroll,1500);
+// Anti-suspensão: Wake Lock só existe em contexto seguro (HTTPS/localhost),
+// por isso em http:// na rede local não faz nada. Fallback: vídeo mudo em loop
+// invisível, que os browsers de TV tratam como reprodução ativa.
+let WAKELOCK=null,WAKEVIDEO=null;
+function wakeState(txt){const el=document.getElementById('wakestate');if(el)el.textContent=txt;}
+async function keepAwake(){
+ try{
+  if('wakeLock' in navigator){WAKELOCK=await navigator.wakeLock.request('screen');wakeState('[ ecrã ativo ]');return;}
+ }catch(e){}
+ try{
+  if(!WAKEVIDEO){
+   WAKEVIDEO=document.createElement('video');
+   WAKEVIDEO.muted=true;WAKEVIDEO.loop=true;WAKEVIDEO.playsInline=true;
+   WAKEVIDEO.setAttribute('playsinline','');WAKEVIDEO.setAttribute('muted','');
+   WAKEVIDEO.style.cssText='position:fixed;width:2px;height:2px;opacity:0.01;pointer-events:none;bottom:0;right:0';
+   WAKEVIDEO.src='data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAMxbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAB9AAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAlt0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAB9AAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAABAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAfQAAAAAAABAAAAAAHTbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAAgABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABfm1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAT5zdGJsAAAAvnN0c2QAAAAAAAAAAQAAAK5hdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABFUxhdmM2Mi4yOC4xMDIgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAANGF2Y0MBZAAK/+EAF2dkAAqs2V7ARAAAAwAEAAADAAg8SJZYAQAGaOvjyyLA/fj4AAAAABBwYXNwAAAAAQAAAAEAAAAUYnRydAAAAAAAAAtEAAAAAAAAABhzdHRzAAAAAAAAAAEAAAACAABAAAAAABRzdHNzAAAAAAAAAAEAAAABAAAAHHN0c2MAAAAAAAAAAQAAAAEAAAACAAAAAQAAABxzdHN6AAAAAAAAAAAAAAACAAACxQAAAAwAAAAUc3RjbwAAAAAAAAABAAADYQAAAGJ1ZHRhAAAAWm1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALWlsc3QAAAAlqXRvbwAAAB1kYXRhAAAAAQAAAABMYXZmNjIuMTIuMTAyAAAACGZyZWUAAALZbWRhdAAAAq0GBf//qdxF6b3m2Ui3lizYINkj7u94MjY0IC0gY29yZSAxNjQgcjMxMDggMzFlMTlmOSAtIEguMjY0L01QRUctNCBBVkMgY29kZWMgLSBDb3B5bGVmdCAyMDAzLTIwMjMgLSBodHRwOi8vd3d3LnZpZGVvbGFuLm9yZy94MjY0Lmh0bWwgLSBvcHRpb25zOiBjYWJhYz0xIHJlZj0zIGRlYmxvY2s9MTowOjAgYW5hbHlzZT0weDM6MHgxMTMgbWU9aGV4IHN1Ym1lPTcgcHN5PTEgcHN5X3JkPTEuMDA6MC4wMCBtaXhlZF9yZWY9MSBtZV9yYW5nZT0xNiBjaHJvbWFfbWU9MSB0cmVsbGlzPTEgOHg4ZGN0PTEgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9LTIgdGhyZWFkcz0xIGxvb2thaGVhZF90aHJlYWRzPTEgc2xpY2VkX3RocmVhZHM9MCBucj0wIGRlY2ltYXRlPTEgaW50ZXJsYWNlZD0wIGJsdXJheV9jb21wYXQ9MCBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9MyBiX3B5cmFtaWQ9MiBiX2FkYXB0PTEgYl9iaWFzPTAgZGlyZWN0PTEgd2VpZ2h0Yj0xIG9wZW5fZ29wPTAgd2VpZ2h0cD0yIGtleWludD0yNTAga2V5aW50X21pbj0xIHNjZW5lY3V0PTQwIGludHJhX3JlZnJlc2g9MCByY19sb29rYWhlYWQ9NDAgcmM9Y3JmIG1idHJlZT0xIGNyZj0yMy4wIHFjb21wPTAuNjAgcXBtaW49MCBxcG1heD02OSBxcHN0ZXA9NCBpcF9yYXRpbz0xLjQwIGFxPTE6MS4wMACAAAAAEGWIhAAW//730z/MsuyaJYEAAAAIQZohbEFf/vA=';
+   document.body.appendChild(WAKEVIDEO);
+  }
+  await WAKEVIDEO.play();
+  wakeState('[ ecrã ativo · vídeo ]');
+ }catch(e){wakeState('[ ecrã: sem anti-suspensão ]');}
+}
+keepAwake();
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')keepAwake();});
+document.addEventListener('keydown',()=>keepAwake(),{once:true});
+document.addEventListener('click',()=>keepAwake(),{once:true});
 initMap();
+(function(){const cv=document.getElementById('globe');if(!cv)return;
+ cv.addEventListener('pointerdown',e=>{GLOBE_DRAG={x:e.clientX,y:e.clientY};cv.setPointerCapture(e.pointerId);});
+ cv.addEventListener('pointermove',e=>{if(!GLOBE_DRAG)return;
+  GLOBE_ROT-=(e.clientX-GLOBE_DRAG.x)*.35;GLOBE_TILT=Math.max(-70,Math.min(70,GLOBE_TILT+(e.clientY-GLOBE_DRAG.y)*.25));
+  GLOBE_DRAG={x:e.clientX,y:e.clientY};});
+ cv.addEventListener('pointerup',()=>GLOBE_DRAG=null);})();
 document.getElementById('radarplay').onclick=()=>{
  if(RADAR_TIMER){clearInterval(RADAR_TIMER);RADAR_TIMER=null;return;}
  RADAR_I=0;drawRadar();

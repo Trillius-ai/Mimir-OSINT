@@ -15,6 +15,7 @@ from .credibility import score_news
 from .news import categorize
 from .signals import update_signals
 from .state import lock, state
+from .war import collect_war
 from .weather import collect_weather
 
 def collect():
@@ -105,6 +106,7 @@ def collect():
         errors.append(f"CISA: {e}")
     extra = collect_extra(errors)
     extra.update(collect_weather(errors))
+    extra.update(collect_war(errors))
     # Índice de tensão transparente, 0 a 100
     conflict = sum(1 for n in news if n["cat"] == "Conflito")
     strong = sum(1 for q in quakes if q["mag"] >= 6)
@@ -117,12 +119,38 @@ def collect():
     mil_hot = sum(1 for a in mil if (12 <= a["lat"] <= 42 and 32 <= a["lon"] <= 63)
                   or (35 <= a["lat"] <= 70 and 20 <= a["lon"] <= 45)
                   or (15 <= a["lat"] <= 40 and 105 <= a["lon"] <= 130))
+    # Novos domínios: espaço, bens essenciais, ar e mar
+    sw = extra.get("space_weather") or {}
+    kp = sw.get("kp") or 0
+    ast = extra.get("asteroids") or []
+    ast_close = min([a.get("lunar", 99) for a in ast], default=99)
+    space_pts = min(5, max(0, (kp - 3)) * 1.2 + (2 if ast_close < 1 else 1 if ast_close < 3 else 0))
+    el = extra.get("electricity") or {}
+    fd = extra.get("food") or {}
+    comm = []
+    for m in markets:
+        if m["name"] in ("Petróleo WTI", "Gás natural", "Trigo") and m.get("open"):
+            comm.append(abs((m["close"] - m["open"]) / m["open"] * 100))
+    ess_pts = min(10, max(0, ((el.get("pt_avg") or 100) - 100) / 25)
+                  + max(0, (fd.get("change_pct") or 0)) * 1.5
+                  + (sum(comm) / len(comm) if comm else 0) * 0.8)
+    aq = extra.get("air_quality") or {}
+    mar = extra.get("marine") or {}
+    airsea_pts = min(10, max(0, ((aq.get("european_aqi") or 0) - 40) / 12)
+                     + max(0, (mar.get("wave_height") or 0) - 2) * 1.5)
     parts = {
-        "Conflitos nas manchetes": min(30, conflict * 1.4),
-        "Desastres e alertas": min(25, strong * 8 + orange_red * 4 + min(6, len(events) * 0.1)),
-        "Mercados em queda": min(20, (sum(drops) / len(drops) if drops else 0) * 8),
-        "Movimentos militares": min(15, len(mil) / 25 + mil_hot / 6),
-        "Cibersegurança": min(10, sum(1 for c in cyber if c["ransomware"]) * 3 + sum(1 for c in cyber if c["added"] >= (datetime.now(timezone.utc) - timedelta(days=3)).date().isoformat()) * 1.0),
+        # War Map: só as últimas 24 h contam (o arquivo guarda 7 dias);
+        # com o filtro de atores armados são ~200-500/dia, daí /120 até 5 pontos
+        "Conflitos (manchetes + War Map)": min(25, conflict * 1.2 + min(5, sum(
+            1 for e in (extra.get("war_events") or [])
+            if e.get("ts", "") >= (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y%m%d%H%M%S")) / 120)),
+        "Desastres e alertas": min(20, strong * 7 + orange_red * 3 + min(5, len(events) * 0.1)),
+        "Mercados em queda": min(15, (sum(drops) / len(drops) if drops else 0) * 6),
+        "Movimentos militares": min(10, len(mil) / 35 + mil_hot / 9),
+        "Cibersegurança": min(5, sum(1 for c in cyber if c["ransomware"]) * 1.5 + sum(1 for c in cyber if c["added"] >= (datetime.now(timezone.utc) - timedelta(days=3)).date().isoformat()) * 0.5),
+        "Espaço": space_pts,
+        "Bens essenciais": ess_pts,
+        "Ar e mar": airsea_pts,
     }
     index = round(sum(parts.values()))
     level = "Baixo" if index < 25 else "Moderado" if index < 45 else "Elevado" if index < 65 else "Severo"
