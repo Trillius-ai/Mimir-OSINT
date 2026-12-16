@@ -252,6 +252,47 @@ def mil_loop():
         except Exception:
             pass
 
+CITIES = [("Lisboa", 38.72, -9.14), ("Porto", 41.16, -8.63), ("Coimbra", 40.20, -8.41),
+          ("Faro", 37.02, -7.93), ("Évora", 38.57, -7.91), ("Braga", 41.55, -8.43),
+          ("Funchal", 32.67, -16.92), ("Ponta Delgada", 37.74, -25.67)]
+WMO = {0: "Céu limpo", 1: "Pouco nublado", 2: "Parcialmente nublado", 3: "Nublado",
+       45: "Nevoeiro", 48: "Nevoeiro com gelo", 51: "Chuvisco", 53: "Chuvisco", 55: "Chuvisco forte",
+       61: "Chuva fraca", 63: "Chuva", 65: "Chuva forte", 71: "Neve fraca", 73: "Neve", 75: "Neve forte",
+       80: "Aguaceiros", 81: "Aguaceiros", 82: "Aguaceiros fortes", 95: "Trovoada",
+       96: "Trovoada com granizo", 99: "Trovoada com granizo"}
+
+def collect_weather(errors):
+    out = {}
+    cities = []
+    for name, lat, lon in CITIES:
+        try:
+            d = fetch_json("https://api.open-meteo.com/v1/forecast"
+                           f"?latitude={lat}&longitude={lon}"
+                           "&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,wind_direction_10m,weather_code,precipitation"
+                           "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code"
+                           "&timezone=Europe%2FLisbon&forecast_days=5", timeout=15)
+            c, daily = d["current"], d["daily"]
+            cities.append({"name": name, "temp": c["temperature_2m"], "feels": c["apparent_temperature"],
+                           "hum": c["relative_humidity_2m"], "wind": c["wind_speed_10m"],
+                           "wind_dir": c["wind_direction_10m"], "rain": c["precipitation"],
+                           "cond": WMO.get(c["weather_code"], "—"),
+                           "days": [{"date": daily["time"][i], "max": daily["temperature_2m_max"][i],
+                                     "min": daily["temperature_2m_min"][i],
+                                     "rain_p": daily["precipitation_probability_max"][i],
+                                     "cond": WMO.get(daily["weather_code"][i], "—")}
+                                    for i in range(len(daily["time"]))]})
+        except Exception as e:
+            errors.append(f"Clima {name}: {e}")
+    if cities:
+        out["weather"] = cities
+    try:
+        d = fetch_json("https://api.rainviewer.com/public/weather-maps.json", timeout=15)
+        frames = (d.get("radar", {}).get("past") or [])[-8:]
+        out["radar"] = {"host": d.get("host"), "frames": frames}
+    except Exception as e:
+        errors.append(f"Radar: {e}")
+    return out
+
 def collect():
     errors = []
     quakes, news, markets, cyber, alerts, events = [], [], [], [], [], []
@@ -339,6 +380,7 @@ def collect():
     except Exception as e:
         errors.append(f"CISA: {e}")
     extra = collect_extra(errors)
+    extra.update(collect_weather(errors))
     # Índice de tensão transparente, 0 a 100
     conflict = sum(1 for n in news if n["cat"] == "Conflito")
     strong = sum(1 for q in quakes if q["mag"] >= 6)
@@ -469,6 +511,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <button data-tab="ciber" onclick="tab('ciber')">Cibersegurança</button>
 <button data-tab="previsoes" onclick="tab('previsoes')">Previsões</button>
 <button data-tab="portugal" onclick="tab('portugal')">Portugal</button>
+<button data-tab="clima" onclick="tab('clima')">Clima</button>
 </div></header>
 
 <section class="panel on" id="panel-geral">
@@ -525,6 +568,20 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <div class="card"><h2>Sismos perto de Portugal</h2><ul id="ptquakes"></ul>
 <p class="small">Da lista USGS M4.5+, a menos de cerca de 1500 km de Lisboa.</p></div>
 </div></section>
+
+<section class="panel" id="panel-clima">
+<div class="grid">
+<div class="card span2"><h2>Radar de precipitação // Portugal continental</h2>
+<canvas id="radar" width="960" height="680"></canvas>
+<div style="margin-top:10px"><button id="radarplay" class="refresh" style="min-height:38px;padding:6px 14px">[ ANIMAR ]</button>
+<span class="small" id="radartime"></span></div>
+<p class="small">Radar RainViewer, imagens de 10 em 10 minutos. Verde a vermelho: chuva fraca a intensa.</p></div>
+<div class="card"><h2>Avisos // IPMA</h2><ul id="ipma2"></ul></div>
+</div>
+<div class="stats" id="cities" style="margin-top:14px"></div>
+<div class="card"><h2>Previsão 5 dias</h2><div id="forecast5"></div>
+<p class="small">Dados Open-Meteo. Temperaturas máxima/mínima e probabilidade de chuva.</p></div>
+</section>
 <p class="err" id="errors"></p>
 </div>
 <script>
@@ -605,6 +662,33 @@ function initMap(){
    const hit=HITS.filter(h=>Math.hypot(h.x-cx,h.y-cy)<=h.r+8)[0];mapInfo(hit?hit.info:'');}drag=null;});
  document.getElementById('mapreset').onclick=()=>{MAP={scale:1,ox:0,oy:0};mapInfo('');if(DATA)drawMap(DATA);};
 }
+
+let RADAR_I=0,RADAR_TIMER=null;
+function drawRadar(){
+ const d=DATA;if(!d||!d.radar)return;
+ const cv=document.getElementById('radar'),x=cv.getContext('2d'),W=cv.width,H=cv.height;
+ const LON0=-12.5,LON1=-5.2,LAT0=35.8,LAT1=43.6;
+ const px=lon=>(lon-LON0)/(LON1-LON0)*W, py=lat=>(LAT1-lat)/(LAT1-LAT0)*H;
+ x.fillStyle='#02100a';x.fillRect(0,0,W,H);
+ x.fillStyle='#0a2e1c';x.strokeStyle='rgba(0,255,136,.6)';
+ LAND.forEach(poly=>{x.beginPath();poly.forEach(([lon,lat],i)=>{i?x.lineTo(px(lon),py(lat)):x.moveTo(px(lon),py(lat));});x.closePath();x.fill();x.stroke();});
+ const frames=d.radar.frames;if(!frames.length)return;
+ RADAR_I=Math.min(RADAR_I,frames.length-1);
+ const f=frames[RADAR_I];
+ document.getElementById('radartime').textContent=' imagem das '+new Date(f.time*1000).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'});
+ const z=7,n=2**z;
+ const tx=lon=>Math.floor((lon+180)/360*n);
+ const ty=lat=>Math.floor((1-Math.log(Math.tan(lat*Math.PI/180)+1/Math.cos(lat*Math.PI/180))/Math.PI)/2*n);
+ const lonOf=t=>t/n*360-180;
+ const latOf=t=>Math.atan(Math.sinh(Math.PI*(1-2*t/n)))*180/Math.PI;
+ for(let i=tx(LON0);i<=tx(LON1);i++)for(let j=ty(LAT1);j<=ty(LAT0);j++){
+  const img=new Image();img.crossOrigin='anonymous';
+  const X=px(lonOf(i)),Y=py(latOf(j)),X2=px(lonOf(i+1)),Y2=py(latOf(j+1));
+  img.onload=()=>{x.globalAlpha=.82;x.drawImage(img,X,Y,X2-X,Y2-Y);x.globalAlpha=1;
+   x.strokeStyle='rgba(0,255,136,.35)';x.strokeRect(px(-9.6),py(43.2),px(-6.1)-px(-9.6),py(36.9)-py(43.2));};
+  img.src=`${d.radar.host}${f.path}/256/${z}/${i}/${j}/2/1_1.png`;
+ }
+}
 function drawSpark(hist){
  const cv=document.getElementById('spark'),x=cv.getContext('2d');x.clearRect(0,0,600,90);
  if(!hist||hist.length<2){x.fillStyle='#5f9c78';x.font='13px monospace';x.fillText('> histórico a começar…',6,48);return;}
@@ -654,11 +738,21 @@ async function load(){
  document.getElementById('polymarket').innerHTML=(d.polymarket||[]).map(m=>`<li><b>${Math.round(m.prob*100)}%</b> <a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.title)}</a> <span class="small">vol 24h $${m.vol24.toLocaleString('pt-PT')} · até ${esc(m.end)}</span></li>`).join('')||'<li>Sem dados.</li>';
  document.getElementById('ipma').innerHTML=(d.ipma||[]).map(w=>`<li><span class="${w.level==='red'?'m6':w.level==='orange'?'m5':''}"><b>${esc(w.level.toUpperCase())}</b></span> ${esc(w.type)} <span class="small">${esc(w.area)} · até ${esc((w.end||'').replace('T',' '))}</span>${w.text?`<br><span class="small">${esc(w.text)}</span>`:''}</li>`).join('')||'<li>Sem avisos ativos.</li>';
  document.getElementById('ptquakes').innerHTML=d.quakes.filter(q=>Math.abs(q.lat-38.7)<13&&Math.abs(q.lon+9.1)<16).map(q=>`<li><span class="mag ${q.mag>=6?'m6':q.mag>=5?'m5':''}">M${q.mag}</span> ${esc(q.place)} <span class="small">${rel(q.time)}</span></li>`).join('')||'<li>Sem sismos M4.5+ perto de Portugal.</li>';
+
+ document.getElementById('ipma2').innerHTML=document.getElementById('ipma').innerHTML;
+ document.getElementById('cities').innerHTML=(d.weather||[]).map(c=>`<div class="stat"><b>${Math.round(c.temp)}°C</b><span>${esc(c.name)} · ${esc(c.cond)}</span><div class="small">sensação ${Math.round(c.feels)}° · humidade ${c.hum}%<br>vento ${Math.round(c.wind)} km/h · chuva ${c.rain} mm</div></div>`).join('');
+ document.getElementById('forecast5').innerHTML=(d.weather||[]).map(c=>`<p style="margin:10px 0"><b>${esc(c.name)}</b><br>`+c.days.map(dd=>`<span class="small">${new Date(dd.date).toLocaleDateString('pt-PT',{weekday:'short'})} ${Math.round(dd.min)}–${Math.round(dd.max)}°C · chuva ${dd.rain_p??'—'}% · ${esc(dd.cond)}</span>`).join('<br>')+'</p>').join('');
+ RADAR_I=((d.radar||{}).frames||[]).length-1;drawRadar();
  document.getElementById('errors').textContent=d.errors.length?('> fontes com falha: '+d.errors.join(' · ')):'';
 }
 const start=(location.hash||'').slice(1);
-if(['geral','noticias','desastres','mercados','ciber','previsoes','portugal'].includes(start))tab(start);
-initMap();load();setInterval(load,300000);
+if(['geral','noticias','desastres','mercados','ciber','previsoes','portugal','clima'].includes(start))tab(start);
+initMap();
+document.getElementById('radarplay').onclick=()=>{
+ if(RADAR_TIMER){clearInterval(RADAR_TIMER);RADAR_TIMER=null;return;}
+ RADAR_I=0;drawRadar();
+ RADAR_TIMER=setInterval(()=>{RADAR_I++;if(RADAR_I>=((DATA.radar||{}).frames||[]).length){clearInterval(RADAR_TIMER);RADAR_TIMER=null;RADAR_I--;return;}drawRadar();},700);};
+load();setInterval(load,300000);
 </script></body></html>
 """
 
