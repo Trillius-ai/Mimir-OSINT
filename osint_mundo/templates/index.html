@@ -60,7 +60,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 :focus-visible{outline:3px solid #00e5ff;outline-offset:2px}
 </style></head><body><div class="wrap">
 <header>
-<div class="headrow"><div><h1>&gt; ESTADO_DO_MUNDO // OSINT<span class="cur">_</span></h1><div class="sub" id="sub">A ligar às fontes…</div></div>
+<div class="headrow"><div><h1>&gt; MIMIR // ESTADO_DO_MUNDO<span class="cur">_</span></h1><div class="sub" id="sub">A ligar às fontes…</div></div>
 <button class="refresh" onclick="load()">[ ATUALIZAR ]</button></div>
 <div class="tabs" id="tabs">
 <button data-tab="geral" class="on" onclick="tab('geral')">Visão geral</button>
@@ -69,7 +69,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <button data-tab="mercados" onclick="tab('mercados')">Mercados</button>
 <button data-tab="ciber" onclick="tab('ciber')">Cibersegurança</button>
 <button data-tab="previsoes" onclick="tab('previsoes')">Previsões</button>
-<button data-tab="portugal" onclick="tab('portugal')">Portugal e Clima</button>
+<button data-tab="portugal" onclick="tab('portugal')">Clima</button>
 </div></header>
 
 <section class="panel on" id="panel-geral">
@@ -130,6 +130,13 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 </div></section>
 
 <section class="panel" id="panel-portugal">
+<div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px;align-items:center">
+<label class="small">País <select id="focountry" onchange="setFocusCountry(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit"></select></label>
+<label class="small">Cidade <select id="focity" onchange="setFocusCity(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit"></select></label>
+<label class="small">Temperatura <select id="unit" onchange="setUnit(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit"><option value="c">°C</option><option value="f">°F</option></select></label>
+<span class="small" id="localdate"></span>
+</div>
+<div class="card" style="margin-bottom:14px"><h2 id="emtitle">Localização e risco de emergência</h2><div id="emergency"></div></div>
 <div class="stats" id="cities"></div>
 <div class="grid" style="margin-top:14px">
 <div class="card span2"><h2>Radar de precipitação // Portugal continental</h2>
@@ -139,7 +146,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <p class="small">Radar RainViewer, imagens de 10 em 10 minutos. Verde a vermelho: chuva fraca a intensa.</p></div>
 <div>
 <div class="card"><h2>Avisos meteorológicos // IPMA</h2><ul id="ipma"></ul></div>
-<div class="card" style="margin-top:14px"><h2>Sismos perto de Portugal</h2><ul id="ptquakes"></ul>
+<div class="card" style="margin-top:14px"><h2 id="ptqtitle">Sismos perto de Portugal</h2><ul id="ptquakes"></ul>
 <p class="small">Da lista USGS M4.5+, a menos de cerca de 1500 km de Lisboa.</p></div>
 </div>
 </div>
@@ -212,6 +219,63 @@ function levelColor(v){ // azul -> verde -> amarelo -> laranja -> vermelho
  return 'rgb(255,51,85)';
 }
 
+
+// foco dinâmico: país, cidade, unidade, data local
+const FOCUS={
+ 'Portugal':{tz:'Europe/Lisbon',locale:'pt-PT',pc:['Proteção Civil','https://prociv.gov.pt'],cities:[['Lisboa',38.72,-9.14],['Porto',41.16,-8.63],['Coimbra',40.20,-8.41],['Faro',37.02,-7.93],['Évora',38.57,-7.91],['Braga',41.55,-8.43],['Funchal',32.67,-16.92],['Ponta Delgada',37.74,-25.67]]},
+ 'Espanha':{tz:'Europe/Madrid',locale:'es-ES',pc:['Protección Civil','https://www.proteccioncivil.es'],cities:[['Madrid',40.42,-3.70],['Barcelona',41.39,2.17],['Valência',39.47,-0.38],['Sevilha',37.39,-5.99]]},
+ 'Reino Unido':{tz:'Europe/London',locale:'en-GB',pc:['GOV.UK Emergencies','https://www.gov.uk/browse/benefits'],cities:[['Londres',51.51,-0.13],['Manchester',53.48,-2.24],['Edimburgo',55.95,-3.19],['Cardiff',51.48,-3.18]]},
+ 'Estados Unidos':{tz:'America/New_York',locale:'en-US',pc:['FEMA','https://www.fema.gov'],cities:[['Nova Iorque',40.71,-74.01],['Washington',38.91,-77.04],['Chicago',41.88,-87.63],['Los Angeles',34.05,-118.24]]},
+ 'Alemanha':{tz:'Europe/Berlin',locale:'de-DE',pc:['BBK','https://www.bbk.bund.de'],cities:[['Berlim',52.52,13.40],['Munique',48.14,11.58],['Hamburgo',53.55,9.99]]},
+ 'França':{tz:'Europe/Paris',locale:'fr-FR',pc:['Sécurité civile','https://www.interieur.gouv.fr'],cities:[['Paris',48.86,2.35],['Lyon',45.76,4.83],['Marselha',43.30,5.37]]},
+ 'Ucrânia':{tz:'Europe/Kyiv',locale:'uk-UA',pc:['DSNS','https://dsns.gov.ua'],cities:[['Kyiv',50.45,30.52],['Lviv',49.84,24.03],['Odesa',46.48,30.72]]},
+ 'Israel':{tz:'Asia/Jerusalem',locale:'he-IL',pc:['Home Front Command','https://www.oref.org.il'],cities:[['Jerusalém',31.77,35.21],['Tel Aviv',32.09,34.78],['Haifa',32.79,34.99]]},
+};
+let FCOUNTRY=localStorage.getItem('mimir-country')||'Portugal';
+let FCITY=localStorage.getItem('mimir-city')||'Lisboa';
+let UNIT=localStorage.getItem('mimir-unit')||'c';
+const temp=c=>UNIT==='f'?Math.round(c*9/5+32)+'°F':Math.round(c)+'°C';
+function setUnit(v){UNIT=v;localStorage.setItem('mimir-unit',v);if(DATA)renderClimate();}
+function setFocusCountry(v){FCOUNTRY=v;localStorage.setItem('mimir-country',v);FCITY=FOCUS[v].cities[0][0];localStorage.setItem('mimir-city',FCITY);renderClimate();}
+function setFocusCity(v){FCITY=v;localStorage.setItem('mimir-city',v);renderClimate();}
+function distKm(a,b,c,d){const R=6371,r=Math.PI/180;const h=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;return 2*R*Math.asin(Math.sqrt(h));}
+async function renderClimate(){
+ const f=FOCUS[FCOUNTRY]||FOCUS['Portugal'];
+ const cs=document.getElementById('focountry');cs.innerHTML=Object.keys(FOCUS).map(c=>`<option ${c===FCOUNTRY?'selected':''}>${c}</option>`).join('');
+ const ct=document.getElementById('focity');ct.innerHTML=f.cities.map(c=>`<option ${c[0]===FCITY?'selected':''}>${c[0]}</option>`).join('');
+ document.getElementById('unit').value=UNIT;
+ const loc=LANG==='en'?'en-GB':LANG==='pt'?'pt-PT':f.locale;
+ document.getElementById('localdate').textContent=new Date().toLocaleString(loc,{timeZone:f.tz,weekday:'long',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})+' · '+FCOUNTRY;
+ const city=f.cities.find(c=>c[0]===FCITY)||f.cities[0];
+ // tempo da cidade escolhida, direto do Open-Meteo
+ try{
+  const u=`https://api.open-meteo.com/v1/forecast?latitude=${city[1]}&longitude=${city[2]}&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code,precipitation&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,weather_code,wind_speed_10m_max,uv_index_max,sunrise,sunset&timezone=${encodeURIComponent(f.tz)}&forecast_days=7`;
+  const d=await (await fetch(u)).json();const c=d.current,dy=d.daily;
+  const WMO={0:'Céu limpo',1:'Pouco nublado',2:'Parcialmente nublado',3:'Nublado',45:'Nevoeiro',48:'Nevoeiro',51:'Chuvisco',53:'Chuvisco',55:'Chuvisco forte',61:'Chuva fraca',63:'Chuva',65:'Chuva forte',71:'Neve fraca',73:'Neve',75:'Neve forte',80:'Aguaceiros',81:'Aguaceiros',82:'Aguaceiros fortes',95:'Trovoada',96:'Trovoada com granizo',99:'Trovoada com granizo'};
+   renderClimate();
+ }catch(e){}
+ // risco de emergência local
+ if(DATA){
+  const nearQ=DATA.quakes.map(q=>({...q,km:distKm(city[1],city[2],q.lat,q.lon)})).filter(q=>q.km<800).sort((a,b)=>a.km-b.km);
+  const gd=(DATA.alerts||[]).filter(a=>a.level.toLowerCase()!=='green');
+  const ipma=FCOUNTRY==='Portugal'?(DATA.ipma||[]):[];
+  const score=Math.min(100,(nearQ.some(q=>q.mag>=5.5)?35:nearQ.length?15:0)+(ipma.some(w=>w.level==='red')?40:ipma.some(w=>w.level==='orange')?25:ipma.length?10:0)+(gd.length?15:0));
+  document.getElementById('emtitle').textContent='Localização e risco de emergência // '+city[0];
+  document.getElementById('emergency').innerHTML=
+   `<div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap"><div class="big" style="font-size:52px;color:${levelColor(score)}">${score}</div><div>
+    <div style="color:${levelColor(score)};font-weight:700">${score<25?'RISCO BAIXO':score<50?'RISCO MODERADO':score<75?'RISCO ELEVADO':'RISCO SEVERO'}</div>
+    <div class="small">${esc(city[0])}, ${esc(FCOUNTRY)} · ${city[1].toFixed(2)}, ${city[2].toFixed(2)}</div></div></div>
+    <ul>
+    <li>Sismos M4.5+ a menos de 800 km: <b>${nearQ.length}</b>${nearQ.length?` · mais próximo M${nearQ[0].mag} a ${Math.round(nearQ[0].km)} km, ${esc(nearQ[0].place)}`:''}</li>
+    ${FCOUNTRY==='Portugal'?`<li>Avisos IPMA ativos: <b>${ipma.length}</b>${ipma.length?' · '+ipma.map(w=>esc(w.level.toUpperCase())+' '+esc(w.type)).join(', '):''}</li>`:''}
+    <li>Alertas GDACS laranja/vermelho no mundo: <b>${gd.length}</b></li>
+    <li>Proteção civil local: <a href="${f.pc[1]}" target="_blank" rel="noopener">${esc(f.pc[0])}</a></li>
+    </ul>
+    <p class="small">Índice simples a partir dos dados recolhidos. Em emergência real, liga 112.</p>`;
+  document.getElementById('ptqtitle').textContent='Sismos perto de '+city[0];
+  }
+}
+
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let DATA=null,CAT='Todas',COUNTRY='',LANG=localStorage.getItem('osint-lang')||'orig';
 const TRCACHE=JSON.parse(localStorage.getItem('osint-tr')||'{}');
@@ -223,9 +287,17 @@ async function translateTitles(list){
   const key=LANG+':'+n.title;
   if(TRCACHE[key]){n._shown=TRCACHE[key];continue;}
   try{
-   const r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(n.title.slice(0,450))+'&langpair='+pair);
-   const j=await r.json();const t=j&&j.responseData&&j.responseData.translatedText;
-   if(t&&!/QUERY LENGTH|INVALID|MYMEMORY WARNING/i.test(t)){TRCACHE[key]=t;n._shown=t;}
+   let t=null;
+   try{
+    const r=await fetch('http://'+location.hostname+':8091/translate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({q:n.title,target:LANG})});
+    const j=await r.json();t=j&&j.translatedText;
+   }catch(e){}
+   if(!t){ // fallback: serviço público, para línguas que o tradutor local não cobre
+    const r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(n.title.slice(0,450))+'&langpair=autodetect|'+LANG);
+    const j=await r.json();const tt=j&&j.responseData&&j.responseData.translatedText;
+    if(tt&&!/QUERY LENGTH|INVALID|MYMEMORY WARNING/i.test(tt))t=tt;
+   }
+   if(t){TRCACHE[key]=t;n._shown=t;}
   }catch(e){}
  }
  try{localStorage.setItem('osint-tr',JSON.stringify(Object.fromEntries(Object.entries(TRCACHE).slice(-300))));}catch(e){}
