@@ -29,7 +29,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Construir imagem (sem push)
-        run: docker build -t osint-mundo:local .
+        run: |
+          docker version || true
+          if ! docker build -t osint-mundo:local . > /tmp/build.log 2>&1; then
+            tail -20 /tmp/build.log
+            echo "::error::$(tail -5 /tmp/build.log | tr '\n' ' ')"
+            exit 1
+          fi
+          tail -5 /tmp/build.log
       - name: Smoke test do contentor
         run: |
           docker run -d --name osint-mundo-ci -p 8090:8090 osint-mundo:local
