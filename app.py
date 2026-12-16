@@ -293,6 +293,40 @@ def collect_weather(errors):
         errors.append(f"Radar: {e}")
     return out
 
+def ship_loop():
+    """Navios AIS (Open Waters, sem chave) ao largo de Portugal, de 5 em 5 min."""
+    while True:
+        try:
+            req = urllib.request.Request(
+                "https://ais.openwaters.io/v1/vessels?bbox=35.5,-13,44.5,-5",
+                headers={"User-Agent": "osint-mundo/2.0 (uso pessoal)"})
+            with urllib.request.urlopen(req, timeout=25) as r:
+                d = json.load(r)
+            ships = []
+            for f in d.get("features", []):
+                p = f.get("properties", {})
+                lon, lat = f["geometry"]["coordinates"]
+                if (p.get("sog") or 0) >= 2:
+                    ships.append({"mmsi": p.get("mmsi"), "name": p.get("name") or "",
+                                  "lat": lat, "lon": lon, "sog": p.get("sog"),
+                                  "cog": p.get("cog"), "type": p.get("type"),
+                                  "dest": p.get("destination") or "", "flag": p.get("flag") or ""})
+            now_ts = datetime.now(timezone.utc).timestamp()
+            with lock:
+                state["ships"] = ships[:500]
+                state["ships_count"] = len(ships)
+                tracks = state.get("ship_tracks") or {}
+                for a in ships:
+                    if a.get("mmsi"):
+                        pts = tracks.setdefault(str(a["mmsi"]), [])
+                        if not pts or abs(pts[-1][0] - a["lat"]) + abs(pts[-1][1] - a["lon"]) > 0.005:
+                            pts.append([a["lat"], a["lon"], now_ts])
+                        tracks[str(a["mmsi"])] = [pt for pt in pts if now_ts - pt[2] < 43200][-60:]
+                state["ship_tracks"] = {k: v for k, v in tracks.items() if v and now_ts - v[-1][2] < 43200}
+        except Exception:
+            pass
+        time.sleep(300)
+
 def collect():
     errors = []
     quakes, news, markets, cyber, alerts, events = [], [], [], [], [], []
@@ -526,7 +560,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <div id="mapinfo" style="display:none;margin-top:10px;border:1px solid var(--cyan);border-radius:6px;padding:12px;font-size:13.5px;line-height:1.6;background:rgba(0,229,255,.06)"></div>
 <div style="margin-top:8px"><button id="mapreset" class="refresh" style="min-height:38px;padding:6px 14px">[ REPOR MAPA ]</button>
 <span class="small"> roda do rato ou pinça para zoom · arrastar para mover · tocar num objeto para detalhes</span></div>
-<div class="legend"><span style="color:#ffb300">●</span> sismos (tamanho = magnitude) · <span style="color:#ff3355">●</span> alertas GDACS · <span style="color:#00ff88">●</span> eventos naturais NASA EONET · <span style="color:#00e5ff">●</span> aeronaves militares</div></div>
+<div class="legend"><span style="color:#ffb300">●</span> sismos (tamanho = magnitude) · <span style="color:#ff3355">●</span> alertas GDACS · <span style="color:#00ff88">●</span> eventos naturais NASA EONET · <span style="color:#00e5ff">●</span> aeronaves militares · <span style="color:#8cb4ff">●</span> navios ao largo de Portugal</div></div>
 </div></section>
 
 <section class="panel" id="panel-noticias">
@@ -623,6 +657,18 @@ function drawMap(d){
    const[px,py]=proj(a.lat,a.lon,W,H),[qx,qy]=proj(lat2,lon2,W,H);
    x.strokeStyle='rgba(0,229,255,.8)';x.setLineDash([5,5]);x.beginPath();x.moveTo(px,py);x.lineTo(qx,qy);x.stroke();x.setLineDash([]);}
  });
+ (d.ships||[]).forEach(a=>{
+  const pts=(d.ship_tracks||{})[String(a.mmsi)]||[];
+  if(pts.length>1){x.strokeStyle='rgba(140,180,255,.5)';x.lineWidth=1.2;x.beginPath();
+   pts.forEach(([lat,lon],i)=>{const[px,py]=proj(lat,lon,W,H);i?x.lineTo(px,py):x.moveTo(px,py);});
+   const[px,py]=proj(a.lat,a.lon,W,H);x.lineTo(px,py);x.stroke();}
+  if(a.cog!=null&&a.sog){const dist=a.sog*2/60,rad=a.cog*Math.PI/180;
+   const lat2=a.lat+dist*Math.cos(rad),lon2=a.lon+dist*Math.sin(rad)/Math.max(.2,Math.cos(a.lat*Math.PI/180));
+   const[px,py]=proj(a.lat,a.lon,W,H),[qx,qy]=proj(lat2,lon2,W,H);
+   x.strokeStyle='rgba(140,180,255,.85)';x.setLineDash([5,5]);x.beginPath();x.moveTo(px,py);x.lineTo(qx,qy);x.stroke();x.setLineDash([]);}
+ });
+ (d.ships||[]).forEach(a=>dot(a.lat,a.lon,2.4,'#8cb4ff',
+  `<b>⚓ ${esc(a.name||a.mmsi)}</b> ${esc(a.flag)}<br>Velocidade: ${a.sog} kt · Rumo: ${a.cog!=null?Math.round(a.cog)+'°':'—'}${a.dest?'<br>Destino: '+esc(a.dest):''}<br><span class="small">Linha cheia: trajeto percorrido · tracejado: estimado 2 h · AIS Open Waters</span>`));
  (d.mil||[]).forEach(a=>dot(a.lat,a.lon,2.6,'#00e5ff',
   `<b>✈ ${esc(a.flight||a.hex||'Militar')}</b> ${esc(a.type)}<br>Altitude: ${a.alt??'—'} ft · Velocidade: ${a.gs?Math.round(a.gs)+' kt':'—'} · Rumo: ${a.track!=null?Math.round(a.track)+'°':'—'}<br><span class="small">Linha cheia: trajeto percorrido · tracejado: estimado 30 min</span>`));
  d.events.forEach(e=>dot(e.lat,e.lon,3,'#00ff88',`<b>${esc(e.title)}</b><br><span class="small">${esc(e.cat)} · NASA EONET</span>`));
@@ -782,4 +828,5 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     threading.Thread(target=loop, daemon=True).start()
     threading.Thread(target=mil_loop, daemon=True).start()
+    threading.Thread(target=ship_loop, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8090), Handler).serve_forever()
