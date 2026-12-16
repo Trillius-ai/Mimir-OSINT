@@ -15,7 +15,7 @@ WORKDIR /app
 # permissões do volume /data (no Pi o cache.json antigo é de root) e
 # depois baixa para este utilizador antes de correr a app.
 RUN addgroup -g 10001 app \
-    && adduser -u 10001 -G app -H -s /sbin/nologin app \
+    && adduser -D -u 10001 -G app -H -s /sbin/nologin app \
     && mkdir -p /data \
     && chown app:app /data
 
