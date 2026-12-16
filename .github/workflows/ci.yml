@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    name: Ruff + pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar dependências de dev
+        run: pip install -r requirements-dev.txt
+      - name: Ruff
+        run: ruff check .
+      - name: Pytest (sem rede)
+        run: pytest -q
+
+  docker:
+    name: Build Docker + smoke test /health
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Construir imagem (sem push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: osint-mundo:local
+      - name: Smoke test do contentor
+        run: |
+          docker run -d --name osint-mundo-ci -p 8090:8090 osint-mundo:local
+          # /health responde 200 (ok) ou 503 (degradado, ex. primeira
+          # recolha ainda a correr / sem rede para as fontes no CI).
+          # O smoke test exige resposta JSON com "status", não dados frescos.
+          for i in $(seq 1 30); do
+            if curl -s http://127.0.0.1:8090/health -o /tmp/health.json \
+               && grep -q '"status"' /tmp/health.json; then
+              echo "health respondeu:"; cat /tmp/health.json; exit 0
+            fi
+            sleep 2
+          done
+          echo "ERRO: /health não respondeu"; docker logs osint-mundo-ci; exit 1
+      - name: Logs em caso de falha
+        if: failure()
+        run: docker logs osint-mundo-ci || true
