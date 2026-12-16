@@ -105,6 +105,19 @@ def update_forecasts(now, index, news, quakes):
             "prob": _clamp(1 - math.exp(-rate * 7)), "baseline": _clamp(1 - math.exp(-(bf or 0.35) * 7)),
             "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None,
             "watch_m6_from": now.isoformat()})
+        hot = (state.get("composite") or {}).get("hot", 0)
+        forecasts.append({
+            "id": f"petroleo7-{today}", "created": now.isoformat(), "horizon_days": 7,
+            "question": "Petróleo WTI sobe mais de 3% nos próximos 7 dias?",
+            "prob": _clamp(0.30 + 0.07 * hot), "baseline": 0.30,
+            "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None,
+            "oil_from": (state.get("signal_series") or [{}])[-1].get("oil")})
+        forecasts.append({
+            "id": f"composto7-{today}", "created": now.isoformat(), "horizon_days": 7,
+            "question": "Índice de tensão sobe 10+ pontos em 7 dias?",
+            "prob": _clamp(0.25 + 0.08 * hot), "baseline": 0.25,
+            "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None,
+            "index_from": index})
         if anomalies:
             top = anomalies[0]
             forecasts.append({
@@ -120,6 +133,11 @@ def update_forecasts(now, index, news, quakes):
                 f["outcome"] = 1 if index > 50 else 0
             elif f["id"].startswith("sismo7"):
                 f["outcome"] = 1 if any(s["m6"] > 0 for s in series if s["t"] >= f.get("watch_m6_from", "")) else 0
+            elif f["id"].startswith("petroleo7"):
+                oil_now = (state.get("signal_series") or [{}])[-1].get("oil")
+                f["outcome"] = 1 if oil_now and f.get("oil_from") and oil_now > f["oil_from"] * 1.03 else 0
+            elif f["id"].startswith("composto7"):
+                f["outcome"] = 1 if index >= (f.get("index_from") or 0) + 10 else 0
             elif f["id"].startswith("pais1"):
                 f["outcome"] = 1 if by_country.get(f.get("country"), 0) > 0 else 0
             if f["outcome"] is not None:
@@ -346,6 +364,63 @@ def ship_loop():
             state["ship_tracks"] = {k: v for k, v in tracks.items() if v and now_ts - v[-1][2] < 43200}
         time.sleep(240)
 
+def update_signals(now, index, news, markets):
+    """Sinais físicos: fluxo de petroleiros por zona, densidade militar, anomalia composta."""
+    ships = state.get("ships") or []
+    zones = {}
+    for a in ships:
+        z = zones.setdefault(a.get("zone", "?"), {"tankers": 0, "speed": []})
+        if a.get("kind") == "Combustível":
+            z["tankers"] += 1
+            if a.get("sog"):
+                z["speed"].append(a["sog"])
+    zone_stats = {k: {"tankers": v["tankers"],
+                      "avg_speed": round(sum(v["speed"]) / len(v["speed"]), 1) if v["speed"] else None}
+                  for k, v in zones.items()}
+    mil = state.get("mil") or []
+    regions = {"Europa": 0, "Médio Oriente": 0, "Ásia-Pacífico": 0, "Américas": 0, "Outros": 0}
+    for a in mil:
+        lat, lon = a["lat"], a["lon"]
+        if 35 <= lat <= 70 and -12 <= lon <= 45:
+            regions["Europa"] += 1
+        elif 12 <= lat <= 42 and 32 <= lon <= 63:
+            regions["Médio Oriente"] += 1
+        elif -10 <= lat <= 55 and 63 <= lon <= 180:
+            regions["Ásia-Pacífico"] += 1
+        elif lon < -30:
+            regions["Américas"] += 1
+        else:
+            regions["Outros"] += 1
+    oil = next((m for m in markets if m["name"] == "Petróleo WTI"), None)
+    sig_series = state.get("signal_series") or []
+    entry = {"t": now.isoformat(), "zones": {k: v["tankers"] for k, v in zone_stats.items()},
+             "mil_regions": regions, "mil_total": len(mil),
+             "conflict": sum(1 for n in news if n.get("cat") == "Conflito"),
+             "oil": oil["close"] if oil else None, "index": index}
+    sig_series.append(entry)
+    state["signal_series"] = sig_series[-2000:]
+
+    def z_of(key_fn, value):
+        base = [key_fn(s) for s in sig_series[:-1]]
+        base = [b for b in base if b is not None]
+        return _robust_z(value, base)
+
+    signals = []
+    for zone, v in sorted(zone_stats.items()):
+        z = z_of(lambda s, zn=zone: s.get("zones", {}).get(zn), v["tankers"])
+        signals.append({"name": f"Petroleiros em {zone}", "value": v["tankers"],
+                        "extra": f"vel. média {v['avg_speed']} kt" if v["avg_speed"] else "", "z": z})
+    for region, count in regions.items():
+        z = z_of(lambda s, r=region: s.get("mil_regions", {}).get(r), count)
+        signals.append({"name": f"Aeronaves militares: {region}", "value": count, "extra": "", "z": z})
+    z_conf = z_of(lambda s: s.get("conflict"), entry["conflict"])
+    signals.append({"name": "Manchetes de conflito", "value": entry["conflict"], "extra": "", "z": z_conf})
+    state["signals"] = signals
+    hot = [s for s in signals if s["z"] is not None and abs(s["z"]) >= 2]
+    state["composite"] = {"hot": len(hot), "domains": [s["name"] for s in hot],
+                          "note": "Domínios em anomalia simultânea (|z|>=2). Dois ou mais é o sinal forte."}
+    return zone_stats, regions, hot
+
 def collect():
     errors = []
     quakes, news, markets, cyber, alerts, events = [], [], [], [], [], []
@@ -470,6 +545,7 @@ def collect():
         hist = state.get("history") or []
         hist.append({"t": datetime.now(timezone.utc).isoformat(), "index": index})
         state["history"] = hist[-500:]
+        update_signals(datetime.now(timezone.utc), index, news, markets)
         update_forecasts(datetime.now(timezone.utc), index, news, quakes)
         state["updated"] = datetime.now(timezone.utc).isoformat()
         try:
@@ -611,6 +687,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <div class="card span2"><h2>Registo prospetivo de previsões</h2>
 <p class="small" id="fscore"></p><ul id="forecasts"></ul>
 <p class="small">Cada previsão é registada antes do evento, com probabilidade e linha de base. Ao resolver, comparamos o erro de Brier: menor é melhor. Só vale se bater a linha de base.</p></div>
+<div class="card"><h2>Sinais físicos e anomalia composta</h2><p class="small" id="composite"></p><ul id="signals"></ul></div>
 <div class="card"><h2>Anomalia por país</h2><ul id="anomalies"></ul>
 <p class="small">Manchetes de conflito por país face à sua própria linha de base (z robusto). Sem país nas manchetes, sem anomalia: as fontes RSS de reserva não trazem país.</p></div>
 </div></section>
@@ -808,6 +885,10 @@ async function load(){
  document.getElementById('cities').innerHTML=(d.weather||[]).map(c=>`<div class="stat"><b>${Math.round(c.temp)}°C</b><span>${esc(c.name)} · ${esc(c.cond)}</span><div class="small">sensação ${Math.round(c.feels)}° · humidade ${c.hum}%<br>vento ${Math.round(c.wind)} km/h · chuva ${c.rain} mm</div></div>`).join('');
  document.getElementById('forecast5').innerHTML=(d.weather||[]).map(c=>`<p style="margin:10px 0"><b>${esc(c.name)}</b><br>`+c.days.map(dd=>`<span class="small">${new Date(dd.date).toLocaleDateString('pt-PT',{weekday:'short'})} ${Math.round(dd.min)}–${Math.round(dd.max)}°C · chuva ${dd.rain_p??'—'}% · ${esc(dd.cond)}</span>`).join('<br>')+'</p>').join('');
  RADAR_I=((d.radar||{}).frames||[]).length-1;drawRadar();
+
+ const comp=d.composite||{};
+ document.getElementById('composite').textContent=comp.hot?`⚠ ${comp.hot} domínios em anomalia simultânea: ${(comp.domains||[]).join(' · ')}`:'Sem anomalias simultâneas. Linhas de base a formar com as recolhas.';
+ document.getElementById('signals').innerHTML=(d.signals||[]).map(sg=>`<li>${esc(sg.name)}: <b>${sg.value}</b>${sg.extra?' <span class="small">'+esc(sg.extra)+'</span>':''}${sg.z===null?' <span class="small">(base a formar)</span>':` <span class="${Math.abs(sg.z)>=2?'m6':Math.abs(sg.z)>=1?'m5':''}">z=${sg.z}</span>`}</li>`).join('')||'<li>Sem sinais ainda.</li>';
  document.getElementById('errors').textContent=d.errors.length?('> fontes com falha: '+d.errors.join(' · ')):'';
 }
 const start=(location.hash||'').slice(1);
