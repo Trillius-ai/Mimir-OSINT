@@ -182,6 +182,51 @@ def backfill():
                              "m6_per_day": round(sum(r["m6"] for r in rows) / max(1, len(rows)), 3),
                              "daily": rows}
 
+def collect_extra(errors):
+    """Polymarket, voos militares, IPMA. Devolve dict para o estado."""
+    out = {}
+    try:
+        evs = fetch_json("https://gamma-api.polymarket.com/events?tag_slug=geopolitics"
+                         "&active=true&closed=false&limit=12&order=volume24hr&ascending=false", timeout=20)
+        pm = []
+        for e in evs:
+            m = (e.get("markets") or [{}])[0]
+            try:
+                prices = json.loads(m.get("outcomePrices") or "[]")
+                prob = float(prices[0]) if prices else None
+            except Exception:
+                prob = None
+            if prob is not None and 0.01 < prob < 0.99:
+                pm.append({"title": e.get("title"), "prob": round(prob, 3),
+                           "vol24": round(float(e.get("volume24hr") or 0)),
+                           "end": (e.get("endDate") or "")[:10],
+                           "url": "https://polymarket.com/event/" + (e.get("slug") or "")})
+        out["polymarket"] = pm[:10]
+    except Exception as e:
+        errors.append(f"Polymarket: {e}")
+    try:
+        d = fetch_json("https://api.adsb.lol/v2/mil", timeout=20)
+        ac = [a for a in d.get("ac", []) if a.get("lat") is not None]
+        out["mil_count"] = len(ac)
+        out["mil"] = [{"lat": a["lat"], "lon": a["lon"], "flight": (a.get("flight") or "").strip(),
+                       "type": a.get("t") or ""} for a in ac[:300]]
+    except Exception as e:
+        errors.append(f"ADS-B militar: {e}")
+    try:
+        warns = fetch_json("https://api.ipma.pt/open-data/forecast/warnings/warnings_www.json", timeout=20)
+        seen, pt = set(), []
+        for w in warns:
+            key = (w.get("awarenessTypeName"), w.get("awarenessLevelID"), w.get("text"))
+            if w.get("awarenessLevelID") in ("yellow", "orange", "red") and key not in seen:
+                seen.add(key)
+                pt.append({"type": w.get("awarenessTypeName"), "level": w.get("awarenessLevelID"),
+                           "text": w.get("text") or "", "area": w.get("idAreaAviso"),
+                           "end": w.get("endTime")})
+        out["ipma"] = sorted(pt, key=lambda x: {"red": 0, "orange": 1, "yellow": 2}[x["level"]])[:15]
+    except Exception as e:
+        errors.append(f"IPMA: {e}")
+    return out
+
 def collect():
     errors = []
     quakes, news, markets, cyber, alerts, events = [], [], [], [], [], []
@@ -252,7 +297,7 @@ def collect():
         errors.append(f"EONET: {e}")
     for symbol, name in [("^GSPC", "S&P 500"), ("^DJI", "Dow Jones"), ("^IXIC", "Nasdaq"),
                          ("CL=F", "Petróleo WTI"), ("GC=F", "Ouro"), ("EURUSD=X", "EUR/USD"),
-                         ("BTC-USD", "Bitcoin")]:
+                         ("BTC-USD", "Bitcoin"), ("^VIX", "VIX"), ("NG=F", "Gás natural"), ("ZW=F", "Trigo")]:
         try:
             d = fetch_json("https://query1.finance.yahoo.com/v8/finance/chart/"
                            + urllib.request.quote(symbol) + "?range=1d&interval=1d", timeout=15)
@@ -268,6 +313,7 @@ def collect():
                           "added": v["dateAdded"], "ransomware": v.get("knownRansomwareCampaignUse") == "Known"})
     except Exception as e:
         errors.append(f"CISA: {e}")
+    extra = collect_extra(errors)
     # Índice de tensão transparente, 0 a 100
     conflict = sum(1 for n in news if n["cat"] == "Conflito")
     strong = sum(1 for q in quakes if q["mag"] >= 6)
@@ -290,6 +336,7 @@ def collect():
             if val:
                 state[key] = val
         state["tension"] = {"index": index, "level": level, "parts": {k: round(v, 1) for k, v in parts.items()}}
+        state.update({k: v for k, v in extra.items() if v not in (None, [], {})})
         state["errors"] = errors
         hist = state.get("history") or []
         hist.append({"t": datetime.now(timezone.utc).isoformat(), "index": index})
@@ -387,6 +434,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <button data-tab="mercados" onclick="tab('mercados')">Mercados</button>
 <button data-tab="ciber" onclick="tab('ciber')">Cibersegurança</button>
 <button data-tab="previsoes" onclick="tab('previsoes')">Previsões</button>
+<button data-tab="portugal" onclick="tab('portugal')">Portugal</button>
 </div></header>
 
 <section class="panel on" id="panel-geral">
@@ -398,7 +446,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <p class="small">Evolução do índice nas recolhas guardadas. Índice transparente, calculado só dos dados recolhidos. Não é uma previsão.</p></div>
 <div class="card span2"><h2>Mapa mundial de eventos</h2>
 <canvas id="map" width="960" height="480"></canvas>
-<div class="legend"><span style="color:#ffb300">●</span> sismos (tamanho = magnitude) · <span style="color:#ff3355">●</span> alertas GDACS · <span style="color:#00ff88">●</span> eventos naturais NASA EONET</div></div>
+<div class="legend"><span style="color:#ffb300">●</span> sismos (tamanho = magnitude) · <span style="color:#ff3355">●</span> alertas GDACS · <span style="color:#00ff88">●</span> eventos naturais NASA EONET · <span style="color:#00e5ff">●</span> aeronaves militares</div></div>
 </div></section>
 
 <section class="panel" id="panel-noticias">
@@ -415,7 +463,9 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 </div></section>
 
 <section class="panel" id="panel-mercados">
-<div class="grid"><div class="card span2"><h2>Mercados e energia</h2><table id="markets"></table></div></div>
+<div class="grid"><div class="card"><h2>Mercados e energia</h2><table id="markets"></table></div>
+<div class="card span2"><h2>Mercados de previsão // Polymarket geopolítica</h2><ul id="polymarket"></ul>
+<p class="small">Probabilidade implícita do mercado, ordenado por volume de 24 h. Só mercados com probabilidade entre 1% e 99%.</p></div></div>
 </section>
 
 <section class="panel" id="panel-ciber">
@@ -430,6 +480,13 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <p class="small">Cada previsão é registada antes do evento, com probabilidade e linha de base. Ao resolver, comparamos o erro de Brier: menor é melhor. Só vale se bater a linha de base.</p></div>
 <div class="card"><h2>Anomalia por país</h2><ul id="anomalies"></ul>
 <p class="small">Manchetes de conflito por país face à sua própria linha de base (z robusto). Sem país nas manchetes, sem anomalia: as fontes RSS de reserva não trazem país.</p></div>
+</div></section>
+
+<section class="panel" id="panel-portugal">
+<div class="grid">
+<div class="card span2"><h2>Avisos meteorológicos // IPMA</h2><ul id="ipma"></ul></div>
+<div class="card"><h2>Sismos perto de Portugal</h2><ul id="ptquakes"></ul>
+<p class="small">Da lista USGS M4.5+, a menos de cerca de 1500 km de Lisboa.</p></div>
 </div></section>
 <p class="err" id="errors"></p>
 </div>
@@ -454,6 +511,7 @@ function drawMap(d){
  for(let lat=-60;lat<=90;lat+=30){const py=(90-lat)/180*H;x.beginPath();x.moveTo(0,py);x.lineTo(W,py);x.stroke();}
  const dot=(lat,lon,r,color)=>{if(lat==null||lon==null)return;const px=(lon+180)/360*W,py=(90-lat)/180*H;
   x.fillStyle=color;x.shadowColor=color;x.shadowBlur=9;x.globalAlpha=.9;x.beginPath();x.arc(px,py,r,0,7);x.fill();x.shadowBlur=0;x.globalAlpha=1;};
+ (d.mil||[]).forEach(a=>dot(a.lat,a.lon,2,'#00e5ff'));
  d.events.forEach(e=>dot(e.lat,e.lon,3,'#00ff88'));
  d.alerts.forEach(a=>dot(a.lat,a.lon,5,'#ff3355'));
  d.quakes.forEach(q=>dot(q.lat,q.lon,Math.max(2,(q.mag-4)*3),'#ffb300'));
@@ -503,10 +561,14 @@ async function load(){
  document.getElementById('forecasts').innerHTML=(d.forecasts||[]).slice(-15).reverse().map(f=>`<li><b>${Math.round(f.prob*100)}%</b> ${esc(f.question)} <span class="small">base ${Math.round(f.baseline*100)}% · criada ${new Date(f.created).toLocaleDateString('pt-PT')} · resolve ${new Date(f.resolve_at).toLocaleDateString('pt-PT')}${f.outcome===null?'':f.outcome?' · <span class="up">ACONTECEU</span>':' · <span class="down">NÃO ACONTECEU</span>'}</span></li>`).join('')||'<li>Sem previsões ainda.</li>';
  document.getElementById('anomalies').innerHTML=(d.anomalies||[]).map(a=>`<li><b>${esc(a.country)}</b>: ${a.today} manchetes de conflito${a.z===null?' <span class="small">(linha de base a formar)</span>':` <span class="${a.z>=2?'m6':a.z>=1?'m5':''}">z=${a.z}</span>`}</li>`).join('')||'<li>Sem países nas manchetes atuais.</li>';
  if(d.tension_percentile!=null)document.getElementById('tlevel').textContent+=' · percentil '+d.tension_percentile+' do histórico';
+
+ document.getElementById('polymarket').innerHTML=(d.polymarket||[]).map(m=>`<li><b>${Math.round(m.prob*100)}%</b> <a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.title)}</a> <span class="small">vol 24h $${m.vol24.toLocaleString('pt-PT')} · até ${esc(m.end)}</span></li>`).join('')||'<li>Sem dados.</li>';
+ document.getElementById('ipma').innerHTML=(d.ipma||[]).map(w=>`<li><span class="${w.level==='red'?'m6':w.level==='orange'?'m5':''}"><b>${esc(w.level.toUpperCase())}</b></span> ${esc(w.type)} <span class="small">${esc(w.area)} · até ${esc((w.end||'').replace('T',' '))}</span>${w.text?`<br><span class="small">${esc(w.text)}</span>`:''}</li>`).join('')||'<li>Sem avisos ativos.</li>';
+ document.getElementById('ptquakes').innerHTML=d.quakes.filter(q=>Math.abs(q.lat-38.7)<13&&Math.abs(q.lon+9.1)<16).map(q=>`<li><span class="mag ${q.mag>=6?'m6':q.mag>=5?'m5':''}">M${q.mag}</span> ${esc(q.place)} <span class="small">${rel(q.time)}</span></li>`).join('')||'<li>Sem sismos M4.5+ perto de Portugal.</li>';
  document.getElementById('errors').textContent=d.errors.length?('> fontes com falha: '+d.errors.join(' · ')):'';
 }
 const start=(location.hash||'').slice(1);
-if(['geral','noticias','desastres','mercados','ciber','previsoes'].includes(start))tab(start);
+if(['geral','noticias','desastres','mercados','ciber','previsoes','portugal'].includes(start))tab(start);
 load();setInterval(load,300000);
 </script></body></html>
 """
