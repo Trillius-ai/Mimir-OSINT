@@ -13,7 +13,7 @@ def _robust_z(value, series):
     if len(series) < 8:
         return None
     med = _median(series)
-    mad = _median([abs(x - med) for x in series]) or 0.5
+    mad = max(_median([abs(x - med) for x in series]), abs(med) * 0.08, 1.0)
     return round(0.6745 * (value - med) / mad, 2)
 
 
