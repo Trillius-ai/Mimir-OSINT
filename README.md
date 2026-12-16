@@ -38,3 +38,28 @@ Os dados recolhidos ficam em `data/cache.json`, para o painel abrir logo com a �
 - O índice de tensão é um resumo simples dos dados, não uma previsão.
 - O GDELT limita pedidos com frequência; nesse caso as manchetes vêm dos feeds RSS de reserva.
 - Nada é exposto à internet: rede local e tailnet apenas.
+
+## Estrutura do projeto
+
+```
+osint_mundo/
+  __main__.py    ponto de entrada (python -m osint_mundo)
+  config.py      configuração por variáveis de ambiente
+  state.py       estado partilhado
+  fetch.py       acesso HTTP às fontes
+  collect.py     recolha principal e índice de tensão
+  extra.py       Polymarket, aeronaves militares, IPMA
+  weather.py     clima de Portugal e radar RainViewer
+  tracks.py      trajetos de aviões militares e navios AIS
+  forecast.py    registo prospetivo de previsões e anomalias
+  signals.py     sinais físicos e anomalia composta
+  backfill.py    preenchimento retroativo de 180 dias
+  news.py        categorias de manchetes
+  server.py      servidor HTTP (página + /api)
+  templates/     index.html
+tests/           testes das peças puras, sem rede
+pyproject.toml   metadados do projeto (sem dependências)
+compose.yaml     serviço Docker
+```
+
+Sem dependências externas: só biblioteca padrão do Python 3.11+.

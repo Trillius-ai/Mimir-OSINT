@@ -1,0 +1,14 @@
+services:
+  osint-mundo:
+    image: python:3.12-slim
+    container_name: osint-mundo
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Lisbon
+    ports:
+      - "8090:8090"
+    volumes:
+      - ./osint_mundo:/app/osint_mundo:ro
+      - ./data:/data
+    working_dir: /app
+    command: python3 -m osint_mundo
