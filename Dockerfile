@@ -14,12 +14,12 @@ WORKDIR /app
 # Utilizador não-root. O entrypoint arranca como root só para acertar
 # permissões do volume /data (no Pi o cache.json antigo é de root) e
 # depois baixa para este utilizador antes de correr a app.
-RUN apk add --no-cache tzdata \
-    && addgroup -g 10001 app \
+RUN addgroup -g 10001 app \
     && adduser -u 10001 -G app -H -s /sbin/nologin app \
     && mkdir -p /data \
     && chown app:app /data
 
+COPY tz/Lisbon /usr/share/zoneinfo/Europe/Lisbon
 COPY --chown=app:app osint_mundo ./osint_mundo
 COPY --chown=app:app docker-entrypoint.py /usr/local/bin/docker-entrypoint.py
 RUN chmod -R a+rX /app /usr/local/bin/docker-entrypoint.py
