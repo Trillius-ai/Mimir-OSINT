@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CACHE_FILE = "/data/cache.json"
 state = {"updated": None, "quakes": [], "news": [], "markets": [], "cyber": [],
-         "alerts": [], "events": [], "errors": []}
+         "alerts": [], "events": [], "errors": [], "history": []}
 lock = threading.Lock()
 CATS = {
     "Conflito": r"war|conflict|attack|missile|drone|ceasefire|invasion|troops|bomb|airstrike|guerra|ataque",
@@ -148,6 +148,9 @@ def collect():
                 state[key] = val
         state["tension"] = {"index": index, "level": level, "parts": {k: round(v, 1) for k, v in parts.items()}}
         state["errors"] = errors
+        hist = state.get("history") or []
+        hist.append({"t": datetime.now(timezone.utc).isoformat(), "index": index})
+        state["history"] = hist[-500:]
         state["updated"] = datetime.now(timezone.utc).isoformat()
         try:
             os.makedirs("/data", exist_ok=True)
@@ -172,81 +175,137 @@ def loop():
 
 
 PAGE = r"""<!doctype html><html lang="pt"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
 <title>Estado do Mundo OSINT</title>
 <style>
-body{font-family:system-ui,sans-serif;background:#0b1220;color:#e6edf3;margin:0;padding:16px}
-h1{font-size:22px;margin:0 0 4px}.sub{color:#8b98a9;font-size:13px;margin-bottom:14px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:14px}
-.card{background:#121c2e;border:1px solid #22314d;border-radius:12px;padding:14px}
-.card h2{font-size:15px;margin:0 0 10px;color:#7ee0a3}
-a{color:#9ecbff;text-decoration:none}a:hover{text-decoration:underline}
-li{margin:6px 0;font-size:14px;line-height:1.35}ul{padding-left:18px;margin:0}
-.mag{font-weight:700}.m6{color:#ff7b72}.m5{color:#ffa657}.small{color:#8b98a9;font-size:12px}
-table{width:100%;border-collapse:collapse;font-size:14px}td{padding:4px 0}
-.up{color:#7ee0a3}.down{color:#ff7b72}.err{color:#ffa657;font-size:12px}
-.big{font-size:52px;font-weight:800;line-height:1}.bar{height:10px;background:#22314d;border-radius:6px;overflow:hidden;margin:8px 0}
-.bar i{display:block;height:100%;background:linear-gradient(90deg,#7ee0a3,#ffa657,#ff7b72)}
-.filters button{background:#1a2942;color:#e6edf3;border:1px solid #2c4066;border-radius:16px;padding:5px 12px;margin:0 4px 8px 0;cursor:pointer}
-.filters button.on{background:#2563eb;border-color:#2563eb}
-canvas{width:100%;height:auto;background:#0e1830;border-radius:8px}
-.legend{font-size:12px;color:#8b98a9;margin-top:6px}
+:root{--bg:#0b1220;--card:#121c2e;--line:#22314d;--txt:#e6edf3;--mut:#8b98a9;--acc:#7ee0a3;--warn:#ffa657;--bad:#ff7b72;--link:#9ecbff;--chip:#1a2942}
+@media (prefers-color-scheme:light){:root{--bg:#f4f6fa;--card:#fff;--line:#d7dee9;--txt:#17202c;--mut:#5c6b7d;--acc:#137a3f;--warn:#b25e09;--bad:#c92a20;--link:#0b5cad;--chip:#e8eef7}}
+*{box-sizing:border-box}
+body{font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--txt);margin:0;padding:0 16px 32px}
+header{position:sticky;top:0;background:var(--bg);padding:14px 0 10px;z-index:5;border-bottom:1px solid var(--line);margin-bottom:14px}
+h1{font-size:22px;margin:0}
+.sub{color:var(--mut);font-size:13px;margin-top:4px}
+nav{display:flex;gap:8px;overflow-x:auto;padding:10px 0 2px;scrollbar-width:none}
+nav a{flex:0 0 auto;background:var(--chip);border:1px solid var(--line);color:var(--txt);border-radius:16px;padding:7px 14px;font-size:14px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.stat b{display:block;font-size:24px}.stat span{color:var(--mut);font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;max-width:1400px;margin:0 auto}
+.wrap{max-width:1400px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}
+.card h2{font-size:15px;margin:0 0 10px;color:var(--acc)}
+.span2{grid-column:span 2}.span3{grid-column:span 3}
+a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
+li{margin:7px 0;font-size:14px;line-height:1.4;overflow-wrap:anywhere}ul{padding-left:18px;margin:0}
+.mag{font-weight:700}.m6{color:var(--bad)}.m5{color:var(--warn)}.small{color:var(--mut);font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:14px}td{padding:6px 0;border-bottom:1px solid var(--line)}
+.up{color:var(--acc)}.down{color:var(--bad)}.err{color:var(--warn);font-size:12px}
+.big{font-size:56px;font-weight:800;line-height:1}
+.bar{height:10px;background:var(--line);border-radius:6px;overflow:hidden;margin:10px 0}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#2ea043,#ffa657,#ff7b72);transition:width .6s}
+.filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.filters button{background:var(--chip);color:var(--txt);border:1px solid var(--line);border-radius:16px;padding:8px 14px;cursor:pointer;font-size:14px;min-height:40px}
+.filters button.on{background:#2563eb;border-color:#2563eb;color:#fff}
+input[type=search]{width:100%;padding:11px 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--txt);font-size:16px;margin-bottom:10px}
+canvas{width:100%;height:auto;display:block;border-radius:8px;background:#0e1830}
+.legend{font-size:12px;color:var(--mut);margin-top:8px}
+.refresh{background:#2563eb;color:#fff;border:0;border-radius:10px;padding:10px 16px;font-size:14px;cursor:pointer;min-height:44px}
+.headrow{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+@media (max-width:1000px){.grid{grid-template-columns:repeat(2,1fr)}.span3{grid-column:span 2}}
+@media (max-width:640px){
+ body{padding:0 10px 24px}h1{font-size:19px}
+ .grid{grid-template-columns:1fr}.span2,.span3{grid-column:span 1}
+ .stats{grid-template-columns:repeat(2,1fr)}
+ .big{font-size:44px}.card{padding:13px}
+ li{font-size:15px;padding:2px 0}
+ .refresh{width:100%}
+}
 </style></head><body>
-<h1>Estado do Mundo OSINT</h1><div class="sub" id="sub">A carregar…</div>
+<div class="wrap">
+<header>
+<div class="headrow"><div><h1>Estado do Mundo OSINT</h1><div class="sub" id="sub">A carregar…</div></div>
+<button class="refresh" onclick="load(true)">Atualizar agora</button></div>
+<nav><a href="#tensao">Tensão</a><a href="#mapa">Mapa</a><a href="#manchetes">Manchetes</a><a href="#sismos">Sismos</a><a href="#alertas">Alertas</a><a href="#mercados">Mercados</a><a href="#ciber">Cibersegurança</a></nav>
+</header>
+<div class="stats" id="stats"></div>
 <div class="grid">
-<div class="card"><h2>Índice de tensão global</h2><div class="big" id="tindex">–</div>
+<div class="card" id="tensao"><h2>Índice de tensão global</h2><div class="big" id="tindex">–</div>
 <div id="tlevel"></div><div class="bar"><i id="tbar" style="width:0%"></i></div><ul id="tparts"></ul>
-<p class="small">Índice simples e transparente, calculado só dos dados abaixo. Não é uma previsão.</p></div>
-<div class="card" style="grid-column:span 2"><h2>Mapa mundial de eventos</h2>
+<canvas id="spark" width="600" height="90" style="background:transparent;margin-top:10px"></canvas>
+<p class="small">Evolução do índice nas recolhas guardadas. Índice simples e transparente, calculado só dos dados abaixo. Não é uma previsão.</p></div>
+<div class="card span2" id="mapa"><h2>Mapa mundial de eventos</h2>
 <canvas id="map" width="960" height="480"></canvas>
 <div class="legend"><span style="color:#ffa657">●</span> sismos (tamanho = magnitude) · <span style="color:#ff7b72">●</span> alertas GDACS · <span style="color:#7ee0a3">●</span> eventos naturais NASA EONET</div></div>
-<div class="card" style="grid-column:span 2"><h2>Manchetes, últimas 24 h</h2>
+<div class="card span2" id="manchetes"><h2>Manchetes, últimas 24 h</h2>
+<input type="search" id="q" placeholder="Pesquisar manchetes…" oninput="renderNews()">
 <div class="filters" id="filters"></div><ul id="news"></ul></div>
-<div class="card"><h2>Sismos M4.5+ (USGS)</h2><ul id="quakes"></ul></div>
-<div class="card"><h2>Alertas de desastre (GDACS)</h2><ul id="alerts"></ul></div>
+<div class="card" id="mercados"><h2>Mercados e energia</h2><table id="markets"></table></div>
+<div class="card" id="sismos"><h2>Sismos M4.5+ (USGS)</h2><ul id="quakes"></ul></div>
+<div class="card" id="alertas"><h2>Alertas de desastre (GDACS)</h2><ul id="alerts"></ul></div>
 <div class="card"><h2>Eventos naturais (NASA EONET)</h2><ul id="events"></ul></div>
-<div class="card"><h2>Mercados e energia</h2><table id="markets"></table></div>
-<div class="card"><h2>Vulnerabilidades exploradas (CISA KEV)</h2><ul id="cyber"></ul></div>
+<div class="card span3" id="ciber"><h2>Vulnerabilidades exploradas (CISA KEV)</h2><ul id="cyber"></ul></div>
 </div><p class="err" id="errors"></p>
+</div>
 <script>
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let DATA=null, CAT='Todas';
+let DATA=null,CAT='Todas';
+function rel(iso){if(!iso)return'—';const m=Math.round((Date.now()-new Date(iso))/60000);
+ return m<1?'agora mesmo':m<60?`há ${m} min`:m<1440?`há ${Math.round(m/60)} h`:`há ${Math.round(m/1440)} dias`;}
 function drawMap(d){
- const cv=document.getElementById('map'),x=cv.getContext('2d');
- x.fillStyle='#0e1830';x.fillRect(0,0,960,480);
- x.strokeStyle='#22314d';x.lineWidth=1;
- for(let lon=-180;lon<=180;lon+=30){const px=(lon+180)/360*960;x.beginPath();x.moveTo(px,0);x.lineTo(px,480);x.stroke();}
- for(let lat=-60;lat<=90;lat+=30){const py=(90-lat)/180*480;x.beginPath();x.moveTo(0,py);x.lineTo(960,py);x.stroke();}
- const dot=(lat,lon,r,color)=>{if(lat==null||lon==null)return;const px=(lon+180)/360*960,py=(90-lat)/180*480;
+ const cv=document.getElementById('map'),x=cv.getContext('2d'),W=cv.width,H=cv.height;
+ x.fillStyle='#0e1830';x.fillRect(0,0,W,H);x.strokeStyle='#22314d';
+ for(let lon=-180;lon<=180;lon+=30){const px=(lon+180)/360*W;x.beginPath();x.moveTo(px,0);x.lineTo(px,H);x.stroke();}
+ for(let lat=-60;lat<=90;lat+=30){const py=(90-lat)/180*H;x.beginPath();x.moveTo(0,py);x.lineTo(W,py);x.stroke();}
+ const dot=(lat,lon,r,color)=>{if(lat==null||lon==null)return;const px=(lon+180)/360*W,py=(90-lat)/180*H;
   x.fillStyle=color;x.globalAlpha=.85;x.beginPath();x.arc(px,py,r,0,7);x.fill();x.globalAlpha=1;};
  d.events.forEach(e=>dot(e.lat,e.lon,3,'#7ee0a3'));
  d.alerts.forEach(a=>dot(a.lat,a.lon,5,'#ff7b72'));
  d.quakes.forEach(q=>dot(q.lat,q.lon,Math.max(2,(q.mag-4)*3),'#ffa657'));
 }
+function drawSpark(hist){
+ const cv=document.getElementById('spark'),x=cv.getContext('2d');x.clearRect(0,0,600,90);
+ if(!hist||hist.length<2){x.fillStyle='#8b98a9';x.font='13px system-ui';x.fillText('Histórico a começar: volta daqui a umas horas.',4,48);return;}
+ const vals=hist.map(h=>h.index),mx=Math.max(60,...vals),mn=Math.min(0,...vals);
+ x.strokeStyle='#ffa657';x.lineWidth=2.5;x.beginPath();
+ vals.forEach((v,i)=>{const px=i/(vals.length-1)*590+5,py=84-(v-mn)/(mx-mn)*76;i?x.lineTo(px,py):x.moveTo(px,py);});
+ x.stroke();
+}
 function renderNews(){
  const cats=['Todas',...new Set(DATA.news.map(n=>n.cat))];
  document.getElementById('filters').innerHTML=cats.map(c=>`<button class="${c===CAT?'on':''}" onclick="CAT='${c}';renderNews()">${c}</button>`).join('');
- const list=DATA.news.filter(n=>CAT==='Todas'||n.cat===CAT).slice(0,30);
- document.getElementById('news').innerHTML=list.map(n=>`<li><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a> <span class="small">${esc(n.cat)} · ${esc(n.domain||'')} ${esc(n.country||'')}</span></li>`).join('')||'<li>Sem manchetes nesta categoria.</li>';
+ const q=(document.getElementById('q').value||'').toLowerCase();
+ const list=DATA.news.filter(n=>(CAT==='Todas'||n.cat===CAT)&&(!q||n.title.toLowerCase().includes(q))).slice(0,30);
+ document.getElementById('news').innerHTML=list.map(n=>`<li><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a> <span class="small">${esc(n.cat)} · ${esc(n.domain||'')} ${esc(n.country||'')}</span></li>`).join('')||'<li>Sem manchetes para este filtro.</li>';
 }
-async function load(){
- DATA=await (await fetch('/api')).json();const d=DATA;
- document.getElementById('sub').textContent='Atualizado: '+(d.updated?new Date(d.updated).toLocaleString('pt-PT'):'—')+' · fontes públicas, sem chaves de API · recolha de 30 em 30 minutos no Pi';
+async function load(manual){
+ try{DATA=await (await fetch('/api')).json();}catch(e){document.getElementById('sub').textContent='Sem ligação ao Pi. A tentar outra vez…';return;}
+ const d=DATA;
+ document.getElementById('sub').textContent=`Atualizado ${rel(d.updated)} (${d.updated?new Date(d.updated).toLocaleString('pt-PT'):'—'}) · fontes públicas, sem chaves de API · recolha de 30 em 30 minutos no Pi`;
+ const strong=d.quakes.filter(q=>q.mag>=6).length;
+ const red=d.alerts.filter(a=>['orange','red'].includes((a.level||'').toLowerCase())).length;
+ const conflict=d.news.filter(n=>n.cat==='Conflito').length;
+ document.getElementById('stats').innerHTML=[
+  [d.tension?d.tension.index:'–','Índice de tensão'],[conflict,'Manchetes de conflito'],
+  [d.quakes.length,'Sismos M4.5+ hoje'],[strong,'Sismos M6+'],
+  [red,'Alertas laranja/vermelho'],[d.events.length,'Eventos naturais ativos']]
+  .map(([v,l])=>`<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
  const t=d.tension||{index:0,level:'—',parts:{}};
  document.getElementById('tindex').textContent=t.index;
  document.getElementById('tlevel').textContent='Nível: '+t.level+' (0 a 100)';
  document.getElementById('tbar').style.width=t.index+'%';
  document.getElementById('tparts').innerHTML=Object.entries(t.parts).map(([k,v])=>`<li>${esc(k)}: <b>${v}</b></li>`).join('');
- drawMap(d);renderNews();
- document.getElementById('quakes').innerHTML=d.quakes.slice(0,20).map(q=>`<li><span class="mag ${q.mag>=6?'m6':q.mag>=5?'m5':''}">M${q.mag}</span> <a href="${esc(q.url)}" target="_blank" rel="noopener">${esc(q.place)}</a>${q.tsunami?' <b>TSUNAMI</b>':''} <span class="small">${new Date(q.time).toLocaleString('pt-PT')}</span></li>`).join('')||'<li>Sem sismos registados.</li>';
- document.getElementById('alerts').innerHTML=d.alerts.slice(0,20).map(a=>`<li><span class="${a.level.toLowerCase()==='red'?'m6':'m5'}"><b>${esc(a.level)}</b></span> <a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a></li>`).join('')||'<li>Sem alertas.</li>';
+ drawSpark(d.history);drawMap(d);renderNews();
+ document.getElementById('quakes').innerHTML=d.quakes.slice(0,20).map(q=>`<li><span class="mag ${q.mag>=6?'m6':q.mag>=5?'m5':''}">M${q.mag}</span> <a href="${esc(q.url)}" target="_blank" rel="noopener">${esc(q.place)}</a>${q.tsunami?' <b>TSUNAMI</b>':''} <span class="small">${rel(q.time)}</span></li>`).join('')||'<li>Sem sismos registados.</li>';
+ document.getElementById('alerts').innerHTML=d.alerts.slice(0,20).map(a=>`<li><span class="${(a.level||'').toLowerCase()==='red'?'m6':'m5'}"><b>${esc(a.level)}</b></span> <a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a></li>`).join('')||'<li>Sem alertas.</li>';
  document.getElementById('events').innerHTML=d.events.slice(0,20).map(e=>`<li><a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.title)}</a> <span class="small">${esc(e.cat)}</span></li>`).join('')||'<li>Sem eventos.</li>';
  document.getElementById('markets').innerHTML=d.markets.map(m=>{const ch=m.open?((m.close-m.open)/m.open*100):null;return `<tr><td>${esc(m.name)}</td><td style="text-align:right">${m.close.toLocaleString('pt-PT')}</td><td style="text-align:right" class="${ch>=0?'up':'down'}">${ch===null?'':(ch>=0?'+':'')+ch.toFixed(2)+'%'}</td></tr>`}).join('')||'<tr><td>Sem dados.</td></tr>';
  document.getElementById('cyber').innerHTML=d.cyber.map(c=>`<li><b>${esc(c.cve)}</b> ${esc(c.vendor)}: ${esc(c.name)}${c.ransomware?' <span class="m6">ransomware</span>':''} <span class="small">${esc(c.added)}</span></li>`).join('')||'<li>Sem dados.</li>';
  document.getElementById('errors').textContent=d.errors.length?('Fontes com falha nesta recolha: '+d.errors.join(' · ')):'';
 }
 load();setInterval(load,300000);
-</script></body></html>"""
+</script></body></html>
+"""
 
 
 class Handler(BaseHTTPRequestHandler):
