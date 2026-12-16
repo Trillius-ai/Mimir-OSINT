@@ -1,7 +1,7 @@
 # Mimir OSINT — imagem própria, sem dependências externas.
 # Multi-arch (arm64 no Pi, amd64 no CI). Alpine: app só usa biblioteca
 # padrão, imagem ~3x mais pequena que a slim.
-FROM python:3.12-alpine
+FROM public.ecr.aws/docker/library/python:3.12-alpine
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
