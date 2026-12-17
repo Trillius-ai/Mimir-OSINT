@@ -335,7 +335,7 @@ def collect():
                                        "markets_drawdown": round(avg_dd, 1),
                                        "markets_ret3m": round(avg_ret3, 1),
                                        "news_share30": nc30.get("share"),
-                                       "news_articles30": nc30.get("articles")}}
+                                       "news_articles30": nc30.get("articles"), "cyber": cyber_detail}}
         state["cyber_kev"] = kev
         state["cyber_panel"] = cyber_panel
         state.update({k: v for k, v in extra.items() if v not in (None, [], {})})
