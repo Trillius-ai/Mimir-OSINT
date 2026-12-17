@@ -58,6 +58,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{padding:7px 0;border
 input[type=search]{width:100%;padding:12px 14px;border-radius:4px;border:1px solid var(--line);background:#02100a;color:var(--txt);font:inherit;font-size:15px;margin-bottom:12px}
 input[type=search]:focus{outline:1px solid var(--acc)}
 canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a;border:1px solid var(--line)}
+#radar{aspect-ratio:4/3}
 .legend{font-size:12px;color:var(--mut);margin-top:8px}
 @media (max-width:1000px){.grid{grid-template-columns:repeat(2,1fr)}.span3{grid-column:span 2}}
 @media (max-width:640px){
@@ -395,14 +396,14 @@ function levelColor(v){ // azul -> verde -> amarelo -> laranja -> vermelho
 
 // foco dinâmico: país, cidade, unidade, data local
 const FOCUS={
- 'Portugal':{cc:'PT',tz:'Europe/Lisbon',locale:'pt-PT',pc:['Proteção Civil','https://prociv.gov.pt'],cities:[['Lisboa',38.72,-9.14],['Porto',41.16,-8.63],['Faro',37.02,-7.93],['Funchal',32.67,-16.92],['Ponta Delgada',37.74,-25.67]]},
- 'Espanha':{cc:'ES',tz:'Europe/Madrid',locale:'es-ES',pc:['Protección Civil','https://www.proteccioncivil.es'],cities:[['Madrid',40.42,-3.70],['Barcelona',41.39,2.17],['Valência',39.47,-0.38],['Sevilha',37.39,-5.99]]},
- 'Reino Unido':{cc:'GB',tz:'Europe/London',locale:'en-GB',pc:['GOV.UK Emergencies','https://www.gov.uk/browse/benefits'],cities:[['Londres',51.51,-0.13],['Manchester',53.48,-2.24],['Edimburgo',55.95,-3.19],['Cardiff',51.48,-3.18]]},
- 'Estados Unidos':{cc:'US',tz:'America/New_York',locale:'en-US',pc:['FEMA','https://www.fema.gov'],cities:[['Nova Iorque',40.71,-74.01],['Washington',38.91,-77.04],['Chicago',41.88,-87.63],['Los Angeles',34.05,-118.24]]},
- 'Alemanha':{cc:'DE',tz:'Europe/Berlin',locale:'de-DE',pc:['BBK','https://www.bbk.bund.de'],cities:[['Berlim',52.52,13.40],['Munique',48.14,11.58],['Hamburgo',53.55,9.99]]},
- 'França':{cc:'FR',tz:'Europe/Paris',locale:'fr-FR',pc:['Sécurité civile','https://www.interieur.gouv.fr'],cities:[['Paris',48.86,2.35],['Lyon',45.76,4.83],['Marselha',43.30,5.37]]},
- 'Ucrânia':{cc:'UA',tz:'Europe/Kyiv',locale:'uk-UA',pc:['DSNS','https://dsns.gov.ua'],cities:[['Kyiv',50.45,30.52],['Lviv',49.84,24.03],['Odesa',46.48,30.72]]},
- 'Israel':{cc:'IL',tz:'Asia/Jerusalem',locale:'he-IL',pc:['Home Front Command','https://www.oref.org.il'],cities:[['Jerusalém',31.77,35.21],['Tel Aviv',32.09,34.78],['Haifa',32.79,34.99]]},
+ 'Portugal':{cc:'PT',bounds:[-9.65,36.85,-6.05,43.25],tz:'Europe/Lisbon',locale:'pt-PT',pc:['Proteção Civil','https://prociv.gov.pt'],cities:[['Lisboa',38.72,-9.14],['Porto',41.16,-8.63],['Faro',37.02,-7.93],['Funchal',32.67,-16.92],['Ponta Delgada',37.74,-25.67]]},
+ 'Espanha':{cc:'ES',bounds:[-9.6,35.75,3.45,44.05],tz:'Europe/Madrid',locale:'es-ES',pc:['Protección Civil','https://www.proteccioncivil.es'],cities:[['Madrid',40.42,-3.70],['Barcelona',41.39,2.17],['Valência',39.47,-0.38],['Sevilha',37.39,-5.99]]},
+ 'Reino Unido':{cc:'GB',bounds:[-8.75,49.8,1.95,59.0],tz:'Europe/London',locale:'en-GB',pc:['GOV.UK Emergencies','https://www.gov.uk/browse/benefits'],cities:[['Londres',51.51,-0.13],['Manchester',53.48,-2.24],['Edimburgo',55.95,-3.19],['Cardiff',51.48,-3.18]]},
+ 'Estados Unidos':{cc:'US',bounds:[-125.0,24.0,-66.5,50.0],tz:'America/New_York',locale:'en-US',pc:['FEMA','https://www.fema.gov'],cities:[['Nova Iorque',40.71,-74.01],['Washington',38.91,-77.04],['Chicago',41.88,-87.63],['Los Angeles',34.05,-118.24]]},
+ 'Alemanha':{cc:'DE',bounds:[5.75,47.2,15.15,55.15],tz:'Europe/Berlin',locale:'de-DE',pc:['BBK','https://www.bbk.bund.de'],cities:[['Berlim',52.52,13.40],['Munique',48.14,11.58],['Hamburgo',53.55,9.99]]},
+ 'França':{cc:'FR',bounds:[-5.05,41.3,9.7,51.25],tz:'Europe/Paris',locale:'fr-FR',pc:['Sécurité civile','https://www.interieur.gouv.fr'],cities:[['Paris',48.86,2.35],['Lyon',45.76,4.83],['Marselha',43.30,5.37]]},
+ 'Ucrânia':{cc:'UA',bounds:[21.95,44.3,40.3,52.45],tz:'Europe/Kyiv',locale:'uk-UA',pc:['DSNS','https://dsns.gov.ua'],cities:[['Kyiv',50.45,30.52],['Lviv',49.84,24.03],['Odesa',46.48,30.72]]},
+ 'Israel':{cc:'IL',bounds:[34.15,29.35,35.95,33.4],tz:'Asia/Jerusalem',locale:'he-IL',pc:['Home Front Command','https://www.oref.org.il'],cities:[['Jerusalém',31.77,35.21],['Tel Aviv',32.09,34.78],['Haifa',32.79,34.99]]},
 };
 let FCOUNTRY=localStorage.getItem('mimir-country')||'Portugal';
 let FCITY=localStorage.getItem('mimir-city')||'Lisboa';
@@ -857,15 +858,37 @@ let RADAR_I=0,RADAR_TIMER=null;
 let _rsz=null;
 window.addEventListener('resize',()=>{clearTimeout(_rsz);_rsz=setTimeout(()=>{
  if(!DATA)return;drawMap(DATA);drawEssChart();drawRadar();},200);});
+let RADAR_TILES=new Map(),RADAR_GEN=0;
+function radarView(W,H){
+ // Enquadra o país inteiro (limites FOCUS.bounds) na proporção real do
+ // elemento: projeção Mercator uniforme, escala = min(largura,altura)
+ // com margem; a dimensão folgada expande a vista (vizinhos/oceano)
+ // em vez de deixar faixas vazias ou cortar norte/sul.
+ const f=FOCUS[FCOUNTRY]||FOCUS['Portugal'];
+ const b=f.bounds||[-9.65,36.85,-6.05,43.25];
+ const mx=lon=>(lon+180)/360;
+ const my=lat=>(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2;
+ const x0=mx(b[0]),x1=mx(b[2]),y0=my(b[3]),y1=my(b[1]);
+ const scale=Math.min(W/(x1-x0),H/(y1-y0))*0.94;
+ const cx=(x0+x1)/2,cy=(y0+y1)/2;
+ const vx0=cx-W/2/scale,vx1=cx+W/2/scale,vy0=cy-H/2/scale,vy1=cy+H/2/scale;
+ const lonOfX=v=>v*360-180;
+ const latOfY=v=>Math.atan(Math.sinh(Math.PI*(1-2*v)))*180/Math.PI;
+ return {bounds:b,scale,cx,cy,
+  visible:{lon0:lonOfX(vx0),lon1:lonOfX(vx1),lat0:latOfY(vy1),lat1:latOfY(vy0)},
+  px:lon=>W/2+(mx(lon)-cx)*scale,
+  py:lat=>H/2+(my(lat)-cy)*scale};
+}
 function drawRadar(){
  const d=DATA;if(!d||!d.radar)return;
  const cv=document.getElementById('radar');fitCanvas(cv);
  const x=cv.getContext('2d'),W=cv.width,H=cv.height;
- const _f=FOCUS[FCOUNTRY]||FOCUS['Portugal'];const _c=_f.cities[0];
- const _span=FCOUNTRY==='Portugal'?28:24;
- const _latSpan=_span*H/Math.max(1,W);
- const LON0=_c[2]-_span/2,LON1=_c[2]+_span/2,LAT0=_c[1]-_latSpan/2,LAT1=_c[1]+_latSpan/2;
- const px=lon=>(lon-LON0)/(LON1-LON0)*W, py=lat=>(LAT1-lat)/(LAT1-LAT0)*H;
+ if(W<50||H<50)return;
+ const v=radarView(W,H),px=v.px,py=v.py,b=v.bounds;
+ const gen=++RADAR_GEN;
+ window.__RADAR_VIEW={country:FCOUNTRY,bounds:b,visible:v.visible,
+  width:W,height:H,cssWidth:cv.clientWidth,cssHeight:cv.clientHeight,
+  scale:v.scale};
  x.fillStyle='#02100a';x.fillRect(0,0,W,H);
  x.fillStyle='#0a2e1c';x.strokeStyle='rgba(0,255,136,.6)';
  LAND.forEach(poly=>{x.beginPath();poly.forEach(([lon,lat],i)=>{i?x.lineTo(px(lon),py(lat)):x.moveTo(px(lon),py(lat));});x.closePath();x.fill();x.stroke();});
@@ -874,18 +897,42 @@ function drawRadar(){
  const f=frames[RADAR_I];
  document.getElementById('radartitle').textContent='Radar de precipitação // '+FCOUNTRY;
  document.getElementById('radartime').textContent=' imagem das '+new Date(f.time*1000).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'});
- const z=6,n=2**z;
+ // zoom dos tiles acompanha a escala do elemento (tile ~256-512px),
+ // com teto para não multiplicar pedidos em ecrãs grandes
+ const z=Math.max(3,Math.min(7,Math.ceil(Math.log2(v.scale/256))));
+ window.__RADAR_VIEW.zoom=z;
+ const n=2**z;
  const tx=lon=>Math.floor((lon+180)/360*n);
- const ty=lat=>Math.floor((1-Math.log(Math.tan(lat*Math.PI/180)+1/Math.cos(lat*Math.PI/180))/Math.PI)/2*n);
+ const ty=lat=>Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*n);
  const lonOf=t=>t/n*360-180;
  const latOf=t=>Math.atan(Math.sinh(Math.PI*(1-2*t/n)))*180/Math.PI;
- for(let i=tx(LON0);i<=tx(LON1);i++)for(let j=ty(LAT1);j<=ty(LAT0);j++){
-  const img=new Image();img.crossOrigin='anonymous';
-  const X=px(lonOf(i)),Y=py(latOf(j)),X2=px(lonOf(i+1)),Y2=py(latOf(j+1));
-  img.onload=()=>{x.globalAlpha=.82;x.drawImage(img,X,Y,X2-X,Y2-Y);x.globalAlpha=1;
-   x.strokeStyle='rgba(0,255,136,.35)';x.strokeRect(px(-9.6),py(43.2),px(-6.1)-px(-9.6),py(36.9)-py(43.2));};
-  img.src=`${d.radar.host}${f.path}/256/${z}/${i}/${j}/2/1_1.png`;
- }
+ const outline=()=>{x.strokeStyle='rgba(0,255,136,.4)';x.lineWidth=Math.max(1,W/900);
+  x.strokeRect(px(b[0]),py(b[3]),px(b[2])-px(b[0]),py(b[1])-py(b[3]));};
+ for(let i=tx(v.visible.lon0);i<=tx(v.visible.lon1);i++)
+  for(let j=ty(v.visible.lat1);j<=ty(v.visible.lat0);j++){
+   if(i<0||j<0||i>=n||j>=n)continue;
+   const url=`${d.radar.host}${f.path}/256/${z}/${i}/${j}/2/1_1.png`;
+   const X=px(lonOf(i)),Y=py(latOf(j)),X2=px(lonOf(i+1)),Y2=py(latOf(j+1));
+   const paint=img=>{if(gen!==RADAR_GEN)return;
+    x.globalAlpha=.82;x.drawImage(img,X,Y,X2-X,Y2-Y);x.globalAlpha=1;outline();};
+   let img=RADAR_TILES.get(url);
+   if(img&&img.complete&&img.naturalWidth){paint(img);continue;}
+   if(!img){img=new Image();img.crossOrigin='anonymous';img.src=url;
+    RADAR_TILES.set(url,img);
+    if(RADAR_TILES.size>240)RADAR_TILES.delete(RADAR_TILES.keys().next().value);}
+   img.addEventListener('load',()=>paint(img),{once:true});
+  }
+ outline();
+}
+// redesenha quando o elemento muda de tamanho (layout proporcional,
+// rotação, fullscreen), não só no resize da janela
+if(window.ResizeObserver){
+ let _roT=null,_roW=0,_roH=0;
+ new ResizeObserver(es=>{const r=es[0].contentRect;
+  if(Math.abs(r.width-_roW)<2&&Math.abs(r.height-_roH)<2)return;
+  _roW=r.width;_roH=r.height;clearTimeout(_roT);
+  _roT=setTimeout(()=>{if(DATA&&document.getElementById('panel-portugal').classList.contains('on'))drawRadar();},120);
+ }).observe(document.getElementById('radar'));
 }
 function drawSpark(hist){
  const cv=document.getElementById('spark'),x=cv.getContext('2d');x.clearRect(0,0,600,90);

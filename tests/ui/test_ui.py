@@ -370,3 +370,54 @@ def test_clima_sem_cartao_opcoes_e_sem_buraco(page_factory):
         f"clima: buracos na grelha, cobertura {estado['cobertura']:.2f}"
     assert _canvas_painted(page, "#radar") > 200, "radar em branco"
     assert not errors, f"clima: erros de consola/JS: {errors}"
+
+
+@pytest.mark.parametrize("nome", list(VIEWPORTS))
+def test_radar_enquadra_portugal_inteiro(page_factory, nome):
+    """Radar zoomed out o suficiente: Portugal continental inteiro
+    (norte 43.25, sul 36.85, oeste -9.65, este -6.05) dentro da vista
+    em qualquer proporção, com o scaling a acompanhar o elemento."""
+    viewport, touch = VIEWPORTS[nome]
+    page, errors = page_factory(viewport, touch=touch)
+    page.click('button[data-tab="portugal"]')
+    page.wait_for_function("window.__RADAR_VIEW && window.__RADAR_VIEW.country")
+    page.wait_for_timeout(400)
+    v = page.evaluate("window.__RADAR_VIEW")
+    assert v["country"] == "Portugal", v
+    b, vis = v["bounds"], v["visible"]
+    assert vis["lon0"] <= b[0] and vis["lon1"] >= b[2], \
+        f"{nome}: radar corta oeste/este de Portugal: {v}"
+    assert vis["lat0"] <= b[1] and vis["lat1"] >= b[3], \
+        f"{nome}: radar corta sul/norte de Portugal: {v}"
+    # margem real, não encostado às bordas
+    assert vis["lat1"] - b[3] > 0.05 and b[1] - vis["lat0"] > 0.05, \
+        f"{nome}: Portugal sem margem norte/sul: {v}"
+    assert _canvas_painted(page, "#radar") > 200, f"{nome}: radar em branco"
+    assert _overflow_x(page) <= 1, f"{nome}: overflow horizontal no Clima"
+    page.locator("#radar").scroll_into_view_if_needed()
+    page.wait_for_timeout(250)
+    SCREENSHOTS.mkdir(parents=True, exist_ok=True)
+    page.screenshot(path=str(SCREENSHOTS / f"{nome}-clima-radar.png"))
+    assert not errors, f"{nome}: erros de consola/JS: {errors}"
+
+
+def test_radar_scaling_acompanha_elemento(page_factory):
+    """Ao redimensionar, a vista recalcula: continua a caber Portugal
+    inteiro e a escala muda com o tamanho do elemento."""
+    page, errors = page_factory(VIEWPORTS["desktop"][0])
+    page.click('button[data-tab="portugal"]')
+    page.wait_for_function("window.__RADAR_VIEW")
+    page.wait_for_timeout(300)
+    antes = page.evaluate("window.__RADAR_VIEW")
+    page.set_viewport_size({"width": 1100, "height": 1400})
+    page.wait_for_function(
+        f"window.__RADAR_VIEW && window.__RADAR_VIEW.width !== {antes['width']}")
+    page.wait_for_timeout(300)
+    depois = page.evaluate("window.__RADAR_VIEW")
+    assert depois["scale"] != antes["scale"], \
+        f"escala não acompanhou o elemento: {antes} -> {depois}"
+    b, vis = depois["bounds"], depois["visible"]
+    assert vis["lon0"] <= b[0] and vis["lon1"] >= b[2] \
+        and vis["lat0"] <= b[1] and vis["lat1"] >= b[3], \
+        f"após resize corta Portugal: {depois}"
+    assert not errors, f"resize radar: erros de consola/JS: {errors}"
