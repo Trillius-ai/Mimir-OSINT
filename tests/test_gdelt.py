@@ -90,3 +90,16 @@ def test_breaker_persiste_no_meta():
     outro, _ = make(lambda url, timeout=40: {"ok": 1}, meta)
     outro._clock = clock.time
     assert outro.blocked() and outro.get("u") is None
+
+
+def test_json_malformado_nao_abre_breaker():
+    import json as _json
+
+    def fetch(url, timeout=40):
+        raise _json.JSONDecodeError("Invalid \\escape", "doc", 9758)
+
+    client, _ = make(fetch)
+    assert client.get("u") is None
+    assert not client.blocked()  # malformado não é 429
+    assert client.meta.get("last_error") == "resposta inválida"
+    assert client.status()["state"] == "ok"

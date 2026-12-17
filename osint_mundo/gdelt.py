@@ -13,6 +13,7 @@ footer, mesmo havendo manchetes em cache. Este cliente:
 - enquanto bloqueado, devolve None sem tocar na rede: quem chama serve
   os dados stale e mostra a idade, sem erro.
 """
+import json
 import random
 import time
 import urllib.error
@@ -68,6 +69,12 @@ class GdeltDoc:
             data = self._fetch(url, timeout=timeout)
         except urllib.error.HTTPError as e:
             self._fail(retry_after=_retry_after(e))
+            return None
+        except json.JSONDecodeError:
+            # Resposta malformada não é rate-limit: não abrir o breaker
+            # (senão o footer dizia "limitado (429)" sem haver 429).
+            # Quem chama serve stale e a próxima recolha tenta outra vez.
+            self.meta["last_error"] = "resposta inválida"
             return None
         except Exception:
             self._fail()

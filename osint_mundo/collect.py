@@ -11,7 +11,7 @@ from .backfill import backfill
 from .config import CACHE_FILE, COLLECT_SECONDS
 from .credibility import score_news
 from .extra import collect_extra
-from .fetch import fetch, fetch_json
+from .fetch import fetch, fetch_json, friendly_error
 from .forecast import update_forecasts
 from .gdelt import GdeltDoc
 from .news import categorize
@@ -268,7 +268,7 @@ def collect():
         state["mil_tracks"] = {k: v for k, v in tracks.items() if v and now_ts - v[-1][2] < 21600}
         state.pop("ukraine_front", None)
         state["gdelt_status"] = gdelt.status()
-        state["errors"] = errors
+        state["errors"] = [friendly_error(e) for e in errors]
         hist = state.get("history") or []
         hist.append({"t": datetime.now(timezone.utc).isoformat(), "index": index, "v": 2})
         state["history"] = hist[-500:]
@@ -283,10 +283,10 @@ def collect():
             for issue in validation["issues"]:
                 if issue["level"] == "erro":
                     errors.append(f"Validação [{issue['domain']}]: {issue['message']}")
-            state["errors"] = errors
+            state["errors"] = [friendly_error(e) for e in errors]
         except Exception as e:
             errors.append(f"Validação: {e}")
-            state["errors"] = errors
+            state["errors"] = [friendly_error(e) for e in errors]
         try:
             os.makedirs("/data", exist_ok=True)
             with open(CACHE_FILE, "w") as f:

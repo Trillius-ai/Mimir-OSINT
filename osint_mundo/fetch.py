@@ -1,8 +1,86 @@
 """Acesso HTTP às fontes públicas."""
 import json
+import re
 import urllib.request
 
 from .config import USER_AGENT
+
+_HEX = set("0123456789abcdefABCDEF")
+_SIMPLE_ESCAPES = set('"\\/bfnrt')
+
+
+def _sanitize_invalid_escapes(text):
+    """Escapa backslashes inválidos dentro de strings JSON.
+
+    Algumas fontes (GDELT incluído) devolvem JSON com escapes que a
+    gramática não aceita, ex. ``\\'`` ou ``\\x`` em títulos, e o parser
+    rebenta com "Invalid \\escape". Aqui, dentro de strings, um
+    backslash que não inicie um escape válido passa a literal (``\\\\``),
+    preservando o conteúdo. Escapes válidos ficam intactos.
+    """
+    out = []
+    i, n = 0, len(text)
+    in_string = False
+    while i < n:
+        ch = text[i]
+        if not in_string:
+            out.append(ch)
+            if ch == '"':
+                in_string = True
+            i += 1
+            continue
+        if ch == '"':
+            out.append(ch)
+            in_string = False
+            i += 1
+        elif ch == "\\":
+            nxt = text[i + 1] if i + 1 < n else ""
+            if nxt in _SIMPLE_ESCAPES:
+                out.append(text[i:i + 2])
+                i += 2
+            elif nxt == "u" and i + 6 <= n and all(c in _HEX for c in text[i + 2:i + 6]):
+                out.append(text[i:i + 6])
+                i += 6
+            else:
+                out.append("\\\\")
+                i += 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def parse_json(text):
+    """json.loads tolerante a escapes inválidos e controlos crus.
+
+    Primeiro tenta o parse normal (strict=False aceita caracteres de
+    controlo crus dentro de strings, outra falha comum das fontes);
+    se rebentar, sanitiza escapes inválidos e tenta outra vez. Se
+    mesmo assim falhar, levanta JSONDecodeError como antes.
+    """
+    try:
+        return json.loads(text, strict=False)
+    except json.JSONDecodeError:
+        return json.loads(_sanitize_invalid_escapes(text), strict=False)
+
+
+_TECHNICAL = re.compile(
+    r"Invalid \\escape|Expecting |line \d+ column \d+|Traceback|"
+    r"HTTP Error|URLError|timed out|Timeout|Connection|Name or service|"
+    r"\[Errno|JSONDecodeError|UnicodeDecodeError", re.I)
+
+
+def friendly_error(message):
+    """Erro de fonte sem detalhe técnico cru, para o footer.
+
+    Mantém o nome da fonte e troca o detalhe do parser/rede por uma
+    frase curta. Mensagens já legíveis ficam como estão.
+    """
+    text = str(message)
+    if not _TECHNICAL.search(text):
+        return text
+    source = text.split(":", 1)[0].strip() or "Fonte"
+    return f"{source}: resposta inválida ou indisponível"
 
 
 def fetch(url, timeout=25, ua=None):
@@ -12,4 +90,4 @@ def fetch(url, timeout=25, ua=None):
 
 
 def fetch_json(url, timeout=25, ua=None):
-    return json.loads(fetch(url, timeout, ua))
+    return parse_json(fetch(url, timeout, ua))
