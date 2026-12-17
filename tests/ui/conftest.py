@@ -38,11 +38,14 @@ def _ui_state(now):
     """make_state() + campos extra que a UI lê (senão listas ficam vazias)."""
     st = make_state(now)
     iso = lambda dt: dt.isoformat()  # noqa: E731
-    st["history"] = [{"ts": iso(now - timedelta(hours=h)), "index": 40 + h, "v": 2}
+    st["history"] = [{"t": iso(now - timedelta(hours=h)), "index": 40 + h, "v": 3}
                      for h in range(24, 0, -1)]
     st["tension_percentile"] = 87
     st["tension"]["detail"].update(
         {"mil_total": 412, "mil_hot": 96, "ships_mil": 3, "vix": 24.0,
+         "mil_regions": {"Europa": 180, "Médio Oriente": 40,
+                         "Ásia-Pacífico": 32, "Américas": 150, "Outros": 10},
+         "mil_esc_z": 1.4,
          "markets_drawdown": 13.1, "markets_ret3m": -9.7})
     st["news"] = [
         {"title": "Ceasefire talks resume in the region", "url": "https://example.com/1",

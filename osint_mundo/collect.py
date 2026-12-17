@@ -14,6 +14,8 @@ from .extra import collect_extra
 from .fetch import fetch, fetch_json, friendly_error
 from .forecast import update_forecasts
 from .gdelt import GdeltDoc
+from .history import FORMULA_VERSION, append_history, build_entry
+from .military import hot_baseline, military_points, stats_from_display
 from .news import categorize
 from .signals import update_signals
 from .state import lock, state
@@ -25,8 +27,13 @@ from .weather import collect_weather
 def collect():
     errors = []
     quakes, news, markets, cyber, alerts, events = [], [], [], [], [], []
+    # Sucesso por fonte nesta recolha, para a frescura por componente do
+    # histórico: componente calculado sem a fonte é stale/em falta, mesmo
+    # que o estado continue a mostrar os dados antigos.
+    fetched_ok = set()
     try:
         d = fetch_json("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson")
+        fetched_ok.add("quakes")
         for f in d.get("features", [])[:40]:
             p, c = f["properties"], f["geometry"]["coordinates"]
             quakes.append({"mag": p["mag"], "place": p["place"], "lat": c[1], "lon": c[0],
@@ -70,6 +77,7 @@ def collect():
     news = score_news(news[:60])
     try:
         xml = fetch("https://www.gdacs.org/xml/rss.xml", timeout=25)
+        fetched_ok.add("alerts")
         for item in re.findall(r"<item>(.*?)</item>", xml, re.S)[:25]:
             t = re.search(r"<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>", item, re.S)
             link = re.search(r"<link>(.*?)</link>", item, re.S)
@@ -86,6 +94,7 @@ def collect():
         errors.append(f"GDACS: {e}")
     try:
         d = fetch_json("https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=30", timeout=30)
+        fetched_ok.add("events")
         for ev in d.get("events", []):
             geo = (ev.get("geometry") or [{}])[-1]
             coords = geo.get("coordinates") or [None, None]
@@ -108,6 +117,7 @@ def collect():
             errors.append(f"Mercados {name}: {e}")
     try:
         d = fetch_json("https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json", timeout=30)
+        fetched_ok.add("cyber")
         for v in sorted(d.get("vulnerabilities", []), key=lambda v: v.get("dateAdded", ""), reverse=True)[:10]:
             cyber.append({"cve": v["cveID"], "name": v["vulnerabilityName"], "vendor": v["vendorProject"],
                           "added": v["dateAdded"], "ransomware": v.get("knownRansomwareCampaignUse") == "Known"})
@@ -149,10 +159,11 @@ def collect():
     for m in markets[:3]:
         if m["open"]:
             drops.append(max(0.0, -(m["close"] - m["open"]) / m["open"] * 100))
-    mil = extra.get("mil") or state.get("mil") or []
-    mil_hot = sum(1 for a in mil if (12 <= a["lat"] <= 42 and 32 <= a["lon"] <= 63)
-                  or (35 <= a["lat"] <= 70 and 20 <= a["lon"] <= 45)
-                  or (15 <= a["lat"] <= 40 and 105 <= a["lon"] <= 130))
+    # Militares: contagens da lista completa (mil_stats, military.py),
+    # venham da recolha de 30 min ou do loop de 5 min — nunca recontar a
+    # lista de exibição truncada a 300.
+    mil_stats = extra.get("mil_stats") or state.get("mil_stats") \
+        or stats_from_display(state.get("mil") or [])
     # Novos domínios: espaço, bens essenciais, ar e mar
     sw = extra.get("space_weather") or {}
     kp = sw.get("kp") or 0
@@ -194,7 +205,12 @@ def collect():
                   + min(3, max(0, escalation - 1) * 3))
     ships = extra.get("ships") or state.get("ships") or []
     ships_mil = sum(1 for a in ships if a.get("kind") == "Militar")
-    mil_total = extra.get("mil_count") or len(mil)
+    # Componente militar v3: hot/regiões/escalada/navios, sem o total
+    # bruto (mil_total/60 seguia o ciclo diurno). Escalada compara
+    # mil_hot com a mesma hora em dias anteriores (só regime novo).
+    mil_pts, mil_detail = military_points(
+        mil_stats, ships_mil,
+        baseline_hot=hot_baseline(state.get("signal_series"), now))
     vix = next((m["close"] for m in markets if m["name"] == "VIX"), 0) or 0
     ioda = extra.get("ioda") or state.get("ioda") or []
     ioda_bad = sum(1 for c in ioda if (c.get("score") or 0) > 50000)
@@ -231,7 +247,7 @@ def collect():
         "Desastres e alertas": min(15, strong * 5 + orange_red * 2.5
                                    + min(3, len(events) * 0.1) + min(2, fires * 0.3)),
         "Mercados em queda": markets_pts,
-        "Movimentos militares": min(10, mil_total / 60 + mil_hot / 8 + ships_mil * 0.2),
+        "Movimentos militares": mil_pts,
         "Cibersegurança": min(5, min(3.5, sum(1 for c in cyber if c["ransomware"]) * 1.5
                                      + sum(1 for c in cyber if c["added"] >= (now - timedelta(days=3)).date().isoformat()) * 0.5)
                               + min(1.5, ioda_bad * 0.3)),
@@ -241,16 +257,77 @@ def collect():
     }
     index = round(sum(parts.values()))
     level = "Baixo" if index < 30 else "Moderado" if index < 50 else "Elevado" if index < 70 else "Severo"
+    # Frescura por componente para o histórico instrumentado: idade da
+    # fonte realmente usada e quais componentes assentam em dados velhos
+    # ou em falta (fallback do estado, fonte em baixo, cache antiga).
+    def _age(ts):
+        return max(0.0, time.time() - ts) if ts else None
+    war_stamp = state.get("war_last_stamp") or ""
+    try:
+        war_age = _age(datetime.strptime(war_stamp, "%Y%m%d%H%M%S")
+                       .replace(tzinfo=timezone.utc).timestamp())
+    except ValueError:
+        war_age = None
+    mh_age = _age((extra.get("market_history") or state.get("market_history") or {}).get("fetched"))
+    nc_age = _age(nc30.get("fetched")) if nc30.get("share") else _age(state.get("news_fetched"))
+    mil_age = _age(mil_stats.get("fetched"))
+    fresh_s = {
+        "war": war_age,
+        "cross": 1800 if state.get("composite") else None,  # anomalia do ciclo anterior
+        "news": nc_age,
+        "disasters": 0 if {"quakes", "alerts"} <= fetched_ok else None,
+        "markets": mh_age if drawdowns else (0 if markets else None),
+        "military": mil_age,
+        "cyber": 0 if "cyber" in fetched_ok and "ioda" in extra else None,
+        "space": 0 if "space_weather" in extra else None,
+        "essentials": 0 if "electricity" in extra else None,
+        "airsea": 0 if "air_quality" in extra else None,
+    }
+    stale = []
+    if war_age is None or war_age > 7200 or any(e.startswith("WarMap") for e in errors):
+        stale.append("war")
+    if not state.get("composite") or "polymarket" not in extra:
+        stale.append("cross")
+    if nc_age is None or nc_age > (13 * 3600 if nc30.get("share") else 12 * 3600):
+        stale.append("news")
+    if not {"quakes", "alerts", "events"} <= fetched_ok:
+        stale.append("disasters")
+    if not markets or mh_age is None or mh_age > 13 * 3600:
+        stale.append("markets")
+    if mil_age is None or mil_age > 1800 or mil_stats.get("truncated"):
+        stale.append("military")
+    if "cyber" not in fetched_ok or "ioda" not in extra:
+        stale.append("cyber")
+    if "space_weather" not in extra or "asteroids" not in extra:
+        stale.append("space")
+    if "electricity" not in extra or "food" not in extra or not comm:
+        stale.append("essentials")
+    if "air_quality" not in extra or "marine" not in extra:
+        stale.append("airsea")
+    inputs = {
+        "war24": len(war24), "war_countries": war_countries,
+        "war_esc": round(escalation, 2), "news_share30": nc30.get("share"),
+        "news_share7": nc30.get("share7"), "quakes_m6": strong,
+        "orange_red": orange_red, "markets_dd": round(avg_dd, 1),
+        "markets_ret3m": round(avg_ret3, 1), "vix": vix,
+        "mil_total": mil_detail["mil_total"], "mil_hot": mil_detail["mil_hot"],
+        "mil_regions": mil_detail["mil_regions"], "mil_esc_z": mil_detail["mil_esc_z"],
+        "ships_mil": ships_mil, "composite_hot": hot, "pm_risk": round(pm_risk, 3),
+        "ioda_bad": ioda_bad, "kp": kp,
+        "ast_lunar": ast_close if ast_close < 99 else None,
+        "elec_pt_avg": el.get("pt_avg"), "food_chg": fd.get("change_pct"),
+        "aqi": aq.get("european_aqi"), "wave": mar.get("wave_height"),
+    }
     with lock:
         for key, val in [("quakes", quakes), ("news", news), ("markets", markets),
                          ("cyber", cyber), ("alerts", alerts), ("events", events)]:
             if val:
                 state[key] = val
-        state["tension"] = {"index": index, "level": level,
+        state["tension"] = {"index": index, "level": level, "v": FORMULA_VERSION,
                             "parts": {k: round(v, 1) for k, v in parts.items()},
                             "detail": {"war24_events": len(war24), "war_countries": war_countries,
                                        "war_escalation": round(escalation, 2),
-                                       "mil_total": mil_total, "mil_hot": mil_hot,
+                                       **mil_detail,
                                        "ships_mil": ships_mil, "vix": vix,
                                        "markets_drawdown": round(avg_dd, 1),
                                        "markets_ret3m": round(avg_ret3, 1),
@@ -269,9 +346,10 @@ def collect():
         state.pop("ukraine_front", None)
         state["gdelt_status"] = gdelt.status()
         state["errors"] = [friendly_error(e) for e in errors]
-        hist = state.get("history") or []
-        hist.append({"t": datetime.now(timezone.utc).isoformat(), "index": index, "v": 2})
-        state["history"] = hist[-500:]
+        # Histórico instrumentado: parts, inputs, frescura/stale por
+        # componente e versão da fórmula (history.py). A API emagrece-o.
+        append_history(state, build_entry(datetime.now(timezone.utc), index,
+                                          parts, inputs, fresh_s, stale))
         update_signals(datetime.now(timezone.utc), index, news, markets)
         update_forecasts(datetime.now(timezone.utc), index, news, quakes, war24)
         state["updated"] = datetime.now(timezone.utc).isoformat()

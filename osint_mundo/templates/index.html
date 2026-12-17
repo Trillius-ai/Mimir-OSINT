@@ -937,6 +937,9 @@ if(window.ResizeObserver){
 }
 function drawSpark(hist){
  const cv=document.getElementById('spark'),x=cv.getContext('2d');x.clearRect(0,0,600,90);
+ // Só a versão atual da fórmula: valores de versões antigas não são
+ // comparáveis (v3 tirou o total militar bruto diurno do índice).
+ if(hist&&hist.length){const v=hist[hist.length-1].v;hist=hist.filter(h=>h.v===v);}
  if(!hist||hist.length<2){x.fillStyle='#5f9c78';x.font='13px monospace';x.fillText('> histórico a começar…',6,48);return;}
  const vals=hist.map(h=>h.index),mx=Math.max(60,...vals),mn=Math.min(0,...vals);
  x.strokeStyle='#00ff88';x.lineWidth=2.5;x.shadowColor='#00ff88';x.shadowBlur=8;x.beginPath();
@@ -971,7 +974,7 @@ async function load(){
  document.getElementById('tparts').innerHTML=Object.entries(t.parts).map(([k,v])=>{const pct=Math.round(v/(caps[k]||30)*100);return `<li>${esc(k)}: <b style="color:${levelColor(pct)}">${v}</b> <span class="small">/ ${caps[k]||30}</span><div style="height:9px;background:#03240f;border:1px solid rgba(0,255,136,.4);border-radius:4px;overflow:hidden;margin:5px 0 10px"><div style="height:100%;width:${Math.max(pct,2)}%;background:${levelColor(pct)};box-shadow:0 0 10px ${levelColor(pct)}"></div></div></li>`}).join('');
  const td=t.detail||{};
  document.getElementById('tdetail').textContent=td.war24_events!=null?
-  `Conflitos ativos: ${td.war24_events} eventos com ator armado em ${td.war_countries} países nas últimas 24 h · escalada 6 h ×${td.war_escalation} · ${td.mil_total} aviões militares (${td.mil_hot} em zonas quentes) · ${td.ships_mil} navios militares · VIX ${td.vix} · índices ${td.markets_drawdown}% abaixo do pico de 6 meses, ${td.markets_ret3m}% em 3 meses. O índice pesa sobretudo conflitos ativos e movimentos militares reais; manchetes de conflito são ${td.news_share30}% dos artigos dos últimos 30 dias (${td.news_articles30} artigos) e valem no máximo 5 pontos.`:'';
+  `Conflitos ativos: ${td.war24_events} eventos com ator armado em ${td.war_countries} países nas últimas 24 h · escalada 6 h ×${td.war_escalation} · ${td.mil_total} aviões militares (${td.mil_hot} em zonas quentes${td.mil_regions?`, Médio Oriente ${td.mil_regions['Médio Oriente']||0} · Ásia-Pacífico ${td.mil_regions['Ásia-Pacífico']||0}`:''}${td.mil_esc_z!=null?` · escalada militar z=${td.mil_esc_z}`:''}) · ${td.ships_mil} navios militares · VIX ${td.vix} · índices ${td.markets_drawdown}% abaixo do pico de 6 meses, ${td.markets_ret3m}% em 3 meses. O índice pesa sobretudo conflitos ativos e movimentos militares em zonas quentes (o total bruto de aviões, que segue o ciclo diurno, já não conta); manchetes de conflito são ${td.news_share30}% dos artigos dos últimos 30 dias (${td.news_articles30} artigos) e valem no máximo 5 pontos.`:'';
  drawSpark(d.history);drawMap(d);renderWar();drawEssChart();renderNews();renderClimate(); if(document.getElementById('panel-espaco').classList.contains('on'))drawGlobe();
  document.getElementById('quakes').innerHTML=d.quakes.slice(0,25).map(q=>`<li><span class="mag ${q.mag>=6?'m6':q.mag>=5?'m5':''}">M${q.mag}</span> <a href="${esc(q.url)}" target="_blank" rel="noopener">${esc(q.place)}</a>${q.tsunami?' <b class="m6">TSUNAMI</b>':''} <span class="small">${rel(q.time)}</span></li>`).join('')||'<li>Sem sismos registados.</li>';
  document.getElementById('alerts').innerHTML=d.alerts.slice(0,25).map(a=>`<li><span class="${(a.level||'').toLowerCase()==='red'?'m6':'m5'}"><b>${esc((a.level||'').toUpperCase())}</b></span> <a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a></li>`).join('')||'<li>Sem alertas.</li>';

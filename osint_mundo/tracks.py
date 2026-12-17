@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 
 from .config import TRACK_SECONDS
 from .fetch import fetch_json
+from .military import summarize_military
 from .state import lock, state
 
 
@@ -15,13 +16,15 @@ def mil_loop():
         time.sleep(TRACK_SECONDS)
         try:
             d = fetch_json("https://api.adsb.lol/v2/mil", timeout=20)
-            ac = [a for a in d.get("ac", []) if a.get("lat") is not None]
-            mil = [{"hex": a.get("hex"), "lat": a["lat"], "lon": a["lon"],
-                    "flight": (a.get("flight") or "").strip(), "type": a.get("t") or "",
-                    "track": a.get("track"), "gs": a.get("gs"), "alt": a.get("alt_baro")} for a in ac[:300]]
+            # Fonte única (military.py), igual à recolha de 30 em 30 min:
+            # contagens completas em mil_stats, exibição truncada a 300.
+            summary = summarize_military(d.get("ac", []))
+            mil = summary["mil"]
             now_ts = datetime.now(timezone.utc).timestamp()
             with lock:
-                state["mil"], state["mil_count"] = mil, len(ac)
+                state["mil"] = mil
+                state["mil_count"] = summary["mil_count"]
+                state["mil_stats"] = summary["mil_stats"]
                 tracks = state.get("mil_tracks") or {}
                 for a in mil:
                     if a.get("hex"):

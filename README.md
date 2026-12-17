@@ -211,6 +211,40 @@ sudo tailscale serve --bg --https=8443 8090
 
 Os dados recolhidos ficam em `data/cache.json`, para o painel abrir logo com a última recolha.
 
+## Índice de tensão e histórico
+
+O índice (0–100) soma dez componentes com tetos que totalizam 100:
+conflitos ativos (War Map) 28, mercados 15, desastres 15, movimentos
+militares 10, bens essenciais 10, manchetes de conflito (30 dias) 5,
+cibersegurança 5, espaço 5, ar e mar 5 e sinais cruzados 2.
+
+**Fórmula v3 (2026-12-17).** O componente militar já não usa o total
+bruto de aeronaves (`mil_total / 60` seguia o ciclo diurno da aviação:
+à noite na Europa o total é quase só EUA em horário diurno e inflacionava
+o índice). Passou a ser, com saturação: aeronaves em zonas quentes
+(Médio Oriente, Europa de Leste, Ásia-Pacífico; até 3,5) + regiões de
+tensão Médio Oriente/Ásia-Pacífico (até 3) + escalada de aeronaves
+quentes face à mesma hora em dias anteriores (z robusto, até 2,5; sem
+linha de base suficiente é neutro) + navios militares (até 1). As
+contagens militares (total, zonas quentes, regiões dos sinais físicos)
+são calculadas sobre a lista completa da fonte adsb.lol, numa função
+única (`military.py`) usada pela recolha de 30 em 30 min e pelo loop de
+trajetos de 5 em 5 min; a lista de exibição do mapa continua truncada a
+300 (quentes primeiro), mas já não contamina contagem nenhuma. Valores
+de versões anteriores da fórmula não são comparáveis: o percentil e o
+gráfico do histórico só usam a versão atual.
+
+**Histórico instrumentado.** Cada recolha guarda em `history`
+(`cache.json`, teto de 500 entradas ≈ 10 dias) o índice, a versão da
+fórmula (`v`), os componentes (`parts`, chaves curtas), os inputs
+principais (eventos de conflito, quota de manchetes, drawdown, VIX,
+contagens militares por região, Kp, eletricidade, etc.) e a frescura
+por componente (`fresh_s`: idade em segundos da fonte usada; `stale`:
+componentes calculados com dados velhos ou em falta). Assim qualquer
+subida do índice é auditável depois do facto. Na API (`/api`) o
+histórico vai emagrecido — só `t`/`index`/`v`/`parts` — para a resposta
+não inchar; inputs e frescura ficam na cache.
+
 ## Notas
 
 - O índice de tensão é um resumo simples dos dados, não uma previsão.
@@ -231,6 +265,8 @@ osint_mundo/
   tracks.py      trajetos de aviões militares e navios AIS
   forecast.py    registo prospetivo de previsões e anomalias
   signals.py     sinais físicos e anomalia composta
+  military.py    aeronaves militares: contagens completas e componente v3
+  history.py     histórico instrumentado do índice (parts/inputs/frescura)
   backfill.py    preenchimento retroativo de 180 dias
   news.py        categorias de manchetes
   validate.py    validação de precisão/atualidade do estado

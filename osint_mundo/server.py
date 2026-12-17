@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .config import PORT
+from .history import slim_history
 from .state import lock, state
 from .validate import health_report
 
@@ -31,6 +32,9 @@ class Handler(BaseHTTPRequestHandler):
                                   for pt in (v[::max(1, len(v) // 25)] if len(v) > 25 else v)]
                              for k, v in tracks.items()}
             slim.pop("ukraine_front", None)
+            # Histórico instrumentado fica completo na cache; na API só
+            # t/index/v/parts, para não inchar a resposta a cada recolha.
+            slim["history"] = slim_history(slim.get("history"))
             body = json.dumps(slim).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

@@ -2,6 +2,7 @@
 import math
 from datetime import timedelta
 
+from .history import FORMULA_VERSION
 from .state import state
 
 
@@ -32,23 +33,29 @@ def update_forecasts(now, index, news, quakes, war24=None):
     for e in (war24 or []):
         if e.get("country"):
             by_country[e["country"]] = by_country.get(e["country"], 0) + 1
-    series.append({"t": now.isoformat(), "index": index, "v": 2,
+    series.append({"t": now.isoformat(), "index": index, "v": FORMULA_VERSION,
                    "conflict": sum(1 for n in news if n.get("cat") == "Conflito"),
                    "countries": by_country,
                    "m6": sum(1 for q in quakes if q["mag"] >= 6)})
     state["series"] = series[-2000:]
 
     # Percentil do índice face ao próprio histórico (índice de anomalia)
-    # percentil só sobre a fórmula atual do índice (v2, 2026-12-16):
-    # o histórico anterior não é comparável depois do rebalanceamento
-    idx_hist = [s["index"] for s in series if s.get("v") == 2] or [index]
-    state["tension_percentile"] = round(100 * sum(1 for v in idx_hist if v <= index) / len(idx_hist)) if idx_hist else None
+    # percentil só sobre a fórmula atual do índice (v3, 2026-12-17:
+    # componente militar sem total bruto diurno): o histórico anterior
+    # não é comparável depois da mudança de fórmula.
+    idx_hist = [s["index"] for s in series if s.get("v") == FORMULA_VERSION] or [index]
+    # Com poucas entradas da fórmula atual o percentil é ruído (a primeira
+    # recolha v3 daria percentil 100): só mostrar com linha de base mínima.
+    state["tension_percentile"] = (
+        round(100 * sum(1 for v in idx_hist if v <= index) / len(idx_hist))
+        if len(idx_hist) >= 8 else None)
 
     # Anomalia robusta por país: manchetes de conflito de hoje vs linha de base
     anomalies = []
     countries = set(by_country) | {c for s in series for c in s.get("countries", {})}
     for c in countries:
-        base = [s.get("countries", {}).get(c, 0) for s in series[:-1] if s.get("v") == 2]
+        # Contagens por país não mudaram com a fórmula v3: v2 serve de base.
+        base = [s.get("countries", {}).get(c, 0) for s in series[:-1] if (s.get("v") or 0) >= 2]
         z = _robust_z(by_country.get(c, 0), base)
         if by_country.get(c, 0) > 0:
             anomalies.append({"country": c, "today": by_country[c], "z": z})
@@ -97,7 +104,7 @@ def update_forecasts(now, index, news, quakes, war24=None):
                 "resolve_at": (now + timedelta(days=1)).isoformat(), "outcome": None,
                 "country": top["country"]})
 
-    # Previsões do índice v2: conflitos ativos, drawdown e quota de manchetes
+    # Previsões ligadas ao índice: conflitos ativos, drawdown e quota de manchetes
     detail = (state.get("tension") or {}).get("detail") or {}
     if not any(f["id"] == f"guerra7-{today}" for f in forecasts):
         esc = detail.get("war_escalation") or 1

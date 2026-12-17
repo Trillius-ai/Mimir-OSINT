@@ -64,6 +64,11 @@ def test_api_slim_e_gzip(server):
     assert 0 < len(pts) <= 26  # downsample de 100 para ~25
     assert all(len(pt) == 2 for pt in pts)  # timestamps removidos
     assert "ukraine_front" not in data
+    # Histórico instrumentado: API só leva t/index/v/parts (inputs e
+    # frescura ficam na cache, para a resposta não inchar).
+    hist = data["history"][-1]
+    assert hist["v"] == 3 and hist["parts"]["military"] == 7.4
+    assert "inputs" not in hist and "fresh_s" not in hist and "stale" not in hist
 
 
 def test_api_sem_gzip(server):

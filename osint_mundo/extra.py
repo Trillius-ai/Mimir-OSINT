@@ -5,6 +5,7 @@ import time
 import urllib.request
 
 from .fetch import fetch, fetch_json
+from .military import summarize_military
 from .state import state
 
 
@@ -74,16 +75,10 @@ def collect_extra(errors):
                 out["satellites_fetched"] = time.time() - 5 * 3600
     try:
         d = fetch_json("https://api.adsb.lol/v2/mil", timeout=20)
-        ac = [a for a in d.get("ac", []) if a.get("lat") is not None]
-        def _hot(a):
-            return ((12 <= a["lat"] <= 42 and 32 <= a["lon"] <= 63)
-                    or (35 <= a["lat"] <= 70 and 20 <= a["lon"] <= 45)
-                    or (15 <= a["lat"] <= 40 and 105 <= a["lon"] <= 130))
-        ac.sort(key=lambda a: not _hot(a))
-        out["mil_count"] = len(ac)
-        out["mil"] = [{"hex": a.get("hex"), "lat": a["lat"], "lon": a["lon"],
-                       "flight": (a.get("flight") or "").strip(), "type": a.get("t") or "",
-                       "track": a.get("track"), "gs": a.get("gs"), "alt": a.get("alt_baro")} for a in ac[:300]]
+        # Fonte única (military.py): contagens sobre a lista completa,
+        # exibição truncada a 300 com quentes primeiro — igual ao loop
+        # de 5 em 5 min, para não haver dois regimes de truncagem.
+        out.update(summarize_military(d.get("ac", [])))
     except Exception as e:
         errors.append(f"ADS-B militar: {e}")
     try:

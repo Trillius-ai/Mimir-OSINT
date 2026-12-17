@@ -11,6 +11,8 @@ Níveis: "erro" = dado estruturalmente errado/impossível;
 import math
 from datetime import datetime, timedelta, timezone
 
+from .history import PART_KEYS
+
 # Tetos dos componentes do índice de tensão (collect.py). Soma = 100.
 COMPONENT_CAPS = {
     "Conflitos ativos (War Map)": 28,
@@ -210,6 +212,78 @@ def _check_tension(iss, state, war, now):
         iss.erro("tension", f"news_share30 fora de 0..100%: {detail['news_share30']!r}")
 
 
+def _check_military(iss, state):
+    """Contagens militares têm de ser da lista completa e coerentes.
+
+    Regiões somam o total, hot <= total, mil_count == total e a lista de
+    exibição nunca passa de 300. Se isto falhar, voltou um regime de
+    truncagem a contaminar contagens (ver military.py).
+    """
+    stats = state.get("mil_stats")
+    if stats is None:
+        if state.get("mil"):
+            iss.aviso("mil", "mil_stats em falta (cache antiga?): contagens podem vir da lista truncada")
+        return
+    if not isinstance(stats, dict):
+        iss.erro("mil", f"mil_stats devia ser objeto, é {type(stats).__name__}")
+        return
+    total, hot = stats.get("total"), stats.get("hot")
+    if not _num(total) or total < 0:
+        iss.erro("mil", f"mil_stats.total inválido: {total!r}")
+        return
+    if not _num(hot) or not 0 <= hot <= total:
+        iss.erro("mil", f"mil_stats.hot fora de 0..total: {hot!r} (total {total})")
+    regions = stats.get("regions") or {}
+    if isinstance(regions, dict) and regions:
+        soma = sum(v for v in regions.values() if _num(v))
+        if soma != total:
+            iss.erro("mil", f"regiões militares somam {soma}, total é {total} "
+                            "(contagem sobre lista truncada?)")
+    boxes = stats.get("hot_boxes") or {}
+    if isinstance(boxes, dict) and boxes and _num(hot):
+        soma = sum(v for v in boxes.values() if _num(v))
+        if soma != hot:
+            iss.erro("mil", f"zonas quentes somam {soma}, hot é {hot}")
+    if _num(state.get("mil_count")) and state["mil_count"] != total:
+        iss.erro("mil", f"mil_count={state['mil_count']} != mil_stats.total={total}")
+    mil = state.get("mil")
+    if isinstance(mil, list) and len(mil) > 300:
+        iss.erro("mil", f"lista de exibição militar com {len(mil)} > 300")
+    if stats.get("truncated"):
+        iss.aviso("mil", "mil_stats de fallback truncado (sem lista completa)")
+
+
+def _check_history(iss, state):
+    """Última entrada do histórico instrumentado: parts somam o índice,
+    stale/fresh_s só com chaves de componentes conhecidas."""
+    hist = state.get("history")
+    if not isinstance(hist, list) or not hist:
+        return
+    last = hist[-1]
+    if not isinstance(last, dict) or not last.get("parts"):
+        return  # entrada antiga (v2, só t/index) é válida
+    parts = last["parts"]
+    if not isinstance(parts, dict):
+        iss.erro("history", "history[-1].parts devia ser objeto")
+        return
+    for short in parts:
+        if short not in PART_KEYS:
+            iss.aviso("history", f"componente desconhecido no histórico: {short}")
+    if _num(last.get("index")):
+        total = sum(v for v in parts.values() if _num(v))
+        if abs(total - last["index"]) > 1.5:
+            iss.erro("history", f"soma dos parts do histórico ({total:.1f}) "
+                                f"!= índice ({last['index']})")
+    for short in last.get("stale") or []:
+        if short not in PART_KEYS:
+            iss.aviso("history", f"stale desconhecido no histórico: {short}")
+    fresh = last.get("fresh_s") or {}
+    if isinstance(fresh, dict):
+        for short, age in fresh.items():
+            if age is not None and not (_num(age) and age >= 0):
+                iss.erro("history", f"fresh_s.{short} inválido: {age!r}")
+
+
 def _check_forecasts_signals(iss, state):
     for i, f in enumerate(_rows(iss, state, "forecasts")):
         for k in ("prob", "baseline"):
@@ -376,6 +450,8 @@ def validate_state(state, now=None):
     _check_alerts_events(iss, state)
     war = _check_war(iss, state, now)
     _check_tension(iss, state, war, now)
+    _check_military(iss, state)
+    _check_history(iss, state)
     _check_forecasts_signals(iss, state)
     _check_slow_domains(iss, state)
     _check_extra(iss, state)
