@@ -1,31 +1,27 @@
-# Tradutor local Argos EN<->PT — imagem autónoma, sem pip no arranque.
+# Tradutor Argos EN<->PT sem PyTorch/stanza/spacy.
+# Modelo de tradução já era CTranslate2; torch só vinha do stanza
+# (divisão de frases). Substituído por MiniSBD (ONNX, ~180 KB/língua)
+# + stub stanza mínimo porque argostranslate importa-o sem guarda.
 FROM public.ecr.aws/docker/library/python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     HOME=/home/app \
-    TRADUTOR_PORT=8091
+    TRADUTOR_PORT=8091 \
+    ARGOS_CHUNK_TYPE=MINISBD \
+    PYTHONPATH=/app/stubs
 
 WORKDIR /app
 COPY requirements.txt install_models.py ./
+COPY stubs ./stubs
 
-# Instala dependências e modelos Argos na imagem. As bibliotecas
-# NVIDIA/CUDA/Triton vêm como dependências transitivas do torch mas
-# não são usadas em CPU (removidas e testadas no Pi a 2026-12-16).
-# O torch fica: o stanza (divisão de frases do Argos) importa-o;
-# removê-lo não foi provado seguro sem testar a imagem construída.
-# torch 2.10: versões <2.6 têm CVE-2025-32434 (CRITICAL, torch.load);
-# testado a 2026-12-17 que Argos/stanza traduz com torch 2.10.
-# Índice CPU evita descarregar as wheels NVIDIA/CUDA (vários GB).
-RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch==2.10.0" \
+RUN pip install --no-cache-dir --no-deps "argostranslate==1.11.0" \
     && pip install --no-cache-dir -r requirements.txt \
     && python3 install_models.py \
-    && SP=$(python3 -c "import sysconfig; print(sysconfig.get_paths()['purelib'])") \
-    && rm -rf "$SP/nvidia" "$SP/triton" "$SP/cuda" \
     && useradd --create-home --uid 10001 app \
     && chown -R app:app /home/app /app
 
-COPY app.py ./
+COPY --chown=app:app app.py ./
 
 USER app
 EXPOSE 8091

@@ -27,10 +27,13 @@ Ou só o tradutor, nesta pasta: `docker compose up -d --build`.
 
 A imagem (`python:3.12-slim`) traz `argostranslate` + `langdetect` e os
 modelos Argos EN→PT e PT→EN pré-instalados — sem pip no arranque e sem
-volume de dados. As bibliotecas NVIDIA/CUDA/Triton (dependências
-transitivas do torch, inúteis em CPU) são removidas no build; o torch
-fica porque o stanza o importa para dividir frases. Mesmo assim a
-imagem é pesada (cerca de 1,2 GB); é o preço do Argos/stanza.
+volume de dados. Sem PyTorch/stanza/spaCy: o modelo Argos já é
+CTranslate2 e a divisão de frases é feita por MiniSBD (ONNX,
+`ARGOS_CHUNK_TYPE=MINISBD`), com um stub mínimo de `stanza` em `stubs/`
+porque o argostranslate o importa sem guarda. O argostranslate é
+instalado com `--no-deps` e as dependências reais estão explícitas em
+`requirements.txt` — rever a lista em upgrades do argostranslate.
+Imagem cerca de 540 MB (antes 1,24 GB com torch).
 
 ## Testes e CI
 

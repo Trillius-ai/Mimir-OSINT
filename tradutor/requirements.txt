@@ -1,2 +1,7 @@
-argostranslate==1.11.0
+# Argos sem stanza/spacy: --no-deps no Dockerfile, deps explícitas aqui.
+ctranslate2>=4.0,<5
+minisbd
+packaging
+sacremoses>=0.0.53,<0.2
+sentencepiece>=0.2.0,<0.3
 langdetect==1.0.9
