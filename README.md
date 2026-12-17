@@ -95,7 +95,9 @@ porta. Para parar, `Ctrl+C`. Para atualizar, `git pull` e arranca outra vez.
 - **Tradutor local não incluído**: no Pi do autor há um serviço de
   tradução local separado (não publicado). Sem ele, a tradução das
   manchetes usa um serviço público de reserva — funciona, mas pode ter
-  limites de quota.
+  limites de quota. Se quiseres o teu, vê
+  [Tradutor local (opcional)](#tradutor-local-opcional) abaixo: está lá
+  o contrato completo para construíres um compatível.
 - **Sem chaves de API**: tudo funciona sem chaves; as opcionais estão
   documentadas mais abaixo.
 - **Licença**: este repositório ainda não tem ficheiro de licença, por
@@ -103,6 +105,79 @@ porta. Para parar, `Ctrl+C`. Para atualizar, `git pull` e arranca outra vez.
   veres e correres o código para uso pessoal. Fala com o autor se
   quiseres outro uso.
 - Não exponhas a porta 8090 à internet: foi pensado para rede local.
+
+## Tradutor local (opcional)
+
+As manchetes podem ser mostradas traduzidas (língua definida nas opções
+do separador Clima). Para traduzir, o painel — no browser — tenta
+primeiro um **tradutor local** em `http://<hostname>:8091/translate`,
+onde `<hostname>` é o mesmo endereço onde abriste o Mimir. Se esse
+serviço não responder ou não souber traduzir, cai automaticamente para
+o serviço público MyMemory, que tem limites de quota.
+
+O tradutor de referência do autor **não está incluído neste
+repositório nem é publicado**: é um serviço separado que corre ao lado
+do Mimir no Pi dele. Mas o contrato é simples e qualquer serviço que o
+cumpra funciona, sem tocar no código do Mimir.
+
+### Contrato do serviço
+
+Corre na **porta 8091**, na mesma máquina ou rede onde o browser abre o
+Mimir (o pedido parte do browser, não do contentor), e responde com
+**CORS aberto** (`Access-Control-Allow-Origin: *` e tratamento do
+`OPTIONS`), senão o browser bloqueia a chamada.
+
+- `POST /translate` com JSON `{"q": "<texto>", "target": "pt"}` (alvo
+  `pt` ou `en`) devolve JSON
+  `{"translatedText": "<tradução>", "source": "<língua detetada>"}`.
+- Se a língua detetada for igual ao alvo, devolve o **texto original
+  intacto** com `source` igual ao alvo. Isto é importante: traduzir
+  português para português com um modelo EN→PT inventa negações e
+  estraga manchetes; o painel reconhece `source` igual à língua pedida
+  e mostra o original.
+- Língua não suportada ou falha: responde com erro (ex.: HTTP 422) e
+  `{"translatedText": null, "source": "<língua detetada>"}`. O painel
+  percebe e usa o MyMemory para essa manchete.
+- `GET /health` devolve JSON com o estado, ex.:
+  `{"status": "ok", "languages": ["en", "pt"]}` — serve para
+  confirmares que o serviço está vivo sem abrir o painel.
+
+### Sugestão de implementação
+
+[Argos Translate](https://github.com/argosopentech/argos-translate)
+(offline, gratuito) com os pacotes `translate-en_pt` e
+`translate-pt_en` cobre o par que o painel usa. Um pequeno servidor
+HTTP em Python à volta dele chega: detetar a língua do texto, aplicar
+as regras do contrato acima e traduzir com o pacote certo. Notas de
+quem já passou por isto:
+
+- **Tamanho**: conta com cerca de **1,2 GB** em disco/imagem. A
+  tradução em si usa CTranslate2, mas o stanza (divisão de frases do
+  Argos) puxa o **torch** — instala a variante **CPU-only** do torch,
+  senão descarregas vários GB de bibliotecas NVIDIA/CUDA inúteis.
+- **Versão do torch**: fixa **`torch==2.5.1`**. O torch 2.6 ou superior
+  recusa carregar os checkpoints antigos do stanza/Argos
+  (`weights_only`) e a tradução falha.
+- **Deteção de língua**: manchetes curtas em português são fáceis de
+  confundir com inglês. Vale a pena um teste simples de português
+  (palavras frequentes e caracteres ã/õ/ç/ê) antes de qualquer
+  detetor genérico, para o caso PT→PT devolver o original.
+- **Modelos dentro do serviço**: instala os pacotes Argos na
+  construção da imagem/instalação, não no arranque, para o serviço
+  subir logo pronto e sem depender da rede.
+
+### Confirmar que está a ser usado
+
+1. `curl http://localhost:8091/health` responde `status: ok`.
+2. Um `POST /translate` de teste com uma frase em inglês e
+   `target: "pt"` devolve a tradução; com uma frase em português
+   devolve o original com `source: "pt"`.
+3. No painel, com a língua em Português, as manchetes aparecem
+   traduzidas de forma consistente e sem erros de quota do MyMemory —
+   sinal de que o tradutor local está a responder primeiro.
+
+Não exponhas a porta 8091 à internet: é um serviço para a tua rede
+local, sem autenticação.
 
 ## Como corre no Pi
 
