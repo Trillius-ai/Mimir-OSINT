@@ -124,7 +124,7 @@ docker compose --profile tradutor up -d --build
 Isto constrói e arranca os dois serviços (Mimir na 8090, tradutor na
 8091). Sem o `--profile tradutor`, o arranque normal não muda e as
 manchetes traduzem pelo MyMemory. A imagem do tradutor tem cerca de
-**1,2 GB** (modelos Argos EN↔PT dentro da imagem, torch CPU 2.5.1 —
+**1,2 GB** (modelos Argos EN↔PT dentro da imagem, torch CPU 2.10.0 —
 ver notas abaixo) e a primeira construção demora vários minutos a
 descarregar dependências e modelos. Para parar só o tradutor:
 `docker compose stop tradutor`. Configuração: a porta muda-se em
@@ -169,9 +169,9 @@ já passou por isto:
   tradução em si usa CTranslate2, mas o stanza (divisão de frases do
   Argos) puxa o **torch** — instala a variante **CPU-only** do torch,
   senão descarregas vários GB de bibliotecas NVIDIA/CUDA inúteis.
-- **Versão do torch**: fixa **`torch==2.5.1`**. O torch 2.6 ou superior
-  recusa carregar os checkpoints antigos do stanza/Argos
-  (`weights_only`) e a tradução falha.
+- **Versão do torch**: fixa **`torch==2.10.0`**. Versões anteriores a
+  2.6 têm CVE-2025-32434 (CRITICAL); testado que o Argos/stanza
+  traduz com o torch 2.10.
 - **Deteção de língua**: manchetes curtas em português são fáceis de
   confundir com inglês. Vale a pena um teste simples de português
   (palavras frequentes e caracteres ã/õ/ç/ê) antes de qualquer
