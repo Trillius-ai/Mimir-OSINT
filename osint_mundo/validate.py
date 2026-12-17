@@ -18,12 +18,12 @@ COMPONENT_CAPS = {
     "Conflitos ativos (War Map)": 28,
     "Sinais cruzados (anomalia + Polymarket)": 2,
     "Manchetes de conflito (30 dias)": 5,
-    "Desastres e alertas": 15,
+    "Desastres e alertas": 12,
     "Mercados em queda": 15,
     "Movimentos militares": 10,
-    "Cibersegurança": 5,
+    "Cibersegurança": 10,
     "Espaço": 5,
-    "Bens essenciais": 10,
+    "Bens essenciais": 8,
     "Ar e mar": 5,
 }
 

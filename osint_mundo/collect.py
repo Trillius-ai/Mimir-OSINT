@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from .backfill import backfill
 from .config import CACHE_FILE, COLLECT_SECONDS
 from .credibility import score_news
+from .cyber import collect_cyber_panel, cyber_points, kev_stats
 from .extra import collect_extra
 from .fetch import fetch, fetch_json, friendly_error
 from .forecast import update_forecasts
@@ -115,14 +116,17 @@ def collect():
                             "open": meta.get("chartPreviousClose") or meta.get("previousClose")})
         except Exception as e:
             errors.append(f"Mercados {name}: {e}")
+    kev = {}
     try:
         d = fetch_json("https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json", timeout=30)
         fetched_ok.add("cyber")
-        for v in sorted(d.get("vulnerabilities", []), key=lambda v: v.get("dateAdded", ""), reverse=True)[:10]:
-            cyber.append({"cve": v["cveID"], "name": v["vulnerabilityName"], "vendor": v["vendorProject"],
-                          "added": v["dateAdded"], "ransomware": v.get("knownRansomwareCampaignUse") == "Known"})
+        kev = kev_stats(d.get("vulnerabilities", []))
+        cyber = kev["recent"]
     except Exception as e:
         errors.append(f"CISA: {e}")
+        kev = (state.get("cyber_kev") or {})
+        cyber = kev.get("recent") or []
+    cyber_panel = collect_cyber_panel(state, errors)
     # Manchetes de conflito dos últimos 30 dias (GDELT timelinevolraw):
     # quota de artigos de conflito no total monitorizado, não só o dia atual.
     nc30 = state.get("news_conflict_30d") or {}
@@ -176,7 +180,7 @@ def collect():
     for m in markets:
         if m["name"] in ("Petróleo WTI", "Gás natural", "Trigo") and m.get("open"):
             comm.append(abs((m["close"] - m["open"]) / m["open"] * 100))
-    ess_pts = min(10, max(0, ((el.get("pt_avg") or 100) - 100) / 25)
+    ess_pts = min(8, max(0, ((el.get("pt_avg") or 100) - 100) / 25)
                   + max(0, (fd.get("change_pct") or 0)) * 1.5
                   + (sum(comm) / len(comm) if comm else 0) * 0.8)
     aq = extra.get("air_quality") or {}
@@ -237,6 +241,7 @@ def collect():
     pm = extra.get("polymarket") or state.get("polymarket") or []
     pm_risk = max([min(p.get("prob") or 0, 1 - (p.get("prob") or 0)) for p in pm], default=0)
     cross_pts = min(2, hot * 0.5 + pm_risk * 1.5)
+    cyber_pts, cyber_detail = cyber_points(kev, cyber_panel, ioda)
     parts = {
         "Conflitos ativos (War Map)": war_pts,
         "Sinais cruzados (anomalia + Polymarket)": cross_pts,
@@ -244,13 +249,11 @@ def collect():
                                                + min(1, max(0, (nc30.get("share7") or 0)
                                                             - (nc30.get("share") or 0)) * 0.5))
             if nc30.get("share") else min(5, conflict * 0.8),
-        "Desastres e alertas": min(15, strong * 5 + orange_red * 2.5
-                                   + min(3, len(events) * 0.1) + min(2, fires * 0.3)),
+        "Desastres e alertas": min(12, strong * 4 + orange_red * 2
+                                   + min(2.4, len(events) * 0.08) + min(1.6, fires * 0.24)),
         "Mercados em queda": markets_pts,
         "Movimentos militares": mil_pts,
-        "Cibersegurança": min(5, min(3.5, sum(1 for c in cyber if c["ransomware"]) * 1.5
-                                     + sum(1 for c in cyber if c["added"] >= (now - timedelta(days=3)).date().isoformat()) * 0.5)
-                              + min(1.5, ioda_bad * 0.3)),
+        "Cibersegurança": cyber_pts,
         "Espaço": space_pts,
         "Bens essenciais": ess_pts,
         "Ar e mar": min(5, airsea_pts / 2),
@@ -313,7 +316,7 @@ def collect():
         "mil_total": mil_detail["mil_total"], "mil_hot": mil_detail["mil_hot"],
         "mil_regions": mil_detail["mil_regions"], "mil_esc_z": mil_detail["mil_esc_z"],
         "ships_mil": ships_mil, "composite_hot": hot, "pm_risk": round(pm_risk, 3),
-        "ioda_bad": ioda_bad, "kp": kp,
+        "ioda_bad": ioda_bad, "cyber": cyber_detail, "kp": kp,
         "ast_lunar": ast_close if ast_close < 99 else None,
         "elec_pt_avg": el.get("pt_avg"), "food_chg": fd.get("change_pct"),
         "aqi": aq.get("european_aqi"), "wave": mar.get("wave_height"),
@@ -333,6 +336,8 @@ def collect():
                                        "markets_ret3m": round(avg_ret3, 1),
                                        "news_share30": nc30.get("share"),
                                        "news_articles30": nc30.get("articles")}}
+        state["cyber_kev"] = kev
+        state["cyber_panel"] = cyber_panel
         state.update({k: v for k, v in extra.items() if v not in (None, [], {})})
         tracks = state.get("mil_tracks") or {}
         now_ts = datetime.now(timezone.utc).timestamp()

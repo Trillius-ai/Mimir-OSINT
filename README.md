@@ -214,9 +214,20 @@ Os dados recolhidos ficam em `data/cache.json`, para o painel abrir logo com a �
 ## Índice de tensão e histórico
 
 O índice (0–100) soma dez componentes com tetos que totalizam 100:
-conflitos ativos (War Map) 28, mercados 15, desastres 15, movimentos
-militares 10, bens essenciais 10, manchetes de conflito (30 dias) 5,
-cibersegurança 5, espaço 5, ar e mar 5 e sinais cruzados 2.
+conflitos ativos (War Map) 28, mercados 15, desastres 12, movimentos
+militares 10, cibersegurança 10, bens essenciais 8, manchetes de
+conflito (30 dias) 5, espaço 5, ar e mar 5 e sinais cruzados 2.
+
+**Fórmula v4 (2026-12-17).** Cibersegurança sobe de 5 para 10 (desastres
+15→12, bens essenciais 10→8), medindo pressão sem inventar impacto:
+incidentes materiais declarados à SEC (8-K Item 1.05, confirmados,
+até 3) + CISA KEV novos em 7 dias contra a mediana semanal de 90 dias
+(até 2; semana normal ≈1) + alegações ransomware em setores críticos
+contra baseline (até 2, rotuladas alegado/confiança baixa) + disrupção
+IODA com outlier limitado por log (até 1,5) + fraude IA verificada em
+90 dias (até 1,5). Dinheiro só quando divulgado e comparável. O painel
+IA/quântico é mensal, de marcos verificáveis (PQC NIST, critérios de
+qubits lógicos), e não entra no índice diário.
 
 **Fórmula v3 (2026-12-17).** O componente militar já não usa o total
 bruto de aeronaves (`mil_total / 60` seguia o ciclo diurno da aviação:
@@ -260,6 +271,7 @@ osint_mundo/
   state.py       estado partilhado
   fetch.py       acesso HTTP às fontes
   collect.py     recolha principal e índice de tensão
+  cyber.py       pressão ciber (KEV/SEC/alegações/IODA/IA) e painel quântico
   extra.py       Polymarket, aeronaves militares, IPMA
   weather.py     clima de Portugal e radar RainViewer
   tracks.py      trajetos de aviões militares e navios AIS

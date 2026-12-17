@@ -14,10 +14,12 @@ histórico (ver server.py): a UI só precisa de t/index/v/parts, os inputs
 e a frescura ficam na cache para auditoria.
 """
 
-# v3 (2026-12-17): componente militar sem total bruto diurno (hot/regiões/
-# escalada, ver military.py). Valores v2 não são comparáveis com v3 —
-# percentil e sparkline só usam a versão atual.
-FORMULA_VERSION = 3
+# v4 (2026-12-17): Cibersegurança 5->10 (KEV baseline, SEC verificados,
+# alegações ransomware, IODA log, fraude IA; ver cyber.py), Desastres
+# 15->12 e Bens essenciais 10->8. v3: militar sem total diurno.
+# Valores de versões anteriores não são comparáveis — percentil e
+# sparkline só usam a versão atual.
+FORMULA_VERSION = 4
 
 HISTORY_LIMIT = 500
 

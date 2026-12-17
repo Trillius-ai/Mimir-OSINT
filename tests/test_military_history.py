@@ -158,7 +158,7 @@ def test_historico_instrumentado_compacto_e_slim():
     fresh["news"] = 2896
     fresh["military"] = None
     entry = build_entry(NOW, 52, parts, inputs, fresh, ["military"])
-    assert entry["v"] == FORMULA_VERSION == 3
+    assert entry["v"] == FORMULA_VERSION == 4
     assert entry["parts"]["military"] == 1.6
     assert set(entry["parts"]) == set(PART_KEYS)
     assert entry["inputs"]["mil_total"] == 342
@@ -180,7 +180,7 @@ def test_historico_teto_500():
     assert st["history"][-1]["t"] == "nova"
 
 
-def test_percentil_so_com_base_v3_suficiente():
+def test_percentil_so_com_base_atual_suficiente():
     st = state_mod.state
     saved = dict(st)
     try:
@@ -190,8 +190,8 @@ def test_percentil_so_com_base_v3_suficiente():
                          "countries": {}, "m6": 0} for h in range(50, 0, -1)]
         st["tension"] = {"detail": {}}
         update_forecasts(NOW, index=52, news=[], quakes=[], war24=[])
-        assert st["series"][-1]["v"] == 3
-        assert st["tension_percentile"] is None  # 1 entrada v3 não é percentil
+        assert st["series"][-1]["v"] == FORMULA_VERSION
+        assert st["tension_percentile"] is None  # 1 entrada da fórmula atual não é percentil
     finally:
         st.clear()
         st.update(saved)

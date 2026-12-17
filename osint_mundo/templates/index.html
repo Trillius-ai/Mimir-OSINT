@@ -314,10 +314,18 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 
 <section class="panel" id="panel-ciber">
 <div class="grid">
-<div class="card"><h2>Vulnerabilidades exploradas // CISA KEV</h2><ul id="cyber"></ul>
-<p class="small">Vulnerabilidades confirmadas em exploração ativa. Entra no índice global como Cibersegurança, com os cortes IODA.</p></div>
+<div class="card"><h2>Pressão ciber // índice (máx. 10)</h2><p class="small" id="cyber-detail"></p><ul id="cyber"></ul>
+<p class="small">KEV: exploração ativa confirmada, novos 7 dias contra mediana semanal de 90 dias — semana normal vale ~1 de 2 pontos, sem saturação do top-10.</p></div>
+<div class="card"><h2>Incidentes verificados // SEC 8-K</h2><ul id="cyber-sec"></ul>
+<p class="small">Incidente material declarado pela própria empresa cotada (Item 1.05), confiança alta. Viés: EUA e grandes empresas; ausência não prova ausência de ataques.</p></div>
+<div class="card"><h2>Alegações ransomware // não confirmado</h2><ul id="cyber-ransom"></ul>
+<p class="small">Alegações de grupos criminosos em setores críticos (ransomware.live), confiança baixa. Não são incidentes confirmados nem somam perdas.</p></div>
 <div class="card"><h2>Cortes de internet // IODA</h2><ul id="ioda"></ul>
-<p class="small">Países com maior pontuação de interrupção nas últimas 24 h. Cortes nacionais são sinal clássico de crise ou repressão.</p></div>
+<p class="small">Disrupção observada nas últimas 24 h, com outlier limitado por log. Cortes nacionais são sinal clássico de crise ou repressão.</p></div>
+<div class="card"><h2>Fraude IA verificada // 90 dias</h2><ul id="cyber-ai"></ul>
+<p class="small">Incidentes confirmados de fraude/deepfake (Netarx, CC BY 4.0). Perdas só quando divulgadas; lançamentos de modelos não contam.</p></div>
+<div class="card"><h2>Quântico // prontidão, não alarme</h2><ul id="cyber-quantum"></ul>
+<p class="small" id="cyber-ai-criteria"></p></div>
 </div></section>
 
 <section class="panel" id="panel-previsoes">
@@ -970,7 +978,7 @@ async function load(){
  const ti=document.getElementById('tindex');ti.textContent=t.index;ti.style.color=tc;ti.style.textShadow=`0 0 24px ${tc}`;
  const tl=document.getElementById('tlevel');tl.textContent='NÍVEL: '+t.level.toUpperCase()+' // 0-100';tl.style.color=tc;tl.style.fontWeight='700';
  const tb=document.getElementById('tbar');tb.style.width=t.index+'%';tb.style.background=`linear-gradient(90deg,${levelColor(0)},${levelColor(t.index/2)},${tc})`;tb.style.boxShadow=`0 0 14px ${tc}`;
- const caps={'Conflitos ativos (War Map)':28,'Sinais cruzados (anomalia + Polymarket)':2,'Manchetes de conflito (30 dias)':5,'Desastres e alertas':15,'Mercados em queda':15,'Movimentos militares':10,'Cibersegurança':5,'Espaço':5,'Bens essenciais':10,'Ar e mar':5};
+ const caps={'Conflitos ativos (War Map)':28,'Sinais cruzados (anomalia + Polymarket)':2,'Manchetes de conflito (30 dias)':5,'Desastres e alertas':12,'Mercados em queda':15,'Movimentos militares':10,'Cibersegurança':10,'Espaço':5,'Bens essenciais':8,'Ar e mar':5};
  document.getElementById('tparts').innerHTML=Object.entries(t.parts).map(([k,v])=>{const pct=Math.round(v/(caps[k]||30)*100);return `<li>${esc(k)}: <b style="color:${levelColor(pct)}">${v}</b> <span class="small">/ ${caps[k]||30}</span><div style="height:9px;background:#03240f;border:1px solid rgba(0,255,136,.4);border-radius:4px;overflow:hidden;margin:5px 0 10px"><div style="height:100%;width:${Math.max(pct,2)}%;background:${levelColor(pct)};box-shadow:0 0 10px ${levelColor(pct)}"></div></div></li>`}).join('');
  const td=t.detail||{};
  document.getElementById('tdetail').textContent=td.war24_events!=null?
@@ -980,7 +988,17 @@ async function load(){
  document.getElementById('alerts').innerHTML=d.alerts.slice(0,25).map(a=>`<li><span class="${(a.level||'').toLowerCase()==='red'?'m6':'m5'}"><b>${esc((a.level||'').toUpperCase())}</b></span> <a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a></li>`).join('')||'<li>Sem alertas.</li>';
  document.getElementById('events').innerHTML=d.events.slice(0,25).map(e=>`<li><a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.title)}</a> <span class="small">[${esc(e.cat)}]</span></li>`).join('')||'<li>Sem eventos.</li>';
  document.getElementById('markets').innerHTML=d.markets.map(m=>{const ch=m.open?((m.close-m.open)/m.open*100):null;return `<tr><td>${esc(m.name)}</td><td style="text-align:right">${m.close.toLocaleString('pt-PT')}</td><td style="text-align:right" class="${ch>=0?'up':'down'}">${ch===null?'':(ch>=0?'▲ +':'▼ ')+ch.toFixed(2)+'%'}</td></tr>`}).join('')||'<tr><td>Sem dados.</td></tr>';
- document.getElementById('cyber').innerHTML=d.cyber.map(c=>`<li><b>${esc(c.cve)}</b> ${esc(c.vendor)}: ${esc(c.name)}${c.ransomware?' <span class="m6">[RANSOMWARE]</span>':''} <span class="small">${esc(c.added)}</span></li>`).join('')||'<li>Sem dados.</li>';
+ document.getElementById('cyber').innerHTML=(d.cyber||[]).map(c=>`<li><b>${esc(c.cve)}</b> ${esc(c.vendor)}: ${esc(c.name)}${c.ransomware?' <span class="m6">[RANSOMWARE]</span>':''} <span class="small">${esc(c.added)}</span></li>`).join('')||'<li>Sem dados.</li>';
+ const cp=d.cyber_panel||{},ck=d.cyber_kev||{},cd=(t.detail||{}).cyber||{};
+ document.getElementById('cyber-detail').textContent=`Verificados SEC ${cd.sec_pts??'—'}/3 · KEV ${cd.kev_pts??'—'}/2 (${ck.new7??'—'} novos/7d vs mediana ${ck.baseline_week??'—'}/semana, ratio ${ck.ratio??'—'}) · alegações ${cd.ransom_pts??'—'}/2 · IODA ${cd.ioda_pts??'—'}/1,5 · fraude IA ${cd.ai_pts??'—'}/1,5`;
+ document.getElementById('cyber-sec').innerHTML=(cp.sec||[]).map(r=>`<li><b>${esc(r.company)}</b> <span class="small">${esc(r.date||'')} · ${esc(r.status)} · ${esc(r.source)} · confiança ${esc(r.confidence)}${r.critical?' · setor crítico':''}</span></li>`).join('')||'<li>Sem declarações Item 1.05 nos últimos 30 dias.</li>';
+ const rn=cp.ransomware||{};
+ document.getElementById('cyber-ransom').innerHTML=`<li class="small">Setores críticos: ${rn.critical7??'—'} alegações/7d (baseline ${rn.baseline7??'—'}, ratio ${rn.ratio??'—'}) · financeiro ${rn.financial30??'—'}/30d</li>`+(rn.recent||[]).map(r=>`<li><b>${esc(r.victim)}</b> <span class="small">${esc(r.date)} · ${esc(r.activity)} · ${esc(r.country||'')} · ${esc(r.status)} · confiança ${esc(r.confidence)}</span></li>`).join('');
+ const ai=cp.ai||{};
+ document.getElementById('cyber-ai').innerHTML=`<li class="small">${ai.confirmed90??'—'} confirmados nos últimos 90 dias</li>`+(ai.recent||[]).map(r=>`<li><b>${esc(r.title)}</b> <span class="small">${esc(r.date||'')} · ${esc(r.sector||'')} · ${esc(r.status)}${r.loss_usd?' · perda divulgada $'+Number(r.loss_usd).toLocaleString('pt-PT'):''}</span></li>`).join('');
+ const aq=cp.ai_quantum||{};
+ document.getElementById('cyber-quantum').innerHTML=(aq.quantum||[]).map(r=>`<li><b>${esc(r.item)}:</b> ${esc(r.value)} <span class="small">${esc(r.source)} · confiança ${esc(r.confidence)}</span></li>`).join('')||'<li>Sem dados.</li>';
+ document.getElementById('cyber-ai-criteria').textContent=(aq.ai_criteria||'')+(aq.reviewed?' Painel revisto '+aq.reviewed+'.':'');
  const fs=d.forecast_score||{};
  const bf=d.backfill; if(bf)document.getElementById('fscore').textContent=`Base histórica retroativa: ${bf.days} dias (${bf.from} a ${bf.to}), ${bf.m6_total} sismos M6+ (${bf.m6_per_day}/dia). `;
  document.getElementById('fscore').textContent+=fs.resolved?`Resolvidas: ${fs.resolved} · Brier ${fs.brier} vs linha de base ${fs.brier_baseline} · em aberto: ${fs.open}`:`Em aberto: ${fs.open||0} · ainda sem previsões resolvidas para pontuar.`;
