@@ -1,0 +1,9 @@
+[Unit]
+Description=Deploy automático do Mimir após CI verde (pull)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/osint-mundo-deploy/mimir-deploy.sh
+TimeoutStartSec=900

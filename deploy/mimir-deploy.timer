@@ -1,0 +1,10 @@
+[Unit]
+Description=Verificar novo deploy do Mimir de 10 em 10 minutos
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -354,3 +354,51 @@ aumenta os créditos diários se um dia for preciso.
 - Ao integrar uma fonte nova, documenta aqui a variável, o limite e o
   comportamento quando a chave falta (a app deve continuar a funcionar
   sem ela, apenas sem essa fonte).
+
+## Deploy automático no Raspberry Pi (opcional)
+
+No Pi do autor, o Mimir atualiza-se sozinho depois de o CI ficar verde.
+O modelo é **pull**, sem self-hosted runner do GitHub — num repositório
+público, um runner em casa executaria código vindo de forks, o que é um
+risco desnecessário. Em vez disso, um timer systemd no Pi corre
+`deploy/mimir-deploy.sh` de 10 em 10 minutos e o script:
+
+1. Lê o último commit de `main` e o estado do CI desse commit na API
+   pública do GitHub. Se o CI estiver a correr ou vermelho, não faz nada.
+2. Se o commit for novo e o CI estiver verde em todos os workflows,
+   faz clone/pull para `~/osint-mundo-deploy/repo` e constrói a imagem
+   com tag por commit, sem parar o contentor atual.
+3. Troca o contentor guardando o anterior parado como fallback, valida
+   `/health` (estado `ok`) e `/api` (200) durante até ~4 minutos e só
+   então apaga o antigo. Se a validação falhar, faz **rollback**
+   automático para o contentor/imagem anterior.
+4. Regista o commit deployado e o log em `~/osint-mundo-deploy/`
+   (`deployed_commit`, `deploy.log`). Os dados em `~/osint-mundo/data`
+   nunca são apagados e os outros contentores não são tocados. Com menos
+   de 2 GB livres no cartão, o deploy é adiado.
+
+Instalar no Pi:
+
+```bash
+mkdir -p ~/osint-mundo-deploy
+cp deploy/mimir-deploy.sh ~/osint-mundo-deploy/
+chmod +x ~/osint-mundo-deploy/mimir-deploy.sh
+cp deploy/mimir-deploy.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now mimir-deploy.timer
+loginctl enable-linger "$USER"   # timer corre mesmo sem sessão aberta
+```
+
+Gerir:
+
+- **Desligar**: `systemctl --user disable --now mimir-deploy.timer`
+- **Forçar já**: `systemctl --user start mimir-deploy.service`
+  (ou `MIMIR_DEPLOY_FORCE=1 ~/osint-mundo-deploy/mimir-deploy.sh` para
+  redeployar o mesmo commit)
+- **Rollback manual**: a imagem anterior fica em `osint-mundo:previous`;
+  para voltar a ela, pára o contentor atual e arranca essa imagem com os
+  mesmos parâmetros (porta 8090, volume `~/osint-mundo/data:/data`), ou
+  apaga `~/osint-mundo-deploy/deployed_commit` depois de reverter o
+  commit em `main`.
+- **Ver estado**: `systemctl --user list-timers mimir-deploy.timer` e
+  `tail ~/osint-mundo-deploy/deploy.log`.
