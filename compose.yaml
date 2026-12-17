@@ -10,3 +10,15 @@ services:
       - "8090:8090"
     volumes:
       - ./data:/data
+  tradutor:
+    # Opcional: só arranca com `docker compose --profile tradutor up -d --build`.
+    # Sem o profile, o Mimir usa o serviço público de reserva (MyMemory).
+    profiles: ["tradutor"]
+    build: ./tradutor
+    image: tradutor:local
+    container_name: tradutor
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Lisbon
+    ports:
+      - "8091:8091"

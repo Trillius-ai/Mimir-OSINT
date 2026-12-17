@@ -54,3 +54,42 @@ jobs:
       - name: Logs em caso de falha
         if: failure()
         run: docker logs osint-mundo-ci || true
+
+  tradutor:
+    name: Tradutor (ruff + pytest + build + smoke /health)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Ruff + pytest do tradutor (sem rede)
+        working-directory: tradutor
+        run: |
+          pip install -r requirements-dev.txt
+          ruff check .
+          pytest -q
+      - name: Construir imagem do tradutor (sem push)
+        run: |
+          if ! docker build -t tradutor:local ./tradutor > /tmp/build-tradutor.log 2>&1; then
+            tail -30 /tmp/build-tradutor.log
+            echo "::error::$(tail -12 /tmp/build-tradutor.log | tr '\n' ' ')"
+            exit 1
+          fi
+          tail -5 /tmp/build-tradutor.log
+          docker images tradutor:local --format '{{.Repository}}:{{.Tag}} {{.Size}}'
+      - name: Smoke test /health do tradutor
+        run: |
+          docker run -d --name tradutor-ci -p 8091:8091 tradutor:local
+          for i in $(seq 1 45); do
+            if curl -s http://127.0.0.1:8091/health -o /tmp/health-tradutor.json \
+               && grep -q '"status"' /tmp/health-tradutor.json; then
+              echo "health respondeu:"; cat /tmp/health-tradutor.json; exit 0
+            fi
+            sleep 2
+          done
+          echo "ERRO: /health do tradutor não respondeu"; docker logs tradutor-ci; exit 1
+      - name: Logs em caso de falha
+        if: failure()
+        run: docker logs tradutor-ci || true

@@ -92,12 +92,11 @@ porta. Para parar, `Ctrl+C`. Para atualizar, `git pull` e arranca outra vez.
 
 ### Notas para quem instala
 
-- **Tradutor local não incluído**: no Pi do autor há um serviço de
-  tradução local separado (não publicado). Sem ele, a tradução das
-  manchetes usa um serviço público de reserva — funciona, mas pode ter
-  limites de quota. Se quiseres o teu, vê
-  [Tradutor local (opcional)](#tradutor-local-opcional) abaixo: está lá
-  o contrato completo para construíres um compatível.
+- **Tradutor local opcional**: vem incluído em `tradutor/`, mas só
+  arranca se pedires (`docker compose --profile tradutor up -d --build`).
+  Sem ele, a tradução das manchetes usa um serviço público de reserva —
+  funciona, mas pode ter limites de quota. Detalhes em
+  [Tradutor local (opcional)](#tradutor-local-opcional).
 - **Sem chaves de API**: tudo funciona sem chaves; as opcionais estão
   documentadas mais abaixo.
 - **Licença**: este repositório ainda não tem ficheiro de licença, por
@@ -115,10 +114,26 @@ onde `<hostname>` é o mesmo endereço onde abriste o Mimir. Se esse
 serviço não responder ou não souber traduzir, cai automaticamente para
 o serviço público MyMemory, que tem limites de quota.
 
-O tradutor de referência do autor **não está incluído neste
-repositório nem é publicado**: é um serviço separado que corre ao lado
-do Mimir no Pi dele. Mas o contrato é simples e qualquer serviço que o
-cumpra funciona, sem tocar no código do Mimir.
+O tradutor vem incluído neste repositório, na pasta `tradutor/`, como
+serviço **opcional** do compose. Para o instalares ao lado do Mimir:
+
+```bash
+docker compose --profile tradutor up -d --build
+```
+
+Isto constrói e arranca os dois serviços (Mimir na 8090, tradutor na
+8091). Sem o `--profile tradutor`, o arranque normal não muda e as
+manchetes traduzem pelo MyMemory. A imagem do tradutor tem cerca de
+**1,2 GB** (modelos Argos EN↔PT dentro da imagem, torch CPU 2.5.1 —
+ver notas abaixo) e a primeira construção demora vários minutos a
+descarregar dependências e modelos. Para parar só o tradutor:
+`docker compose stop tradutor`. Configuração: a porta muda-se em
+`ports` do serviço `tradutor` no `compose.yaml` (mantém a 8091 se
+quiseres que o painel o encontre sem alterações); não precisa de
+volume nem de chaves.
+
+O contrato abaixo também serve para quem preferir construir o seu
+próprio serviço compatível em vez de usar o incluído.
 
 ### Contrato do serviço
 
@@ -142,14 +157,13 @@ Mimir (o pedido parte do browser, não do contentor), e responde com
   `{"status": "ok", "languages": ["en", "pt"]}` — serve para
   confirmares que o serviço está vivo sem abrir o painel.
 
-### Sugestão de implementação
+### Notas de implementação (o incluído e alternativas)
 
+O tradutor incluído usa
 [Argos Translate](https://github.com/argosopentech/argos-translate)
 (offline, gratuito) com os pacotes `translate-en_pt` e
-`translate-pt_en` cobre o par que o painel usa. Um pequeno servidor
-HTTP em Python à volta dele chega: detetar a língua do texto, aplicar
-as regras do contrato acima e traduzir com o pacote certo. Notas de
-quem já passou por isto:
+`translate-pt_en`, num pequeno servidor HTTP em Python. Notas de quem
+já passou por isto:
 
 - **Tamanho**: conta com cerca de **1,2 GB** em disco/imagem. A
   tradução em si usa CTranslate2, mas o stanza (divisão de frases do

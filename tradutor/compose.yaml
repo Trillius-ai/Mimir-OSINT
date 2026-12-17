@@ -1,0 +1,12 @@
+services:
+  tradutor:
+    build: .
+    image: tradutor:local
+    container_name: tradutor
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Lisbon
+    ports:
+      - "8091:8091"
+    # Os modelos Argos vão dentro da imagem; não é preciso volume.
+    # O antigo ~/tradutor/data no Pi pode ficar como backup até validar.
