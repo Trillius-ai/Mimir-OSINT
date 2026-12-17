@@ -1,0 +1,146 @@
+name: Segurança (CVEs)
+
+# Scan de CVEs com Trivy: dependências do repositório e imagens Docker
+# construídas (Mimir + tradutor). Corre em push/PR e semanalmente,
+# porque CVEs novas aparecem sem haver commits novos.
+#
+# Política de bloqueio (2026-12-17): o filesystem bloqueia em
+# HIGH/CRITICAL com correção disponível. Nas imagens, HIGH é só
+# reportado (SARIF/artefacto) e CRITICAL com correção bloqueia —
+# as imagens base python:3.12-alpine/slim trazem HIGHs corrigidos
+# upstream mas ainda não incorporados, e bloquear neles só gerava
+# ruído permanente sem ação possível deste lado. Rever quando as
+# bases limparem: subir o gate das imagens para HIGH,CRITICAL.
+#
+# A action do Trivy vai fixada por SHA completo, nunca por tag:
+# em março de 2026 as tags da trivy-action foram comprometidas e
+# apontadas para código malicioso; referências por SHA foram seguras.
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "23 5 * * 1" # segundas ~05:23 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  cves:
+    name: Trivy (filesystem + imagens)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      security-events: write # upload SARIF para o separador Security
+    steps:
+      - uses: actions/checkout@v4
+
+      # --- Filesystem: dependências (tradutor/requirements.txt, dev) ---
+      - name: Trivy filesystem (relatório SARIF)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-fs.sarif
+          limit-severities-for-sarif: true
+      - name: Upload SARIF filesystem
+        if: always()
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: trivy-fs.sarif
+          category: trivy-fs
+      - name: Gate filesystem (HIGH/CRITICAL com correção bloqueia)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: table
+          exit-code: "1"
+
+      # --- Imagens construídas ---
+      - name: Construir imagens (sem push)
+        run: |
+          docker build -t osint-mundo:ci .
+          docker build -t tradutor:ci ./tradutor
+
+      - name: Trivy imagem Mimir (relatório SARIF)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          scan-type: image
+          image-ref: osint-mundo:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-mimir.sarif
+          limit-severities-for-sarif: true
+      - name: Upload SARIF Mimir
+        if: always()
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: trivy-mimir.sarif
+          category: trivy-mimir
+
+      - name: Trivy imagem tradutor (relatório SARIF)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          scan-type: image
+          image-ref: tradutor:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-tradutor.sarif
+          limit-severities-for-sarif: true
+      - name: Upload SARIF tradutor
+        if: always()
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: trivy-tradutor.sarif
+          category: trivy-tradutor
+
+      - name: Artefacto com os relatórios SARIF
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-sarif
+          path: trivy-*.sarif
+          retention-days: 30
+          if-no-files-found: ignore
+
+      # Gate das imagens: só CRITICAL com correção bloqueia (ver nota
+      # de política no topo). HIGH fica visível no Security/artefacto.
+      - name: Gate imagem Mimir (CRITICAL com correção bloqueia)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          scan-type: image
+          image-ref: osint-mundo:ci
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          format: table
+          exit-code: "1"
+      - name: Gate imagem tradutor (CRITICAL com correção bloqueia)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          scan-type: image
+          image-ref: tradutor:ci
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          format: table
+          exit-code: "1"

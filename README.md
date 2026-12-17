@@ -262,6 +262,15 @@ compose.yaml     serviço Docker (build local, porta 8090, volume ./data)
 - **CI** (`.github/workflows/ci.yml`, em push/PR, sem segredos): ruff,
   pytest sem rede, `docker build` da imagem (sem push) e smoke test
   que sobe o contentor e exige resposta JSON de `/health`.
+- **Scan de CVEs** (`.github/workflows/seguranca.yml`, em push/PR e
+  semanalmente às segundas): Trivy sobre as dependências do
+  repositório e sobre as imagens Docker construídas (Mimir e
+  tradutor), com relatórios SARIF no separador Security do GitHub e
+  como artefacto. O filesystem bloqueia em HIGH/CRITICAL com correção
+  disponível; nas imagens só CRITICAL com correção bloqueia e HIGH é
+  reportado, porque as imagens base trazem HIGHs corrigidos upstream
+  mas ainda não incorporados. A action do Trivy vai fixada por SHA
+  completo (as tags foram comprometidas em março de 2026).
 - **Testes locais**: `pip install -r requirements-dev.txt && pytest -q -m "not ui"`
   (pytest/ruff são só de desenvolvimento; a app não tem dependências).
 - **Testes de UI** (`tests/ui/`, Playwright + Chromium): mobile 390×844,
