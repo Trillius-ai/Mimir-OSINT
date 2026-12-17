@@ -20,8 +20,8 @@ Fontes públicas e gratuitas, sem chaves de API. Recolha de 30 em 30 minutos.
 Com Git:
 
 ```bash
-git clone https://github.com/Trillius-ai/OSINT.git
-cd OSINT
+git clone https://github.com/Trillius-ai/Mimir-OSINT.git
+cd Mimir-OSINT
 ```
 
 Sem Git: na página do repositório no GitHub, botão verde **Code** →
