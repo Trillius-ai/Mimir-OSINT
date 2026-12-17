@@ -387,6 +387,9 @@ cp deploy/mimir-deploy.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now mimir-deploy.timer
 loginctl enable-linger "$USER"   # timer corre mesmo sem sessão aberta
+# O utilizador tem de pertencer ao grupo docker (sudo usermod -aG docker "$USER")
+# e, se o grupo foi adicionado depois de o gestor systemd do utilizador arrancar,
+# é preciso reiniciar esse gestor ou a sessão para os grupos novos contarem.
 ```
 
 Gerir:
