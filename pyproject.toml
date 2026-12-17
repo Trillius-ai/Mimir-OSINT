@@ -34,3 +34,6 @@ ignore = ["E501"]  # URLs das fontes são longas; partir prejudica a leitura
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+markers = [
+    "ui: testes de UI com Playwright/Chromium (mobile, desktop, TV); job próprio no CI",
+]

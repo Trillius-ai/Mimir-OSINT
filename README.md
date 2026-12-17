@@ -262,8 +262,15 @@ compose.yaml     serviço Docker (build local, porta 8090, volume ./data)
 - **CI** (`.github/workflows/ci.yml`, em push/PR, sem segredos): ruff,
   pytest sem rede, `docker build` da imagem (sem push) e smoke test
   que sobe o contentor e exige resposta JSON de `/health`.
-- **Testes locais**: `pip install -r requirements-dev.txt && pytest -q`
+- **Testes locais**: `pip install -r requirements-dev.txt && pytest -q -m "not ui"`
   (pytest/ruff são só de desenvolvimento; a app não tem dependências).
+- **Testes de UI** (`tests/ui/`, Playwright + Chromium): mobile 390×844,
+  desktop 1440×900, TV 1920×1080 e TV Samsung 1280×720; as 8 tabs com
+  screenshot, sem overflow horizontal, sem erros de consola, mapa/globo/
+  radar desenhados e TV sem scroll da página. Estado sintético e pedidos
+  externos (Open-Meteo, RainViewer, tradutor) mockados — determinístico e
+  sem rede. Correr: `playwright install chromium && pytest tests/ui -m ui`;
+  screenshots em `tests/ui/screenshots/` (artifact no CI).
 
 Sem dependências externas: só biblioteca padrão do Python 3.11+.
 

@@ -97,6 +97,19 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
  .panel.on>.grid{grid-auto-rows:minmax(0,1fr)}
  .card{min-height:0}
 }
+/* TV baixa (browser Samsung ~720p): compactar para o mapa/radar caberem
+   inteiros na linha da grelha em vez de ficarem cortados com scroll interno */
+@media(min-width:1100px) and (max-height:820px){
+ h1{font-size:26px}.tabs button{font-size:16px;padding:10px 16px}
+ .big{font-size:56px}.card h2{font-size:17px}
+ #panel-geral>.grid{grid-template-rows:minmax(0,1fr) minmax(0,1.7fr) minmax(0,.9fr)}
+ #map{height:21vh;max-height:21vh}
+ #panel-portugal>.card{padding:8px 16px}
+ #panel-portugal>.card>p.small{display:none}
+ #panel-portugal>.card .week .day{padding:2px 6px}
+ #panel-portugal>.grid{grid-template-rows:minmax(0,1.9fr) minmax(0,1fr)}
+ #radar{height:16.5vh;max-height:16.5vh}
+}
 
 /* mobile/tablet: nenhuma tab pode transbordar na horizontal */
 @media(max-width:1099px){

@@ -21,7 +21,7 @@ jobs:
       - name: Ruff
         run: ruff check .
       - name: Pytest (sem rede)
-        run: pytest -q
+        run: pytest -q -m "not ui"
 
   docker:
     name: Build Docker + smoke test /health
@@ -93,3 +93,38 @@ jobs:
       - name: Logs em caso de falha
         if: failure()
         run: docker logs tradutor-ci || true
+
+  ui:
+    name: UI Playwright (mobile, desktop, TV)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Instalar dependências de dev
+        run: pip install -r requirements-dev.txt
+      - name: Cache do Chromium do Playwright
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('requirements-dev.txt') }}
+      - name: Instalar Chromium (só em cache miss) e dependências do sistema
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            python -m playwright install chromium
+          fi
+          python -m playwright install-deps chromium
+      - name: Testes de UI (estado sintético, sem rede externa)
+        run: pytest tests/ui -q -m ui
+      - name: Screenshots da UI
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-ui
+          path: tests/ui/screenshots/
+          retention-days: 14
+          if-no-files-found: ignore

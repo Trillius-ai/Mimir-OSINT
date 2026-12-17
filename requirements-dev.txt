@@ -1,3 +1,4 @@
 # Só para desenvolvimento/CI — a app em si não tem dependências.
 pytest>=8.0,<9
 ruff>=0.8,<1
+playwright>=1.49,<2  # só testes de UI (tests/ui); browser via `playwright install chromium`
