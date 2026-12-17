@@ -1,6 +1,7 @@
-# Estado do Mundo OSINT
+# MIMIR // OSINT
 
-Painel OSINT pessoal do estado do mundo inteiro, a correr num Raspberry Pi 4 em casa.
+Painel OSINT pessoal do estado do mundo inteiro. Nasceu num Raspberry Pi 4
+em casa, mas corre em qualquer PC com Docker ou só com Python.
 Fontes públicas e gratuitas, sem chaves de API. Recolha de 30 em 30 minutos.
 
 ## O que mostra
@@ -11,6 +12,97 @@ Fontes públicas e gratuitas, sem chaves de API. Recolha de 30 em 30 minutos.
 - Manchetes das últimas 24 horas (GDELT, com reserva Al Jazeera, ONU e BBC), com filtros por categoria.
 - Mercados e energia: S&P 500, Dow Jones, Nasdaq, petróleo WTI, ouro, EUR/USD e Bitcoin.
 - Vulnerabilidades exploradas mais recentes (CISA KEV).
+
+## Instalar no teu PC
+
+### 1. Obter o código
+
+Com Git:
+
+```bash
+git clone https://github.com/Trillius-ai/OSINT.git
+cd OSINT
+```
+
+Sem Git: na página do repositório no GitHub, botão verde **Code** →
+**Download ZIP**, descompacta e entra na pasta.
+
+### 2. Com Docker (recomendado)
+
+Pré-requisito: Docker com o plugin Compose.
+
+- Windows/Mac: [Docker Desktop](https://docs.docker.com/get-started/get-docker/)
+  (já traz o Compose).
+- Linux: [Docker Engine](https://docs.docker.com/engine/install/) +
+  [plugin Compose](https://docs.docker.com/compose/install/linux/).
+
+Confirma com `docker compose version` e depois, na pasta do projeto:
+
+```bash
+docker compose up -d --build
+```
+
+Abre <http://localhost:8090>. A primeira recolha demora alguns minutos
+(dezenas de fontes públicas): no início o painel pode abrir vazio e
+`http://localhost:8090/health` responder `503 degradado` — é normal,
+passa a `ok` quando a primeira recolha termina. Depois recolhe de 30 em
+30 minutos sozinho.
+
+Os dados ficam em `./data/cache.json` na pasta do projeto (volume
+`./data`), para o painel abrir logo com a última recolha.
+
+Parar, atualizar e desinstalar:
+
+```bash
+docker compose down              # parar (os dados em ./data ficam)
+git pull                         # atualizar o código
+docker compose up -d --build     # reconstruir com a versão nova
+docker compose down -v           # desinstalar contentor e volumes
+docker rmi osint-mundo:local     # apagar também a imagem
+```
+
+Mudar porta ou timezone: edita o `compose.yaml` — em `ports`, o primeiro
+número é a porta no teu PC (ex.: `"9000:8090"` abre em
+`http://localhost:9000`); em `environment`, muda `TZ` para o teu fuso
+(ex.: `TZ: Europe/London`). Depois `docker compose up -d` outra vez.
+
+### 3. Sem Docker (só Python)
+
+Pré-requisito: [Python 3.11 ou superior](https://www.python.org/downloads/).
+A app só usa a biblioteca padrão, não há nada para instalar com pip.
+Na pasta do projeto:
+
+```bash
+# Linux/Mac
+mkdir -p data
+OSINT_CACHE=./data/cache.json OSINT_PORT=8090 python3 -m osint_mundo
+```
+
+```powershell
+# Windows (PowerShell)
+mkdir data -Force
+$env:OSINT_CACHE = "./data/cache.json"; $env:OSINT_PORT = "8090"
+python -m osint_mundo
+```
+
+Abre <http://localhost:8090>. Sem as variáveis, o cache vai para
+`/data/cache.json` (caminho pensado para o contentor), por isso define
+sempre `OSINT_CACHE` para um caminho local válido. `OSINT_PORT` muda a
+porta. Para parar, `Ctrl+C`. Para atualizar, `git pull` e arranca outra vez.
+
+### Notas para quem instala
+
+- **Tradutor local não incluído**: no Pi do autor há um serviço de
+  tradução local separado (não publicado). Sem ele, a tradução das
+  manchetes usa um serviço público de reserva — funciona, mas pode ter
+  limites de quota.
+- **Sem chaves de API**: tudo funciona sem chaves; as opcionais estão
+  documentadas mais abaixo.
+- **Licença**: este repositório ainda não tem ficheiro de licença, por
+  isso não há permissão formal de reutilização/redistribuição além de
+  veres e correres o código para uso pessoal. Fala com o autor se
+  quiseres outro uso.
+- Não exponhas a porta 8090 à internet: foi pensado para rede local.
 
 ## Como corre no Pi
 
@@ -57,7 +149,7 @@ osint_mundo/
   templates/     index.html
 tests/           testes das peças puras, sem rede
 pyproject.toml   metadados do projeto (sem dependências)
-Dockerfile       imagem própria (python:3.12-slim, não-root, healthcheck)
+Dockerfile       imagem própria (python:3.12-alpine, não-root, healthcheck)
 compose.yaml     serviço Docker (build local, porta 8090, volume ./data)
 .github/         CI: ruff + pytest + build Docker + smoke test
 ```
@@ -79,7 +171,7 @@ compose.yaml     serviço Docker (build local, porta 8090, volume ./data)
   futuro são erro) e coerência cruzada (ex.: eventos de conflito 24 h).
   O resultado fica em `state["validation"]`; nunca derruba a recolha.
 - **CI** (`.github/workflows/ci.yml`, em push/PR, sem segredos): ruff,
-  pytest sem rede, build da imagem com buildx (sem push) e smoke test
+  pytest sem rede, `docker build` da imagem (sem push) e smoke test
   que sobe o contentor e exige resposta JSON de `/health`.
 - **Testes locais**: `pip install -r requirements-dev.txt && pytest -q`
   (pytest/ruff são só de desenvolvimento; a app não tem dependências).
