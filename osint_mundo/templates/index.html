@@ -996,9 +996,9 @@ async function load(){
  document.getElementById('cyber-ransom').innerHTML=`<li class="small">Setores críticos: ${rn.critical7??'—'} alegações/7d (baseline ${rn.baseline7??'—'}, ratio ${rn.ratio??'—'}) · financeiro ${rn.financial30??'—'}/30d</li>`+(rn.recent||[]).map(r=>`<li><b>${esc(r.victim)}</b> <span class="small">${esc(r.date)} · ${esc(r.activity)} · ${esc(r.country||'')} · ${esc(r.status)} · confiança ${esc(r.confidence)}</span></li>`).join('');
  const ai=cp.ai||{};
  document.getElementById('cyber-ai').innerHTML=`<li class="small">${ai.confirmed90??'—'} confirmados nos últimos 90 dias</li>`+(ai.recent||[]).map(r=>`<li><b>${esc(r.title)}</b> <span class="small">${esc(r.date||'')} · ${esc(r.sector||'')} · ${esc(r.status)}${r.loss_usd?' · perda divulgada $'+Number(r.loss_usd).toLocaleString('pt-PT'):''}</span></li>`).join('');
- const aq=cp.ai_quantum||{};
- document.getElementById('cyber-quantum').innerHTML=(aq.quantum||[]).map(r=>`<li><b>${esc(r.item)}:</b> ${esc(r.value)} <span class="small">${esc(r.source)} · confiança ${esc(r.confidence)}</span></li>`).join('')||'<li>Sem dados.</li>';
- document.getElementById('cyber-ai-criteria').textContent=(aq.ai_criteria||'')+(aq.reviewed?' Painel revisto '+aq.reviewed+'.':'');
+ const aqp=cp.ai_quantum||{};
+ document.getElementById('cyber-quantum').innerHTML=(aqp.quantum||[]).map(r=>`<li><b>${esc(r.item)}:</b> ${esc(r.value)} <span class="small">${esc(r.source)} · confiança ${esc(r.confidence)}</span></li>`).join('')||'<li>Sem dados.</li>';
+ document.getElementById('cyber-ai-criteria').textContent=(aqp.ai_criteria||'')+(aqp.reviewed?' Painel revisto '+aqp.reviewed+'.':'');
  const fs=d.forecast_score||{};
  const bf=d.backfill; if(bf)document.getElementById('fscore').textContent=`Base histórica retroativa: ${bf.days} dias (${bf.from} a ${bf.to}), ${bf.m6_total} sismos M6+ (${bf.m6_per_day}/dia). `;
  document.getElementById('fscore').textContent+=fs.resolved?`Resolvidas: ${fs.resolved} · Brier ${fs.brier} vs linha de base ${fs.brier_baseline} · em aberto: ${fs.open}`:`Em aberto: ${fs.open||0} · ainda sem previsões resolvidas para pontuar.`;
