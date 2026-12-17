@@ -92,11 +92,11 @@ def test_tv_sem_scroll_da_pagina(page_factory, nome):
         assert estado["y"] == 0, f"{nome}/{tab_id}: página fez scroll ({estado})"
         assert estado["docH"] <= estado["winH"] + 1, \
             f"{nome}/{tab_id}: documento mais alto que o ecrã ({estado})"
-        # cartões fazem scroll por dentro em vez de cortarem conteúdo
+        # cartões contêm o layout; scroll interno só em listas longas
         cartoes = page.evaluate("""(sel) => [...document.querySelectorAll(sel + ' .card')]
             .map(c => getComputedStyle(c).overflowY)""", f"#panel-{tab_id}")
-        assert cartoes and all(o == "auto" for o in cartoes), \
-            f"{nome}/{tab_id}: cartões sem scroll interno: {cartoes}"
+        assert cartoes and all(o == "hidden" for o in cartoes), \
+            f"{nome}/{tab_id}: cartões não contêm o layout: {cartoes}"
     assert not errors, f"{nome}: erros de consola/JS: {errors}"
 
 
@@ -123,10 +123,11 @@ def test_clima_com_previsao_mockada(page_factory):
     assert not errors, f"clima: erros de consola/JS: {errors}"
 
 
-def test_tv_samsung_mapa_e_radar_inteiros(page_factory):
+@pytest.mark.parametrize("nome", ["desktop", "tv", "tv-samsung"])
+def test_tv_samsung_mapa_e_radar_inteiros(page_factory, nome):
     """A 1280x720 o mapa e o radar têm de caber inteiros no cartão,
     sem ficarem cortados à espera de scroll interno."""
-    page, errors = page_factory(VIEWPORTS["tv-samsung"][0])
+    page, errors = page_factory(VIEWPORTS[nome][0])
     for tab_id, canvas in [("geral", "#map"), ("portugal", "#radar")]:
         page.click(f'button[data-tab="{tab_id}"]')
         page.wait_for_timeout(400)
@@ -140,4 +141,114 @@ def test_tv_samsung_mapa_e_radar_inteiros(page_factory):
         }""", canvas)
         assert vis["altura"] >= 110, f"{canvas} baixo demais: {vis}"
         assert vis["fracao"] >= 0.9, f"{canvas} cortado no cartão: {vis}"
-    assert not errors, f"tv-samsung: erros de consola/JS: {errors}"
+    assert not errors, f"{nome}: erros de consola/JS: {errors}"
+
+
+@pytest.mark.parametrize("nome", ["desktop", "tv", "tv-samsung"])
+def test_formato_proporcional_cartoes_no_ecra(page_factory, nome):
+    """Desktop/TV: formato único proporcional — todos os cartões da tab
+    ativa totalmente dentro do viewport, sem cortes nem scroll da página."""
+    viewport, touch = VIEWPORTS[nome]
+    page, errors = page_factory(viewport, touch=touch)
+    for tab_id in TABS:
+        page.click(f'button[data-tab="{tab_id}"]')
+        page.wait_for_timeout(250)
+        fora = page.evaluate("""(sel) => {
+            const W = window.innerWidth, H = window.innerHeight;
+            return [...document.querySelectorAll(sel + ' .card')]
+                .map(c => c.getBoundingClientRect())
+                .filter(r => r.width > 0 && (r.left < -1 || r.top < -1
+                    || r.right > W + 1 || r.bottom > H + 1))
+                .map(r => [r.left, r.top, r.right, r.bottom].map(Math.round));
+        }""", f"#panel-{tab_id}")
+        assert not fora, f"{nome}/{tab_id}: cartões fora do ecrã: {fora}"
+    assert not errors, f"{nome}: erros de consola/JS: {errors}"
+
+
+def test_tipografia_escala_com_o_ecra(page_factory):
+    """A fonte base cresce com a resolução: 720p < 900p < 1080p, para o
+    formato se manter igual em vez de encolher/cortar."""
+    tamanhos = {}
+    for nome in ["tv-samsung", "desktop", "tv"]:
+        page, errors = page_factory(VIEWPORTS[nome][0])
+        tamanhos[nome] = page.evaluate(
+            "() => parseFloat(getComputedStyle(document.documentElement).fontSize)")
+        assert not errors, f"{nome}: erros de consola/JS: {errors}"
+    assert tamanhos["tv-samsung"] < tamanhos["desktop"] < tamanhos["tv"], \
+        f"fontes não escalam com o ecrã: {tamanhos}"
+
+
+@pytest.mark.parametrize("nome", ["desktop", "tv", "tv-samsung"])
+def test_sem_buracos_na_grelha(page_factory, nome):
+    """Desktop/TV: os cartões preenchem a grelha — sem buracos vazios
+    grandes (canto sem cartão) em nenhuma tab."""
+    viewport, touch = VIEWPORTS[nome]
+    page, errors = page_factory(viewport, touch=touch)
+    for tab_id in TABS:
+        page.click(f'button[data-tab="{tab_id}"]')
+        page.wait_for_timeout(250)
+        cobertura = page.evaluate("""(sel) => {
+            const panel = document.querySelector(sel);
+            const pr = panel.getBoundingClientRect();
+            const cards = [...panel.querySelectorAll('.card')]
+                .map(c => c.getBoundingClientRect())
+                .filter(r => r.width > 0 && r.height > 0);
+            // área coberta por amostragem de pontos da grelha do painel
+            let dentro = 0, total = 0;
+            for (let y = pr.top + 6; y < pr.bottom - 4; y += 14)
+                for (let x = pr.left + 6; x < pr.right - 4; x += 14) {
+                    total++;
+                    if (cards.some(r => x >= r.left && x <= r.right
+                                     && y >= r.top && y <= r.bottom)) dentro++;
+                }
+            return total ? dentro / total : 0;
+        }""", f"#panel-{tab_id}")
+        assert cobertura >= 0.9, \
+            f"{nome}/{tab_id}: buracos na grelha, cobertura {cobertura:.2f}"
+    assert not errors, f"{nome}: erros de consola/JS: {errors}"
+
+
+@pytest.mark.parametrize("nome", ["desktop", "tv", "tv-samsung"])
+def test_mapa_preenche_e_componentes_visiveis(page_factory, nome):
+    """Mapa ocupa a largura útil do cartão (terra pintada até às margens,
+    sem letterbox) e os componentes do índice estão todos visíveis."""
+    viewport, touch = VIEWPORTS[nome]
+    page, errors = page_factory(viewport, touch=touch)
+    page.wait_for_timeout(400)
+    estado = page.evaluate("""() => {
+        const cv = document.querySelector('#map');
+        const card = cv.closest('.card').getBoundingClientRect();
+        const r = cv.getBoundingClientRect();
+        const x = cv.getContext('2d');
+        const faixa = (x0, x1) => {
+            const img = x.getImageData(x0, 0, x1 - x0, cv.height).data;
+            let n = 0;
+            for (let i = 0; i < img.length; i += 16)
+                if (Math.abs(img[i] - 2) > 12 || Math.abs(img[i+1] - 16) > 12
+                        || Math.abs(img[i+2] - 10) > 12) n++;
+            return n;
+        };
+        const tparts = document.querySelector('#tparts');
+        const icard = tparts.closest('.card').getBoundingClientRect();
+        const itens = [...tparts.querySelectorAll('li')];
+        return {
+            largura: r.width / card.width,
+            esquerda: faixa(0, Math.round(cv.width * 0.08)),
+            direita: faixa(Math.round(cv.width * 0.92), cv.width),
+            componentes: itens.length,
+            componentes_fora: itens.filter(li => {
+                const b = li.getBoundingClientRect();
+                return b.bottom > icard.bottom + 1 || b.top < icard.top - 1;
+            }).length,
+            tparts_scroll: tparts.scrollHeight - tparts.clientHeight,
+        };
+    }""")
+    assert estado["largura"] >= 0.8, f"{nome}: mapa estreito no cartão: {estado}"
+    assert estado["esquerda"] > 30 and estado["direita"] > 30, \
+        f"{nome}: letterbox lateral no mapa: {estado}"
+    assert estado["componentes"] >= 8, f"{nome}: poucos componentes: {estado}"
+    assert estado["componentes_fora"] == 0, \
+        f"{nome}: componentes do índice escondidos: {estado}"
+    assert estado["tparts_scroll"] <= 2, \
+        f"{nome}: componentes do índice com scroll: {estado}"
+    assert not errors, f"{nome}: erros de consola/JS: {errors}"
