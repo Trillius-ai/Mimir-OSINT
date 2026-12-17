@@ -252,3 +252,121 @@ def test_mapa_preenche_e_componentes_visiveis(page_factory, nome):
     assert estado["tparts_scroll"] <= 2, \
         f"{nome}: componentes do índice com scroll: {estado}"
     assert not errors, f"{nome}: erros de consola/JS: {errors}"
+
+
+@pytest.mark.parametrize("nome", list(VIEWPORTS))
+def test_cogwheel_opcoes_em_todas_as_tabs(page_factory, nome):
+    """Cogwheel no header, visível em todas as tabs/viewports; modal abre
+    e fecha por Esc, X e clique fora."""
+    viewport, touch = VIEWPORTS[nome]
+    page, errors = page_factory(viewport, touch=touch)
+    cog = page.locator("#options-open")
+    modal = page.locator("#options-modal")
+    assert cog.get_attribute("aria-label") == "Opções"
+    assert cog.locator("svg").count() == 1
+    for tab_id in TABS:
+        page.click(f'button[data-tab="{tab_id}"]')
+        page.wait_for_timeout(120)
+        assert cog.is_visible(), f"{nome}/{tab_id}: cogwheel não visível"
+        caixa = cog.bounding_box()
+        assert caixa and caixa["width"] >= 40 and caixa["height"] >= 40, \
+            f"{nome}/{tab_id}: cogwheel pequeno demais: {caixa}"
+    assert modal.is_hidden()
+    cog.click()
+    assert modal.is_visible(), f"{nome}: modal não abriu"
+    assert cog.get_attribute("aria-expanded") == "true"
+    for selector in ["#lang", "#focountry", "#focity", "#unit", "#localdate"]:
+        assert page.locator(selector).is_visible(), \
+            f"{nome}: opção {selector} não visível no modal"
+    page.keyboard.press("Escape")
+    assert modal.is_hidden(), f"{nome}: Esc não fechou o modal"
+    cog.click()
+    page.click("#options-close")
+    assert modal.is_hidden(), f"{nome}: X não fechou o modal"
+    cog.click()
+    page.mouse.click(8, 8)  # backdrop, fora do cartão do modal
+    assert modal.is_hidden(), f"{nome}: clique fora não fechou o modal"
+    assert cog.get_attribute("aria-expanded") == "false"
+    assert not errors, f"{nome}: erros de consola/JS: {errors}"
+
+
+def test_opcoes_modal_funcional_e_screenshots(page_factory):
+    """Mudar língua/país/cidade/temperatura no modal continua a funcionar
+    e a guardar em localStorage; screenshots desktop+mobile do modal."""
+    SCREENSHOTS.mkdir(parents=True, exist_ok=True)
+    page, errors = page_factory(VIEWPORTS["desktop"][0])
+    page.click("#options-open")
+    page.wait_for_timeout(250)
+    page.screenshot(path=str(SCREENSHOTS / "desktop-opcoes-modal.png"))
+
+    page.select_option("#lang", "en")
+    assert page.evaluate("localStorage.getItem('osint-lang')") == "en"
+    assert page.locator("#options-title").text_content().strip() == "Options // Mimir"
+    assert page.locator("#options-open").get_attribute("aria-label") == "Options"
+    page.select_option("#lang", "pt")
+    assert page.locator("#options-title").text_content().strip() == "Opções // Mimir"
+
+    page.fill("#focountry", "Espanha")
+    page.wait_for_function("localStorage.getItem('mimir-country') === 'Espanha'")
+    assert page.input_value("#focity") == "Madrid"
+    page.fill("#focountry", "Portugal")
+    page.wait_for_function("localStorage.getItem('mimir-country') === 'Portugal'")
+
+    page.fill("#focity", "Porto")
+    page.wait_for_function(
+        "document.querySelectorAll('#citylist option').length === 1")
+    page.locator("#focity").press("Tab")  # onchange -> pickCity
+    page.wait_for_function("localStorage.getItem('mimir-city') === 'Porto'")
+    assert page.input_value("#focity") == "Porto"
+
+    page.select_option("#unit", "f")
+    assert page.evaluate("localStorage.getItem('mimir-unit')") == "f"
+    page.keyboard.press("Escape")
+    page.click('button[data-tab="portugal"]')
+    page.wait_for_function(
+        "document.querySelectorAll('#forecast5 .day').length === 5")
+    assert "°F" in page.locator("#forecast5").inner_text()
+    assert not errors, f"opções desktop: erros de consola/JS: {errors}"
+
+    page, errors = page_factory(VIEWPORTS["mobile"][0], touch=True)
+    page.click("#options-open")
+    page.wait_for_timeout(250)
+    assert page.locator("#options-modal").is_visible()
+    assert _overflow_x(page) <= 1, "mobile/modal: overflow horizontal"
+    page.screenshot(path=str(SCREENSHOTS / "mobile-opcoes-modal.png"))
+    page.keyboard.press("Escape")
+    assert page.locator("#options-modal").is_hidden()
+    assert not errors, f"opções mobile: erros de consola/JS: {errors}"
+
+
+def test_clima_sem_cartao_opcoes_e_sem_buraco(page_factory):
+    """O cartão Opções saiu do Clima; previsão+radar preenchem o painel."""
+    page, errors = page_factory(VIEWPORTS["desktop"][0])
+    page.click('button[data-tab="portugal"]')
+    page.wait_for_function(
+        "document.querySelectorAll('#forecast5 .day').length === 5")
+    estado = page.evaluate("""() => {
+        const panel = document.querySelector('#panel-portugal');
+        const pr = panel.getBoundingClientRect();
+        const cards = [...panel.querySelectorAll('.card')]
+            .map(c => c.getBoundingClientRect())
+            .filter(r => r.width > 0 && r.height > 0);
+        let dentro = 0, total = 0;
+        for (let y = pr.top + 6; y < pr.bottom - 4; y += 14)
+            for (let x = pr.left + 6; x < pr.right - 4; x += 14) {
+                total++;
+                if (cards.some(r => x >= r.left && x <= r.right
+                                 && y >= r.top && y <= r.bottom)) dentro++;
+            }
+        return {
+            texto: panel.innerText,
+            modal_no_painel: !!panel.querySelector('#options-modal'),
+            cobertura: total ? dentro / total : 0,
+        };
+    }""")
+    assert "Opções // Mimir" not in estado["texto"], "cartão Opções continua no Clima"
+    assert not estado["modal_no_painel"], "modal não deve viver dentro do painel Clima"
+    assert estado["cobertura"] >= 0.9, \
+        f"clima: buracos na grelha, cobertura {estado['cobertura']:.2f}"
+    assert _canvas_painted(page, "#radar") > 200, "radar em branco"
+    assert not errors, f"clima: erros de consola/JS: {errors}"

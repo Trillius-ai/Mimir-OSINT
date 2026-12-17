@@ -11,6 +11,8 @@ Fontes:
   EUA 233 -> cerca de 15.
 """
 import io
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from datetime import datetime, timedelta, timezone
@@ -49,16 +51,28 @@ def _gdelt_events(errors):
     except Exception as e:
         errors.append(f"WarMap GDELT: {e}")
         return list(existing.values())
-    # primeira vez: semear 8 h; depois 1 h chega (recolha de 30 em 30 min, dedup por id)
-    n_files = 32 if len(existing) < 50 else 4
-    for i in range(n_files):
-        ts = latest - timedelta(minutes=15 * i)
+    # primeira vez: semear 8 h; depois só ficheiros mais recentes do que o
+    # último já processado (persistido), para não re-descarregar os mesmos
+    # 4 zips em cada recolha. Ficheiros estáticos não deviam dar 429, mas
+    # se derem, pára-se o ciclo e servem-se os eventos guardados.
+    last_done = state.get("war_last_stamp") or ""
+    if len(existing) < 50:
+        stamps = [latest - timedelta(minutes=15 * i) for i in range(32)]
+    else:
+        stamps = [latest - timedelta(minutes=15 * i) for i in range(4)
+                  if (latest - timedelta(minutes=15 * i)).strftime("%Y%m%d%H%M%S") > last_done]
+    for ts in stamps:
         url = "https://data.gdeltproject.org/gdeltv2/%s.export.CSV.zip" % ts.strftime("%Y%m%d%H%M%S")
         try:
             z = zipfile.ZipFile(io.BytesIO(_get(url)))
             rows = z.read(z.namelist()[0]).decode("utf-8", "replace").splitlines()
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                break
+            continue
         except Exception:
             continue
+        time.sleep(0.5)  # cortesia com o host estático entre ficheiros
         for row in rows:
             f = row.split("\t")
             if len(f) < 61 or f[28] not in ROOTS or not f[56] or not f[57]:
@@ -81,6 +95,7 @@ def _gdelt_events(errors):
                 "country": place.rsplit(",", 1)[-1].strip() if "," in place else place,
                 "lat": lat, "lon": lon, "armed": True,
             }
+    state["war_last_stamp"] = stamp
     cutoff = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y%m%d%H%M%S")
     events = [e for e in existing.values() if e["ts"] >= cutoff]
     events.sort(key=lambda e: e["ts"], reverse=True)

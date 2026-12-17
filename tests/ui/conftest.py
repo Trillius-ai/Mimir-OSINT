@@ -163,6 +163,14 @@ def _mock_external(route):
         route.fulfill(status=200, content_type="application/json",
                       body=json.dumps({"translatedText": "[traduzido] manchete",
                                        "source": "en"}))
+    elif "geocoding-api.open-meteo.com" in url:
+        results = []
+        if "name=Porto" in url:
+            results = [{"name": "Porto", "latitude": 41.16, "longitude": -8.63,
+                        "country_code": "PT", "country": "Portugal",
+                        "admin1": "Porto", "population": 231800}]
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps({"results": results}))
     elif "api.open-meteo.com" in url:
         today = datetime.now(timezone.utc).date()
         days = [(today + timedelta(days=i)).isoformat() for i in range(5)]
@@ -188,9 +196,6 @@ def _mock_external(route):
             {"current": {"wave_height": 2.5, "wave_period": 10.9,
                          "sea_surface_temperature": 16.4},
              "hourly": {"wave_height": [2.5] * 48}}))
-    elif "geocoding-api.open-meteo.com" in url:
-        route.fulfill(status=200, content_type="application/json",
-                      body=json.dumps({"results": []}))
     elif "mymemory" in url:
         route.fulfill(status=200, content_type="application/json", body=json.dumps(
             {"responseData": {"translatedText": "[fallback] manchete"}}))

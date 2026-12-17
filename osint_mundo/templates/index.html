@@ -16,6 +16,21 @@ h1 .cur{animation:blink 1.1s steps(1) infinite}
 .headrow{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
 .refresh{background:transparent;color:var(--acc);border:1px solid var(--acc);border-radius:4px;padding:10px 16px;font:inherit;font-size:13px;cursor:pointer;min-height:44px;box-shadow:0 0 10px rgba(0,255,136,.25) inset}
 .refresh:hover{background:rgba(0,255,136,.12)}
+.headactions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.cogbtn{width:44px;height:44px;min-height:44px;padding:9px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
+.cogbtn svg{width:24px;height:24px;display:block;transition:transform .35s ease}
+.cogbtn:hover svg,.cogbtn:focus-visible svg{transform:rotate(45deg)}
+.modal-backdrop{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,5,3,.8);backdrop-filter:blur(4px)}
+.modal-backdrop[hidden]{display:none}
+.modal{width:min(680px,100%);max-height:calc(100dvh - 36px);overflow-y:auto;border-color:rgba(0,255,136,.55);box-shadow:0 0 34px rgba(0,255,136,.22),0 18px 60px rgba(0,0,0,.65)}
+.modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.modal-head h2{margin-top:10px}
+.modal-head .modal-close{width:44px;height:44px;min-height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;font-size:24px;line-height:1}
+.options-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px}
+.options-grid label{display:flex;flex-direction:column;gap:7px;min-width:0}
+.options-grid input,.options-grid select{width:100%;min-width:0!important;background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:10px;border-radius:4px;font:inherit;min-height:44px}
+.options-date{grid-column:1/-1;border-top:1px dashed var(--line);padding-top:12px}
+body.modal-open{overflow:hidden}
 .tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
 .tabs button{flex:0 0 auto;background:transparent;color:var(--mut);border:1px solid transparent;border-bottom:0;border-radius:6px 6px 0 0;padding:11px 18px;font:inherit;font-size:13px;letter-spacing:1px;cursor:pointer;min-height:46px;text-transform:uppercase}
 .tabs button.on{color:var(--acc);background:var(--panel);border-color:var(--line);box-shadow:0 -4px 14px rgba(0,255,136,.18)}
@@ -71,6 +86,15 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
  header{flex:0 0 auto;padding:.4rem 0 0}
  h1{font-size:1.75rem}.sub{font-size:.78rem;margin:.25rem 0 .55rem}
  .refresh{font-size:.85rem;padding:.5rem .9rem;min-height:2.4rem}
+ .headactions{gap:.6rem;flex-wrap:nowrap}
+ .cogbtn{width:max(44px,2.4rem);height:max(44px,2.4rem);min-height:max(44px,2.4rem);padding:.45rem}
+ .cogbtn svg{width:1.35rem;height:1.35rem}
+ .modal{width:min(42rem,calc(100vw - 3rem));max-height:calc(100dvh - 3rem);padding:1.1rem 1.2rem}
+ .modal h2{font-size:1.08rem}
+ .modal-head .modal-close{width:max(44px,2.4rem);height:max(44px,2.4rem);min-height:max(44px,2.4rem);font-size:1.35rem}
+ .options-grid{gap:.85rem;margin-top:1rem}
+ .options-grid label{font-size:.85rem}
+ .options-grid input,.options-grid select{font-size:.9rem;padding:.6rem;min-height:2.4rem}
  .tabs button{font-size:1rem;padding:.65rem 1.15rem;min-height:2.6rem}
  .panel.on{flex:1;min-height:0;overflow:hidden;padding-top:.8rem}
  .grid{height:100%;gap:.75rem;grid-template-columns:repeat(3,minmax(0,1fr));
@@ -154,10 +178,12 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
    min-height:0;overflow:hidden}
  #panel-portugal .grid>div:not(.card)>.card{flex:1;min-height:0;max-height:none!important;margin-top:0!important;overflow:hidden!important}
 }
-/* ecrã baixo (TV Samsung ~720p): a fonte base já encolhe; só esconder o
-   texto de apoio das Opções para a grelha do Clima respirar */
+/* ecrã baixo (TV Samsung ~720p): a fonte base já encolhe; só esconder
+   texto de apoio para as grelhas respirarem */
 @media(min-width:1100px) and (max-height:820px){
- #panel-portugal>.card>p.small{display:none}
+ .wrap{padding-top:.25rem}
+ header{padding-top:0}
+ .tabs button{min-height:2.25rem;padding-top:.45rem;padding-bottom:.45rem}
  #panel-geral .legend{display:none}
  #panel-geral>.grid>.card:nth-child(4)>p.small{display:none}
  .sub{display:none}
@@ -173,7 +199,14 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
  #panel-espaco .grid{grid-template-columns:1fr !important}
  #panel-espaco .card:last-child{grid-column:span 1}
  .headrow{flex-direction:column;align-items:stretch}
- .headrow .refresh{width:auto;flex:1}
+ .headactions{width:100%;justify-content:stretch}
+ .headactions .refresh{width:auto;flex:1}
+ .headactions .cogbtn{flex:0 0 44px}
+ #wakestate{order:4;flex:1 0 100%;text-align:center}
+ #wakestate:empty{display:none}
+ .modal-backdrop{padding:10px}
+ .modal{max-height:calc(100dvh - 20px)}
+ .options-grid{grid-template-columns:1fr}
  header{position:static}
  .tabs button{padding:10px 10px;font-size:11.5px;min-height:42px}
  .card{padding:12px}
@@ -188,7 +221,8 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 </style></head><body><div class="wrap">
 <header>
 <div class="headrow"><div><h1>&gt; MIMIR // OSINT<span class="cur">_</span></h1><div class="sub" id="sub">A ligar às fontes…</div></div>
-<button class="refresh" id="sentinel" onclick="toggleSentinel()">[ SENTINELA ]</button> <span class="small" id="wakestate" title="Anti-suspensão do ecrã"></span> <button class="refresh" onclick="load()">[ ATUALIZAR ]</button></div>
+<div class="headactions"><button class="refresh" id="sentinel" onclick="toggleSentinel()">[ SENTINELA ]</button> <span class="small" id="wakestate" title="Anti-suspensão do ecrã"></span> <button class="refresh" onclick="load()">[ ATUALIZAR ]</button>
+<button class="refresh cogbtn" id="options-open" type="button" aria-label="Opções" title="Opções" aria-haspopup="dialog" aria-controls="options-modal" aria-expanded="false" onclick="openOptions()"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="currentColor"><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(45 12 12)"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(90 12 12)"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(135 12 12)"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(180 12 12)"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(225 12 12)"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(270 12 12)"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(315 12 12)"/><circle cx="12" cy="12" r="6.1" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="12" cy="12" r="2.1"/></g></svg></button></div></div>
 <div class="tabs" id="tabs">
 <button data-tab="geral" class="on" onclick="tab('geral')">Visão geral</button>
 <button data-tab="noticias" onclick="tab('noticias')">Manchetes</button>
@@ -199,6 +233,21 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <button data-tab="espaco" onclick="tab('espaco')">Espaço</button>
 <button data-tab="portugal" onclick="tab('portugal')">Clima</button>
 </div></header>
+
+<div class="modal-backdrop" id="options-modal" hidden>
+<div class="card modal" role="dialog" aria-modal="true" aria-labelledby="options-title">
+<div class="modal-head"><h2 id="options-title">Opções // Mimir</h2>
+<button class="refresh modal-close" id="options-close" type="button" aria-label="Fechar opções" title="Fechar opções" onclick="closeOptions()">×</button></div>
+<p class="small">Língua preferencial das notícias e da interface, país, cidade e unidade de temperatura. Tudo fica guardado neste browser.</p>
+<div class="options-grid">
+<label class="small">Língua <select id="lang" onchange="setLang(this.value)"><option value="pt">Português</option><option value="en">English</option><option value="orig">Original</option></select></label>
+<label class="small">País <input id="focountry" list="countrylist" placeholder="pesquisar país…" oninput="pickCountry(this.value)" onchange="pickCountry(this.value)"><datalist id="countrylist"></datalist></label>
+<label class="small">Cidade <input id="focity" list="citylist" placeholder="pesquisar cidade…" oninput="searchCity(this.value)" onchange="pickCity(this.value)"><datalist id="citylist"></datalist></label>
+<label class="small">Temperatura <select id="unit" onchange="setUnit(this.value)"><option value="c">°C</option><option value="f">°F</option></select></label>
+<div class="small options-date" id="localdate"></div>
+</div>
+</div>
+</div>
 
 <section class="panel on" id="panel-geral">
 <div class="grid">
@@ -291,17 +340,6 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <p class="small">Globo 3D animado: arrastar para rodar. ISS real (wheretheiss.at) e órbitas de satélites CelesTrak propagadas por Kepler simplificado, boas para visualização, não para navegação.</p></div>
 </div></section>
 <section class="panel" id="panel-portugal">
-
-<div class="card"><h2>Opções // Mimir</h2>
-<p class="small">Língua preferencial das notícias e da interface, país, cidade e unidade de temperatura. Tudo fica guardado neste browser.</p>
-<div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px;align-items:center">
-<label class="small">País <input id="focountry" list="countrylist" placeholder="pesquisar país…" oninput="pickCountry(this.value)" onchange="pickCountry(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit;min-width:160px"><datalist id="countrylist"></datalist></label>
-<label class="small">Cidade <input id="focity" list="citylist" placeholder="pesquisar cidade…" oninput="searchCity(this.value)" onchange="pickCity(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit;min-width:180px"><datalist id="citylist"></datalist></label>
-<label class="small">Língua <select id="lang" onchange="setLang(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit"><option value="pt">Português</option><option value="en">English</option><option value="orig">Original</option></select></label>
-<label class="small">Temperatura <select id="unit" onchange="setUnit(this.value)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit"><option value="c">°C</option><option value="f">°F</option></select></label>
-<span class="small" id="localdate"></span>
-</div>
-</div>
 
 <div class="card" style="margin-bottom:14px"><h2>Previsão 5 dias</h2><div id="forecast5"></div>
 </div>
@@ -471,6 +509,11 @@ function applyLang(){
   if(el.children.length===0||el.tagName==='OPTION')el.textContent=en?(I18N[pt]||pt):pt;
  });
  const sel=document.getElementById('lang'); if(sel)sel.value=LANG;
+ const cog=document.getElementById('options-open');
+ if(cog){cog.setAttribute('aria-label',en?'Options':'Opções');cog.title=en?'Options':'Opções';}
+ const close=document.getElementById('options-close');
+ if(close){close.setAttribute('aria-label',en?'Close options':'Fechar opções');
+  close.title=en?'Close options':'Fechar opções';}
 }
 
 async function translateTitles(list){
@@ -664,6 +707,45 @@ function toggleSentinel(){
  tab(tabs[0]);i=1;
 }
 document.addEventListener('keydown',e=>{if(SENTINEL&&e.key!=='F5')toggleSentinel();});
+
+// Opções: modal global aberto pelo cogwheel do header (todas as tabs)
+let OPTIONS_LAST_FOCUS=null;
+function openOptions(){
+ const modal=document.getElementById('options-modal');
+ if(!modal||!modal.hidden)return;
+ if(SENTINEL)toggleSentinel(); // não rodar tabs enquanto se configura
+ OPTIONS_LAST_FOCUS=document.activeElement;
+ modal.hidden=false;
+ document.body.classList.add('modal-open');
+ document.getElementById('options-open').setAttribute('aria-expanded','true');
+ const first=modal.querySelector('select,input,button');
+ if(first)first.focus();
+}
+function closeOptions(){
+ const modal=document.getElementById('options-modal');
+ if(!modal||modal.hidden)return;
+ modal.hidden=true;
+ document.body.classList.remove('modal-open');
+ document.getElementById('options-open').setAttribute('aria-expanded','false');
+ const target=OPTIONS_LAST_FOCUS&&document.contains(OPTIONS_LAST_FOCUS)
+  ?OPTIONS_LAST_FOCUS:document.getElementById('options-open');
+ OPTIONS_LAST_FOCUS=null;
+ if(target)target.focus();
+}
+document.getElementById('options-modal').addEventListener('click',e=>{
+ if(e.target===e.currentTarget)closeOptions();
+});
+document.getElementById('options-modal').addEventListener('keydown',e=>{
+ if(e.key==='Escape'){e.preventDefault();closeOptions();return;}
+ if(e.key!=='Tab')return;
+ const focusable=[...e.currentTarget.querySelectorAll(
+  'button:not([disabled]),input:not([disabled]),select:not([disabled])')]
+  .filter(el=>el.offsetParent!==null);
+ if(!focusable.length)return;
+ const first=focusable[0],last=focusable[focusable.length-1];
+ if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}
+ else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
+});
 let CURSOR_T=null;
 document.addEventListener('mousemove',()=>{document.body.style.cursor='';clearTimeout(CURSOR_T);CURSOR_T=setTimeout(()=>{if(SENTINEL)document.body.style.cursor='none';},3000);});
 
@@ -890,12 +972,13 @@ async function load(){
  document.getElementById('offers-list').innerHTML=(off.top||[]).map((o,i)=>
   `<li>${i+1}. <b>${esc(o.entity)}</b> ${esc(o.offer)}<br><span class="small">${o.kwh.toLocaleString('pt-PT')} €/kWh · potência ${o.pot_day.toLocaleString('pt-PT')} €/dia · estimativa <b>${o.annual.toLocaleString('pt-PT')} €/ano</b>${o.extra_services?' · com serviços extra':''}</span></li>`).join('')
   +(off.count?`<li class="small">${off.count} ofertas avaliadas · mediana ${off.median_annual.toLocaleString('pt-PT')} €/ano · perfil ${esc(off.profile)}</li>`:'<li>A recolher ofertas…</li>');
- document.getElementById('errors').textContent=d.errors.length?('> fontes com falha: '+d.errors.join(' · ')):'';
+ const gs=d.gdelt_status||{};const gnote=gs.state==='limitado'?('> GDELT limitado (429): manchetes em cache'+(d.news_fetched?(' de há '+Math.max(1,Math.round((Date.now()/1000-d.news_fetched)/60))+' min'):'')+', nova tentativa '+new Date(gs.retry_at*1000).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'})):'';
+ document.getElementById('errors').textContent=[d.errors.length?('> fontes com falha: '+d.errors.join(' · ')):'',gnote].filter(Boolean).join(' · ');
 }
 applyLang();
 const start=(location.hash||'').slice(1);
 if(['geral','noticias','desastres','mercados','ciber','previsoes','espaco','portugal','clima'].includes(start))tab(start);
-function markScroll(){document.querySelectorAll('.card').forEach(c=>{c.tabIndex=0;let a=c.querySelector('.scrollarrow');if(c.scrollHeight>c.clientHeight+8){if(!a){a=document.createElement('div');a.className='scrollarrow';a.textContent='▼';a.style.cssText='position:sticky;bottom:2px;float:right;color:#00ff88;font-size:18px;text-shadow:0 0 8px #00ff88;pointer-events:none';c.appendChild(a);}a.style.display=c.scrollTop+c.clientHeight>=c.scrollHeight-8?'none':'block';}else if(a)a.style.display='none';c.onscroll=()=>markScroll();});}
+function markScroll(){document.querySelectorAll('.card:not(.modal)').forEach(c=>{c.tabIndex=0;let a=c.querySelector('.scrollarrow');if(c.scrollHeight>c.clientHeight+8){if(!a){a=document.createElement('div');a.className='scrollarrow';a.textContent='▼';a.style.cssText='position:sticky;bottom:2px;float:right;color:#00ff88;font-size:18px;text-shadow:0 0 8px #00ff88;pointer-events:none';c.appendChild(a);}a.style.display=c.scrollTop+c.clientHeight>=c.scrollHeight-8?'none':'block';}else if(a)a.style.display='none';c.onscroll=()=>markScroll();});}
 setInterval(markScroll,1500);
 // Anti-suspensão: Wake Lock só existe em contexto seguro (HTTPS/localhost),
 // por isso em http:// na rede local não faz nada. Fallback: vídeo mudo em loop

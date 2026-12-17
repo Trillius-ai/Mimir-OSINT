@@ -13,6 +13,7 @@ from .credibility import score_news
 from .extra import collect_extra
 from .fetch import fetch, fetch_json
 from .forecast import update_forecasts
+from .gdelt import GdeltDoc
 from .news import categorize
 from .signals import update_signals
 from .state import lock, state
@@ -33,10 +34,13 @@ def collect():
                            "url": p["url"], "tsunami": bool(p.get("tsunami"))})
     except Exception as e:
         errors.append(f"USGS: {e}")
-    try:
-        q = "(war OR conflict OR crisis OR attack OR protest OR coup OR ceasefire OR earthquake OR flood)"
-        d = fetch_json("https://api.gdeltproject.org/api/v2/doc/doc?query=" + urllib.request.quote(q)
-                       + "&mode=ArtList&maxrecords=60&format=json&timespan=24h&sort=DateDesc", timeout=40)
+    # GDELT DOC com circuit breaker persistente: se estiver limitado,
+    # servem-se as manchetes stale e o footer mostra a idade, sem erro.
+    gdelt = GdeltDoc(state.setdefault("gdelt_doc", {}))
+    q = "(war OR conflict OR crisis OR attack OR protest OR coup OR ceasefire OR earthquake OR flood)"
+    d = gdelt.get("https://api.gdeltproject.org/api/v2/doc/doc?query=" + urllib.request.quote(q)
+                  + "&mode=ArtList&maxrecords=60&format=json&timespan=24h&sort=DateDesc")
+    if d:
         seen = set()
         for a in d.get("articles", []):
             t = (a.get("title") or "").strip()
@@ -44,8 +48,10 @@ def collect():
                 seen.add(t.lower())
                 news.append({"title": t, "url": a.get("url"), "domain": a.get("domain"),
                              "country": a.get("sourcecountry") or "", "cat": categorize(t)})
-    except Exception as e:
-        errors.append(f"GDELT: {e}")
+        if news:
+            state["news_fetched"] = time.time()
+    if not news and state.get("news") and time.time() - (state.get("news_fetched") or 0) < 12 * 3600:
+        news = state["news"]  # stale GDELT vale mais que RSS genérico
     if len(news) < 10:
         for feed, domain in [("https://www.aljazeera.com/xml/rss/all.xml", "aljazeera.com"),
                              ("https://news.un.org/feed/subscribe/en/news/all/rss.xml", "news.un.org"),
@@ -110,13 +116,12 @@ def collect():
     # Manchetes de conflito dos últimos 30 dias (GDELT timelinevolraw):
     # quota de artigos de conflito no total monitorizado, não só o dia atual.
     nc30 = state.get("news_conflict_30d") or {}
-    if time.time() - nc30.get("fetched", 0) > 6 * 3600:
+    if time.time() - nc30.get("fetched", 0) > 6 * 3600 and not gdelt.blocked():
         try:
-            time.sleep(6)  # GDELT limita pedidos seguidos do mesmo IP
             q30 = "(war OR conflict OR attack OR invasion OR ceasefire)"
-            d30 = fetch_json("https://api.gdeltproject.org/api/v2/doc/doc?query="
-                             + urllib.request.quote(q30)
-                             + "&mode=timelinevolraw&timespan=30d&format=json", timeout=40)
+            d30 = gdelt.get("https://api.gdeltproject.org/api/v2/doc/doc?query="
+                            + urllib.request.quote(q30)
+                            + "&mode=timelinevolraw&timespan=30d&format=json") or {}
             rows = (d30.get("timeline") or [{}])[0].get("data") or []
             tot = sum(r.get("value") or 0 for r in rows)
             norm = sum(r.get("norm") or 0 for r in rows)
@@ -127,8 +132,8 @@ def collect():
                 nc30 = {"fetched": time.time(), "articles": tot, "days": len(rows),
                         "share": round(tot / norm * 100, 2),
                         "share7": round(tot7 / norm7 * 100, 2)}
-        except Exception as e:
-            errors.append(f"GDELT 30d: {e}")
+        except Exception:
+            pass  # stale de 30 dias serve; o breaker trata da pausa
     extra = collect_extra(errors)
     if nc30:
         # Persistir (ou manter) a quota de 30 dias no estado; sem isto,
@@ -262,6 +267,7 @@ def collect():
                 tracks[a["hex"]] = [pt for pt in pts if now_ts - pt[2] < 21600][-80:]
         state["mil_tracks"] = {k: v for k, v in tracks.items() if v and now_ts - v[-1][2] < 21600}
         state.pop("ukraine_front", None)
+        state["gdelt_status"] = gdelt.status()
         state["errors"] = errors
         hist = state.get("history") or []
         hist.append({"t": datetime.now(timezone.utc).isoformat(), "index": index, "v": 2})
