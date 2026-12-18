@@ -1041,7 +1041,7 @@ async function load(){
  document.getElementById('offers-list').innerHTML=(off.top||[]).map((o,i)=>
   `<li>${i+1}. <b>${esc(o.entity)}</b> ${esc(o.offer)}<br><span class="small">${o.kwh.toLocaleString('pt-PT')} €/kWh · potência ${o.pot_day.toLocaleString('pt-PT')} €/dia · estimativa <b>${o.annual.toLocaleString('pt-PT')} €/ano</b>${o.extra_services?' · com serviços extra':''}</span></li>`).join('')
   +(off.count?`<li class="small">${off.count} ofertas avaliadas · mediana ${off.median_annual.toLocaleString('pt-PT')} €/ano · perfil ${esc(off.profile)}</li>`:'<li>A recolher ofertas…</li>');
- const gs=d.gdelt_status||{};const gnote=gs.state==='limitado'?('> GDELT limitado (429): manchetes em cache'+(d.news_fetched?(' de há '+Math.max(1,Math.round((Date.now()/1000-d.news_fetched)/60))+' min'):'')+', nova tentativa '+new Date(gs.retry_at*1000).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'})):'';
+ const gs=d.gdelt_status||{};const gnote=gs.state==='limitado'?('> GDELT em pausa (429): manchetes '+(d.news_source==='rss'?'via RSS':('em cache'+(d.news_fetched?(' de há '+Math.max(1,Math.round((Date.now()/1000-d.news_fetched)/60))+' min'):'')))+', nova tentativa '+new Date(gs.retry_at*1000).toLocaleString('pt-PT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})):'';
  const cleanErr=e=>/Invalid \\escape|Expecting |line \d+ column|Traceback|HTTP Error|URLError|timed out|\[Errno/i.test(e)?((e.split(':')[0]||'Fonte').trim()+': resposta inválida ou indisponível'):e;
  document.getElementById('errors').textContent=[d.errors.length?('> fontes com falha: '+d.errors.map(cleanErr).join(' · ')):'',gnote].filter(Boolean).join(' · ');
 }

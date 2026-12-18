@@ -5,9 +5,11 @@ poucos pedidos quando o IP está assinalado. Sem travão, cada recolha de
 30 em 30 min voltava a bater e o 429 aparecia como erro permanente no
 footer, mesmo havendo manchetes em cache. Este cliente:
 
-- serializa pedidos com intervalo mínimo de 6 s;
+- serializa pedidos com intervalo mínimo de 15 s;
 - após 429 (ou 5xx), abre o circuit breaker com backoff exponencial
-  (30 min -> 1 h -> 2 h -> teto 4 h, com jitter) e respeita Retry-After;
+  longo (2 h -> 4 h -> 8 h -> 16 h -> teto 24 h, com jitter) e respeita
+  Retry-After: sondar de poucas em poucas horas mantinha o IP assinalado
+  (18-12-2026: 5 falhas seguidas, cache com 612 min);
 - o estado do breaker vive em state["gdelt_doc"] e persiste no cache,
   por isso um reinício do contentor não volta a martelar;
 - enquanto bloqueado, devolve None sem tocar na rede: quem chama serve
@@ -20,9 +22,9 @@ import urllib.error
 
 from .fetch import fetch_json
 
-MIN_GAP = 6.0            # segundos entre pedidos DOC
-BASE_PAUSE = 30 * 60     # primeira pausa após 429
-MAX_PAUSE = 4 * 3600     # teto do backoff
+MIN_GAP = 15.0           # segundos entre pedidos DOC
+BASE_PAUSE = 2 * 3600    # primeira pausa após 429
+MAX_PAUSE = 24 * 3600    # teto do backoff
 
 
 class GdeltDoc:

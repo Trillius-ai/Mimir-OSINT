@@ -17,7 +17,7 @@ from .forecast import update_forecasts
 from .gdelt import GdeltDoc
 from .history import FORMULA_VERSION, append_history, build_entry
 from .military import hot_baseline, military_points, stats_from_display
-from .news import categorize
+from .news import RSS_FEEDS, categorize, merge_news, parse_rss
 from .signals import update_signals
 from .state import lock, state
 from .validate import validate_state
@@ -42,39 +42,43 @@ def collect():
                            "url": p["url"], "tsunami": bool(p.get("tsunami"))})
     except Exception as e:
         errors.append(f"USGS: {e}")
-    # GDELT DOC com circuit breaker persistente: se estiver limitado,
-    # servem-se as manchetes stale e o footer mostra a idade, sem erro.
+    # GDELT DOC com circuit breaker persistente e pedidos raros:
+    # manchetes no máximo de 2 em 2 h (antes: cada recolha de 30 min,
+    # ~48/dia, o que mantinha o IP assinalado com 429). Enquanto
+    # limitado, RSS é a fonte primária e o stale GDELT só preenche.
     gdelt = GdeltDoc(state.setdefault("gdelt_doc", {}))
-    q = "(war OR conflict OR crisis OR attack OR protest OR coup OR ceasefire OR earthquake OR flood)"
-    d = gdelt.get("https://api.gdeltproject.org/api/v2/doc/doc?query=" + urllib.request.quote(q)
-                  + "&mode=ArtList&maxrecords=60&format=json&timespan=24h&sort=DateDesc")
-    if d:
-        seen = set()
-        for a in d.get("articles", []):
-            t = (a.get("title") or "").strip()
-            if t and t.lower() not in seen:
-                seen.add(t.lower())
-                news.append({"title": t, "url": a.get("url"), "domain": a.get("domain"),
-                             "country": a.get("sourcecountry") or "", "cat": categorize(t)})
-        if news:
-            state["news_fetched"] = time.time()
-    if not news and state.get("news") and time.time() - (state.get("news_fetched") or 0) < 12 * 3600:
-        news = state["news"]  # stale GDELT vale mais que RSS genérico
-    if len(news) < 10:
-        for feed, domain in [("https://www.aljazeera.com/xml/rss/all.xml", "aljazeera.com"),
-                             ("https://news.un.org/feed/subscribe/en/news/all/rss.xml", "news.un.org"),
-                             ("https://feeds.bbci.co.uk/news/world/rss.xml", "bbc.com")]:
+    stale = state.get("news") or []
+    stale_age = time.time() - (state.get("news_fetched") or 0)
+    gdelt_used = False
+    if not gdelt.blocked() and stale_age > 2 * 3600:
+        gdelt_used = True
+        q = "(war OR conflict OR crisis OR attack OR protest OR coup OR ceasefire OR earthquake OR flood)"
+        d = gdelt.get("https://api.gdeltproject.org/api/v2/doc/doc?query=" + urllib.request.quote(q)
+                      + "&mode=ArtList&maxrecords=60&format=json&timespan=24h&sort=DateDesc")
+        if d:
+            seen = set()
+            for a in d.get("articles", []):
+                t = (a.get("title") or "").strip()
+                if t and t.lower() not in seen:
+                    seen.add(t.lower())
+                    news.append({"title": t, "url": a.get("url"), "domain": a.get("domain"),
+                                 "country": a.get("sourcecountry") or "", "cat": categorize(t)})
+            if news:
+                state["news_fetched"] = time.time()
+                state["news_source"] = "gdelt"
+    if not news and (gdelt.blocked() or stale_age > 2 * 3600):
+        rss = []
+        for feed, domain in RSS_FEEDS:
             try:
-                xml = fetch(feed, timeout=20)
-                for item in re.findall(r"<item>(.*?)</item>", xml, re.S)[:20]:
-                    t = re.search(r"<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>", item, re.S)
-                    link = re.search(r"<link>(.*?)</link>", item, re.S)
-                    if t and link:
-                        title = re.sub(r"<[^>]+>", "", t.group(1)).strip()
-                        news.append({"title": title, "url": link.group(1).strip(),
-                                     "domain": domain, "country": "", "cat": categorize(title)})
+                rss += parse_rss(fetch(feed, timeout=20), domain)
             except Exception as e:
                 errors.append(f"RSS {domain}: {e}")
+        if rss:
+            news = merge_news(rss, stale if stale_age < 24 * 3600 else [])
+            state["news_source"] = "rss"
+    if not news and stale and stale_age < 24 * 3600:
+        news = stale
+        state["news_source"] = "cache"
     news = score_news(news[:60])
     try:
         xml = fetch("https://www.gdacs.org/xml/rss.xml", timeout=25)
@@ -130,7 +134,7 @@ def collect():
     # Manchetes de conflito dos últimos 30 dias (GDELT timelinevolraw):
     # quota de artigos de conflito no total monitorizado, não só o dia atual.
     nc30 = state.get("news_conflict_30d") or {}
-    if time.time() - nc30.get("fetched", 0) > 6 * 3600 and not gdelt.blocked():
+    if time.time() - nc30.get("fetched", 0) > 24 * 3600 and not gdelt.blocked() and not gdelt_used:
         try:
             q30 = "(war OR conflict OR attack OR invasion OR ceasefire)"
             d30 = gdelt.get("https://api.gdeltproject.org/api/v2/doc/doc?query="

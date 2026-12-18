@@ -67,11 +67,11 @@ def test_backoff_exponencial_com_teto():
 
 def test_retry_after_respeitado():
     def fetch(url, timeout=40):
-        raise http_error(429, retry_after=7200)
+        raise http_error(429, retry_after=90000)
 
     client, clock = make(fetch)
     client.get("u")
-    assert client.meta["blocked_until"] - clock.t == 7200
+    assert client.meta["blocked_until"] - clock.t == 90000
 
 
 def test_espacamento_minimo_entre_pedidos():
