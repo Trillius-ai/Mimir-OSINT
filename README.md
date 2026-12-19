@@ -533,3 +533,27 @@ Ainda pendentes de validação/implementação: migração completa dos eventos 
 artigos para SQLite/FTS, calibração longitudinal, métricas fundiárias verificadas,
 alertas configuráveis, expansão de fontes com licença validada, proteção de
 branch, registry multi-arch e deployment Compose de ambos os serviços.
+
+### Fase 3: comparação de catálogos sísmicos e contexto humanitário
+
+- USGS e EMSC (Seismic Portal): comparação entre os dois lotes da recolha
+  atual, sem pedidos adicionais. O novo painel de desastres indica os
+  catálogos disponíveis e apresenta correspondências **possíveis** (diferenças
+  até 45 segundos, 60 km e 0,6 de magnitude). Apenas pares mutuamente
+  únicos são apresentados. Eventos ambíguos ficam sem associação; não se
+  declara independência das fontes, nem se altera o cálculo histórico do
+  índice de tensão. A amostra é limitada a 40 registos USGS e 20 EMSC;
+  ausência de par não significa que o evento não exista. O indicador de
+  tsunami USGS não substitui avisos oficiais.
+- Eurostat: [migr_asyappctza](https://ec.europa.eu/eurostat/databrowser/view/migr_asyappctza/default/table)
+  — pedidos de asilo pela primeira vez, anuais, Portugal e UE27, sem
+  desagregação demográfica. Um pedido diário à API Statistics; preserva o
+  ano e os indicadores estatísticos da fonte. Em caso de erro a recolha
+  fica marcada indisponível e os dados anteriores continuam identificados
+  como cache.
+- World Bank WDI: [SM.POP.REFG](https://data.worldbank.org/indicator/SM.POP.REFG),
+  população refugiada por país de asilo, indicador anual adicional. Stocks
+  e pedidos de asilo têm conceitos diferentes; não são somados, não medem
+  deslocações em tempo real e não alimentam o índice de risco.
+- Sem chaves de API, novas dependências ou migrações de base de dados.
+  Validar os endpoints reais a partir do servidor antes de ativar em produção.

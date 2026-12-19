@@ -40,6 +40,7 @@ body.modal-open{overflow:hidden}
 .stat b{display:block;font-size:26px;color:var(--acc);text-shadow:0 0 10px rgba(0,255,136,.5)}
 .stat span{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:1px}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+#panel-desastres>.grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:6px;padding:16px;min-width:0;box-shadow:0 0 18px rgba(0,255,136,.06)}
 .card h2{font-size:13px;margin:0 0 12px;color:var(--cyan);letter-spacing:2px;text-transform:uppercase}
 .card h2::before{content:"▸ ";color:var(--acc)}
@@ -63,7 +64,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 @media (max-width:1000px){.grid{grid-template-columns:repeat(2,1fr)}.span3{grid-column:span 2}}
 @media (max-width:640px){
  body{padding:0 9px 26px}h1{font-size:16px}
- .grid{grid-template-columns:1fr}.span2,.span3{grid-column:span 1}
+ .grid,#panel-desastres>.grid{grid-template-columns:1fr}.span2,.span3{grid-column:span 1}
  .stats{grid-template-columns:repeat(2,1fr)}.big{font-size:48px}
  .tabs button{padding:11px 12px;font-size:12px}.refresh{width:100%}
  li{font-size:14px}
@@ -159,7 +160,8 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
  #panel-geral #emergency ul{columns:2;column-gap:1.4rem}
  #panel-geral #emergency li{break-inside:avoid;font-size:.85rem}
  #panel-geral #warlist{overflow-y:auto}
- #panel-desastres>.grid,#panel-ciber>.grid{grid-template-rows:minmax(0,1fr)}
+ #panel-desastres>.grid{grid-template-rows:repeat(2,minmax(0,1fr))}
+ #panel-ciber>.grid{grid-template-rows:minmax(0,1fr)}
  #panel-ciber>.grid{grid-template-columns:repeat(2,minmax(0,1fr))}
  #panel-mercados>.grid{grid-template-rows:minmax(0,1fr) minmax(0,1.4fr)}
  #panel-mercados>.grid>.card:nth-child(5){grid-column:span 1}
@@ -297,6 +299,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <div class="card"><h2>Sismos M4.5+ // USGS</h2><ul id="quakes"></ul></div>
 <div class="card"><h2>Alertas // GDACS</h2><ul id="alerts"></ul></div>
 <div class="card"><h2>Eventos naturais // NASA EONET</h2><ul id="events"></ul></div>
+<div class="card"><h2 id="seismic-title">Comparação de sismos // USGS e EMSC</h2><p class="small" id="seismic-status"></p><ul id="seismic-matches"></ul></div>
 </div></section>
 
 <section class="panel" id="panel-mercados">
@@ -1116,9 +1119,24 @@ function renderNews(skipTr){
 function exportReport(){
  if(!DATA)return;
  const report={updated:DATA.updated,quality:DATA.quality,tension:DATA.tension,news:DATA.news,
- socioeconomic:DATA.socioeconomic,intelligence:DATA.intelligence};
+ socioeconomic:DATA.socioeconomic,intelligence:DATA.intelligence,seismic_comparison:DATA.seismic_comparison};
  const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
  const a=document.createElement('a');a.href=url;a.download='mimir-report.json';a.click();URL.revokeObjectURL(url);
+}
+function renderSeismic(d){
+ const c=d.seismic_comparison||{}, sources=c.sources||{}, counts=c.counts||{};
+ document.getElementById('seismic-title').textContent=L('Comparação de sismos // USGS e EMSC','Earthquake comparison // USGS and EMSC');
+ const age=c.observed?Date.now()-Date.parse(c.observed):Infinity;
+ const cached=d.offline||!Number.isFinite(age)||age>3600000;
+ const sourceStatus=name=>name+': '+(sources[name]==='ok'?((counts[name]??'—')+' '+L('registos','records')):L('indisponível','unavailable'));
+ document.getElementById('seismic-status').textContent=sourceStatus('USGS')+' · '+sourceStatus('EMSC')+' · '+(c.observed?rel(c.observed):'—')+
+  (cached?' · '+L('dados não atuais','not current'):'')+' · '+L('Correspondências possíveis, não confirmação independente.','Possible matches, not independent confirmation.')+
+  ' '+L('Casos ambíguos excluídos: ','Ambiguous cases excluded: ')+(c.ambiguous??'—');
+ document.getElementById('seismic-matches').innerHTML=(c.matches||[]).map(m=>{
+  const a=m.usgs,b=m.emsc,x=m.difference;
+  return '<li><a href="'+safeHref(a.url)+'" target="_blank" rel="noopener">USGS M'+esc(a.mag)+'</a> · <a href="'+safeHref(b.url)+'" target="_blank" rel="noopener">EMSC M'+esc(b.mag)+'</a> — '+esc(a.place)+
+   ' <span class="small">Δ '+esc(x.km)+' km / '+esc(x.seconds)+' s / M'+esc(x.magnitude)+'</span></li>';
+ }).join('')||'<li>'+L('Sem correspondências disponíveis.','No matches available.')+'</li>';
 }
 function renderContext(d){
  const ai=d.intelligence||{};
@@ -1134,13 +1152,19 @@ function renderContext(d){
  const analysis=ai.status==='experimental'&&ai.evidence_key?'<li><b>'+L('Alegações reportadas','Reported claims')+'</b><ul>'+refs(ai.claims)+'</ul></li><li><b>'+L('Incertezas','Uncertainties')+'</b><ul>'+refs(ai.uncertainties)+'</ul></li>':'';
  document.getElementById('ai-evidence').innerHTML=analysis+items.map(n=>'<li>['+esc(n.id)+'] — <a href="'+safeHref(n.url)+'" target="_blank" rel="noopener">'+esc(n.title)+'</a> ['+esc(n.domain)+']</li>').join('');
  document.getElementById('context-label').textContent=L('Contexto socioeconómico (dados anuais)','Socioeconomic context (annual data)');
- document.getElementById('context-data').innerHTML=Object.values(d.socioeconomic||{}).flatMap(g=>(g.rows||[]).map(r=>'<li><a href="'+safeHref(r.url)+'" target="_blank" rel="noopener">'+esc(r.name)+'</a> · '+esc(r.region)+' · '+esc(r.year)+': '+esc(Number(r.value).toLocaleString(LOC()))+' '+esc(r.unit)+(g.status!=='ok'?' · '+L('cache','cached'):'')+'</li>')).join('');
+ document.getElementById('context-data').innerHTML=Object.entries(d.socioeconomic||{}).flatMap(([key,g])=>{
+  const age=g.fetched?Date.now()-Date.parse(g.fetched):Infinity;
+  const cached=d.offline||g.status!=='ok'||!Number.isFinite(age)||age>172800000;
+  if(!(g.rows||[]).length)return ['<li>'+esc(key)+' · '+L('fonte indisponível','source unavailable')+'</li>'];
+  return g.rows.map(r=>'<li><a href="'+safeHref(r.url)+'" target="_blank" rel="noopener">'+esc(r.name)+'</a> · '+esc(r.source||'')+' · '+esc(r.region)+' · '+esc(r.year)+': '+esc(Number(r.value).toLocaleString(LOC()))+' '+esc(r.unit)+
+   (r.flag?' · '+L('nota estatística: ','statistical flag: ')+esc(r.flag):'')+(cached?' · '+L('cache','cached'):'')+'</li>');
+ }).join('')+'<li class="small">'+L('Stocks e pedidos anuais são medidas diferentes; não são chegadas em tempo real nem entram no índice de tensão.','Annual stocks and applications are different measures; neither is real-time arrivals or part of the tension index.')+'</li>';
  document.getElementById('export-report').textContent=L('Exportar relatório JSON','Export JSON report');
 }
 async function load(){
  try{DATA=await (await fetch('/api')).json();}catch(e){document.getElementById('sub').textContent=L('> sem ligação ao servidor. A tentar outra vez…','> no connection to the server. Retrying…');return;}
  const d=DATA;
- renderContext(d);
+ renderContext(d);renderSeismic(d);
  document.getElementById('sub').textContent=`> ${L('atualizado','updated')} ${rel(d.updated)} · ${d.updated?new Date(d.updated).toLocaleString(LOC()):'—'} · ${L('fontes públicas · recolha de 30 em 30 min','public sources · collected every 30 min')}`;
  if(d.quality){document.getElementById('sub').textContent+=' · '+L('Cobertura de dados','Data coverage')+' '+d.quality.coverage+'%'+(d.quality.provisional?' · '+L('Índice provisório','Provisional index'):'');}
  if(d.offline)document.getElementById("sub").textContent+=" · "+L("OFFLINE — dados em cache","OFFLINE — cached data");
