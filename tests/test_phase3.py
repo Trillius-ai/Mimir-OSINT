@@ -3,7 +3,7 @@ import unittest
 from datetime import datetime, timezone
 
 from osint_mundo.context import parse_indicator
-from osint_mundo.humanitarian import FILTERS, parse_asylum
+from osint_mundo.humanitarian import API, FILTERS, parse_asylum
 from osint_mundo.seismic import compare_catalogues, parse_catalog
 
 NOW = datetime(2026, 12, 19, 12, tzinfo=timezone.utc)
@@ -87,6 +87,12 @@ class SeismicTests(unittest.TestCase):
 
 
 class HumanitarianTests(unittest.TestCase):
+    def test_eurostat_applicant_dimension(self):
+        # Live API dimension is applicant=FRST; asyl_app/FST_APP returns no cube.
+        self.assertEqual(FILTERS["applicant"], "FRST")
+        self.assertIn("&applicant=FRST&", API)
+        self.assertNotIn("asyl_app", API)
+
     def test_latest_by_region_zero_and_flags(self):
         rows = {r["region"]: r for r in parse_asylum(eurostat())}
         self.assertEqual(rows["PRT"]["value"], 0)

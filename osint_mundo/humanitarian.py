@@ -9,11 +9,11 @@ DATA_URL = "https://ec.europa.eu/eurostat/databrowser/view/" + DATASET + "/defau
 # Explicitly select totals for demographic dimensions; first-time applicants
 # only. National and EU totals are kept separate, never added together.
 FILTERS = {"freq": "A", "unit": "PER", "citizen": "TOTAL", "sex": "T",
-           "age": "TOTAL", "asyl_app": "FST_APP"}
+           "age": "TOTAL", "applicant": "FRST"}
 REGIONS = {"PT": "PRT", "EU27_2020": "EUU"}
 API = ("https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/"
        + DATASET + "?lang=EN&freq=A&unit=PER&citizen=TOTAL&sex=T&age=TOTAL"
-       "&asyl_app=FST_APP&geo=PT&geo=EU27_2020&lastTimePeriod=5")
+       "&applicant=FRST&geo=PT&geo=EU27_2020&lastTimePeriod=5")
 
 
 def _codes(dimension, size):
