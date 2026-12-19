@@ -19,11 +19,12 @@ from .history import FORMULA_VERSION, append_history, build_entry
 from .intelligence import invalidate_intelligence
 from .military import hot_baseline, military_points, stats_from_display
 from .news import RSS_FEEDS, categorize, merge_news, parse_rss, prune_cached_news, safe_url
+from .notices import update_notices
 from .quality import apply_quality
 from .seismic import compare_catalogues, parse_catalog
 from .signals import update_signals
 from .state import lock, state
-from .storage import record_snapshot, save_cache
+from .storage import read_forecast_archive, record_snapshot, save_cache
 from .validate import validate_state
 from .war import collect_war
 from .weather import collect_weather
@@ -38,9 +39,21 @@ def collect():
     # histórico: componente calculado sem a fonte é stale/em falta, mesmo
     # que o estado continue a mostrar os dados antigos.
     fetched_ok = set()
+    quake_complete = None
+    quake_observed_at = None
+    forecast_quakes = []
     try:
         d = fetch_json("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson")
-        quakes = parse_catalog(d, "USGS", 40)
+        forecast_quakes = parse_catalog(d, "USGS", 1000)
+        quakes = parse_catalog(d, "USGS", 40) if len(d["features"]) > 40 else list(forecast_quakes)
+        fetched_at = datetime.now(timezone.utc)
+        try:
+            generated = datetime.fromtimestamp(d["metadata"]["generated"] / 1000, timezone.utc)
+            fresh_feed = timedelta(0) <= fetched_at - generated <= timedelta(hours=2)
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+            generated, fresh_feed = fetched_at, False
+        quake_observed_at = (generated if fresh_feed else fetched_at).isoformat()
+        quake_complete = fresh_feed and len(d["features"]) == len(forecast_quakes)
         fetched_ok.add("quakes")
     except Exception as e:
         errors.append(f"USGS: {e}")
@@ -379,7 +392,9 @@ def collect():
         entry["coverage"] = quality["coverage"]
         append_history(state, entry)
         update_signals(datetime.now(timezone.utc), index, news, markets)
-        update_forecasts(datetime.now(timezone.utc), index, news, quakes, war24, quality=quality)
+        update_forecasts(datetime.now(timezone.utc), index, news, forecast_quakes, war24, quality=quality,
+                         quake_complete=quake_complete, quake_observed_at=quake_observed_at)
+        state["analytical_notices"] = update_notices(state["history"], state.get("analytical_notices"))
         state["updated"] = datetime.now(timezone.utc).isoformat()
         # Validação de precisão/atualidade, não-fatal: fica em
         # state["validation"] e os erros graves juntam-se a errors.
@@ -394,10 +409,13 @@ def collect():
             errors.append(f"Validação: {e}")
             state["errors"] = [friendly_error(e) for e in errors]
         try:
-            save_cache(CACHE_FILE, state)
-            record_snapshot(CACHE_FILE, state)
+            state["forecast_calibration"] = record_snapshot(CACHE_FILE, state)
         except Exception:
-            logger.exception("Falha ao persistir recolha")
+            logger.exception("Falha ao persistir histórico SQLite")
+        try:
+            save_cache(CACHE_FILE, state)
+        except Exception:
+            logger.exception("Falha ao persistir cache")
 
 
 def loop():
@@ -408,6 +426,18 @@ def loop():
         pass
     except Exception:
         logger.exception("Falha ao carregar cache")
+    try:
+        # Recover recent issuances and terminal results even after a crash
+        # between the database commit and the compatibility-cache write.
+        cached = {f["id"]: f for f in state.get("forecasts") or []}
+        for saved in read_forecast_archive(CACHE_FILE, 400):
+            current = cached.get(saved["id"])
+            if (not current or saved.get("outcome") is not None or saved.get("indeterminate")
+                    or not (current.get("outcome") is not None or current.get("indeterminate"))):
+                cached[saved["id"]] = saved
+        state["forecasts"] = sorted(cached.values(), key=lambda f: f.get("created") or "")[-400:]
+    except Exception:
+        logger.exception("Falha ao recuperar previsões")
     try:
         backfill()
     except Exception:

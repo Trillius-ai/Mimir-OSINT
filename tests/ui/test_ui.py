@@ -448,3 +448,21 @@ def test_comparacao_sismica_responsiva(page_factory, nome):
     assert "não confirmação independente" in page.locator("#seismic-status").inner_text()
     assert _overflow_x(page) <= 1
     assert not errors, errors
+
+
+def test_forecast_calibration_and_analytical_notices(page_factory):
+    page, errors = page_factory(VIEWPORTS["desktop"][0])
+    page.click('button[data-tab="previsoes"]')
+    page.evaluate("""() => renderForecastReview({
+        forecast_calibration: {model_version: 2, groups: {
+            sismo7: {resolved: 2, brier: .09, baseline: .25, indeterminate: 1, sample: 'limited'}
+        }},
+        analytical_notices: {observed: new Date().toISOString(), comparison_available: false,
+            events: [{kind: 'coverage', status: 'active', coverage: 65, time: new Date().toISOString()}]}
+    })""")
+    assert "65%" in page.locator("#analytical-notices").inner_text()
+    assert "Não são alertas oficiais" in page.locator("#notices-status").inner_text()
+    page.locator("#calibration-title").click()
+    assert "amostra reduzida" in page.locator("#calibration-groups").inner_text()
+    assert page.locator("#forecast-archive").get_attribute("href") == "/api/forecasts"
+    assert not errors, errors

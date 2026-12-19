@@ -129,3 +129,18 @@ def test_pagina_i18n_ingles(server):
                    "L('fontes com falha: ','failing sources: ')",
                    "'percentil','percentile'"):
         assert needle in html, needle
+
+
+def test_forecast_archive_endpoint(server, monkeypatch, tmp_path):
+    from osint_mundo import server as server_mod
+    from osint_mundo.storage import record_snapshot
+
+    cache = tmp_path / "cache.json"
+    monkeypatch.setattr(server_mod, "CACHE_FILE", str(cache))
+    status, _, body = _get(server + "/api/forecasts")
+    assert status == 200 and json.loads(body) == []
+    f = {"id": "test-2026-12-19", "created": "2026-12-19T00:00:00+00:00",
+         "prob": .5, "baseline": .5, "outcome": None}
+    record_snapshot(cache, {"forecasts": [f]})
+    status, _, body = _get(server + "/api/forecasts")
+    assert status == 200 and json.loads(body) == [f]

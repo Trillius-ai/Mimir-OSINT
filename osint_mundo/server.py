@@ -9,7 +9,7 @@ from pathlib import Path
 from .config import CACHE_FILE, PORT, TRANSLATOR_URL
 from .history import slim_history
 from .state import lock, state
-from .storage import read_history
+from .storage import read_forecast_archive, read_history
 from .validate import health_report
 
 PAGE = (Path(__file__).parent / "templates" / "index.html").read_text(encoding="utf-8")
@@ -43,6 +43,14 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/live":
             body = b'{"status":"ok"}'
             self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+        elif self.path == "/api/forecasts":
+            try:
+                body = json.dumps(read_forecast_archive(CACHE_FILE, 5000)).encode()
+                self.send_response(200)
+            except Exception:
+                body = b'{"error":"forecast archive unavailable"}'
+                self.send_response(503)
             self.send_header("Content-Type", "application/json")
         elif self.path == "/api/history":
             try:
