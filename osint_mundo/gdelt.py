@@ -7,9 +7,10 @@ footer, mesmo havendo manchetes em cache. Este cliente:
 
 - serializa pedidos com intervalo mínimo de 15 s;
 - após 429 (ou 5xx), abre o circuit breaker com backoff exponencial
-  longo (2 h -> 4 h -> 8 h -> 16 h -> teto 24 h, com jitter) e respeita
-  Retry-After: sondar de poucas em poucas horas mantinha o IP assinalado
-  (18-12-2026: 5 falhas seguidas, cache com 612 min);
+  (1 h -> 2 h -> 4 h -> teto 6 h, jitter dentro do teto) e respeita
+  Retry-After. O teto antigo de 24 h era excessivo: com RSS a cobrir as
+  manchetes, o GDELT é enriquecimento e uma pausa de um dia só adiava a
+  recuperação (19-12-2026: nova tentativa marcada para +28 h);
 - o estado do breaker vive em state["gdelt_doc"] e persiste no cache,
   por isso um reinício do contentor não volta a martelar;
 - enquanto bloqueado, devolve None sem tocar na rede: quem chama serve
@@ -23,8 +24,8 @@ import urllib.error
 from .fetch import fetch_json
 
 MIN_GAP = 15.0           # segundos entre pedidos DOC
-BASE_PAUSE = 2 * 3600    # primeira pausa após 429
-MAX_PAUSE = 24 * 3600    # teto do backoff
+BASE_PAUSE = 3600        # primeira pausa após 429
+MAX_PAUSE = 6 * 3600     # teto do backoff
 
 
 class GdeltDoc:
@@ -38,6 +39,10 @@ class GdeltDoc:
         self._sleep = sleep
         self._jitter = jitter
         self._last_request = 0.0
+        # Pausa legada de versões com teto maior (24 h): encurta para o
+        # teto atual a partir de agora, senão o deploy não desbloqueava.
+        if self.blocked_until > self._clock() + MAX_PAUSE:
+            self.meta["blocked_until"] = self._clock() + MAX_PAUSE
 
     @property
     def blocked_until(self):
@@ -87,8 +92,8 @@ class GdeltDoc:
 
     def _fail(self, retry_after=None):
         failures = (self.meta.get("failures") or 0) + 1
-        pause = min(MAX_PAUSE, BASE_PAUSE * 2 ** (failures - 1))
-        pause += self._jitter(0, pause * 0.1)
+        pause = BASE_PAUSE * 2 ** (failures - 1)
+        pause = min(MAX_PAUSE, pause + self._jitter(0, pause * 0.1))
         if retry_after:
             pause = max(pause, retry_after)
         self.meta.update({"failures": failures,

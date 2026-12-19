@@ -108,3 +108,11 @@ def test_render_page_escapa_url():
     html = render_page('https://x/</script><script>alert(1)')
     assert "</script><script>alert(1)" not in html
     assert "\\u003c/script>" in html
+
+
+def test_pagina_textos_atualizados(server):
+    _, _, body = _get(server + "/")
+    html = body.decode()
+    assert "recolha 30/30 min no Pi" not in html
+    assert "sem ligação ao Pi" not in html
+    assert "corroboration===1?'fonte':'fontes'" in html

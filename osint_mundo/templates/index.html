@@ -494,7 +494,12 @@ async function renderClimate(){
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let DATA=null,CAT='Todas',COUNTRY='',LANG=localStorage.getItem('osint-lang')||'pt';
 const TRCACHE=JSON.parse(localStorage.getItem('osint-tr')||'{}');
-function setLang(v){LANG=v;localStorage.setItem('osint-lang',v);applyLang();if(DATA)renderNews();}
+function setLang(v){LANG=v;localStorage.setItem('osint-lang',v);applyLang();
+ // Trocar de língua invalida o texto mostrado: sem isto, manchetes já
+ // traduzidas para a língua anterior ficavam visíveis (ou o original EN)
+ // quando a nova tradução falhava/demorava.
+ if(DATA)DATA.news.forEach(n=>{delete n._shown;});
+ if(DATA)renderNews();}
 // Interface bilingue: textos estáticos PT/EN conforme a língua preferencial
 const I18N={'Visão geral':'Overview','Manchetes':'Headlines','Desastres':'Disasters','Mercados':'Markets','Cibersegurança':'Cybersecurity','Previsões':'Forecasts','Espaço':'Space','Clima':'Climate',
 'Índice de estabilidade global // tensão':'Global stability index // tension','Mapa mundial de eventos':'World events map',
@@ -525,34 +530,50 @@ function applyLang(){
   close.title=en?'Close options':'Fechar opções';}
 }
 
+let TRGEN=0;
 async function translateTitles(list){
  if(LANG==='orig')return;
- const pending=list.filter(n=>{const k=LANG+':'+n.title;
-  if(TRCACHE[k]&&!/DISTINCT|PLEASE SELECT|MYMEMORY|QUERY LENGTH/i.test(TRCACHE[k])){n._shown=TRCACHE[k];return false;} return true;});
+ const lang=LANG, gen=++TRGEN;
+ const pending=list.filter(n=>{const k=lang+':'+n.title;
+  if(TRCACHE[k]&&!/DISTINCT|PLEASE SELECT|MYMEMORY|QUERY LENGTH/i.test(TRCACHE[k])){n._shown=TRCACHE[k];return false;}
+  delete n._shown;return true;});
  if(!pending.length){renderNews(true);return;}
- let done=0;
+ const configuredTrUrl=__OSINT_TRANSLATOR_URL_JSON__;
+ const trUrl=configuredTrUrl||'http://'+location.hostname+':8091/translate';
+ const fetchT=(url,opts,ms)=>{const c=new AbortController();const id=setTimeout(()=>c.abort(),ms);
+  return fetch(url,{...opts,signal:c.signal}).finally(()=>clearTimeout(id));};
  async function one(n){
+  let t=null;
   try{
-   let t=null;
+   const r=await fetchT(trUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({q:n.title,target:lang})},20000);
+   const j=await r.json();t=j&&j.translatedText;if(j&&j.source===lang)t=n.title;
+  }catch(e){}
+  if(!t){
    try{
-    const configuredTrUrl=__OSINT_TRANSLATOR_URL_JSON__;
-    const trUrl=configuredTrUrl||'http://'+location.hostname+':8091/translate';
-    const r=await fetch(trUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({q:n.title,target:LANG})});
-    const j=await r.json();t=j&&j.translatedText;if(j&&j.source===LANG)t=n.title;
-   }catch(e){}
-   if(!t){
-    const r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(n.title.slice(0,450))+'&langpair=autodetect|'+LANG);
+    const r=await fetchT('https://api.mymemory.translated.net/get?q='+encodeURIComponent(n.title.slice(0,450))+'&langpair=autodetect|'+lang,{},12000);
     const j=await r.json();const tt=j&&j.responseData&&j.responseData.translatedText;
     if(tt&&!/QUERY LENGTH|INVALID|MYMEMORY|DISTINCT|PLEASE SELECT|NO QUERY|TOO MANY/i.test(tt))t=tt;
-   }
-   if(t){TRCACHE[LANG+':'+n.title]=t;n._shown=t;}
-  }catch(e){}
-  if(++done%6===0)renderNews(true); // mostrar à medida que traduz
+   }catch(e){}
+  }
+  if(t&&gen===TRGEN&&LANG===lang){TRCACHE[lang+':'+n.title]=t;n._shown=t;}
+  return !!t;
  }
- const queue=[...pending];
- await Promise.all(Array.from({length:6},async()=>{while(queue.length)await one(queue.shift());}));
+ async function run(items){
+  let done=0;const queue=[...items];const failed=[];
+  await Promise.all(Array.from({length:6},async()=>{while(queue.length){
+   const n=queue.shift();if(!await one(n))failed.push(n);
+   if(gen===TRGEN&&++done%6===0)renderNews(true);}}));
+  return failed;
+ }
+ // Segunda passagem às que falharam (tradutor ocupado/quota momentânea):
+ // sem retry, ficavam no original até ao próximo ciclo de 5 min.
+ let failed=await run(pending);
+ if(failed.length&&gen===TRGEN&&LANG===lang){
+  await new Promise(r=>setTimeout(r,1500));
+  failed=await run(failed);
+ }
  try{localStorage.setItem('osint-tr',JSON.stringify(Object.fromEntries(Object.entries(TRCACHE).slice(-300))));}catch(e){}
- renderNews(true);
+ if(gen===TRGEN)renderNews(true);
 }
 
 
@@ -964,13 +985,13 @@ function renderNews(skipTr){
  document.getElementById('lang').value=LANG;
  const q=(document.getElementById('q').value||'').toLowerCase();
  const list=DATA.news.filter(n=>(CAT==='Todas'||n.cat===CAT)&&(!COUNTRY||n.country===COUNTRY)&&(!q||n.title.toLowerCase().includes(q))).slice(0,40);
- document.getElementById('news').innerHTML=list.map(n=>`<li><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(LANG==='orig'?n.title:(n._shown||n.title))}</a> <span class="small">[${esc(n.cat)} · ${esc(n.domain||'')} ${esc(n.country||'')}]</span> <span style="color:${n.credibility==='corroborada'?'#00ff88':n.credibility==='fonte conhecida'?'#00e5ff':'#ffb300'};font-size:12px">● ${esc(n.credibility||'')}${n.corroboration?` (${n.corroboration} fontes)`:''}</span></li>`).join('')||'<li>Sem manchetes para este filtro.</li>';
+ document.getElementById('news').innerHTML=list.map(n=>`<li><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(LANG==='orig'?n.title:(n._shown||n.title))}</a> <span class="small">[${esc(n.cat)} · ${esc(n.domain||'')} ${esc(n.country||'')}]</span> <span style="color:${n.credibility==='corroborada'?'#00ff88':n.credibility==='fonte conhecida'?'#00e5ff':'#ffb300'};font-size:12px">● ${esc(n.credibility||'')}${n.corroboration?` (${n.corroboration} ${n.corroboration===1?'fonte':'fontes'})`:''}</span></li>`).join('')||'<li>Sem manchetes para este filtro.</li>';
  if(!skipTr&&LANG!=='orig')translateTitles(list);
 }
 async function load(){
- try{DATA=await (await fetch('/api')).json();}catch(e){document.getElementById('sub').textContent='> sem ligação ao Pi. A tentar outra vez…';return;}
+ try{DATA=await (await fetch('/api')).json();}catch(e){document.getElementById('sub').textContent='> sem ligação ao servidor. A tentar outra vez…';return;}
  const d=DATA;
- document.getElementById('sub').textContent=`> atualizado ${rel(d.updated)} · ${d.updated?new Date(d.updated).toLocaleString('pt-PT'):'—'} · fontes públicas · recolha 30/30 min no Pi`;
+ document.getElementById('sub').textContent=`> atualizado ${rel(d.updated)} · ${d.updated?new Date(d.updated).toLocaleString('pt-PT'):'—'} · fontes públicas · recolha de 30 em 30 min`;
  const strong=d.quakes.filter(q=>q.mag>=6).length;
  const red=d.alerts.filter(a=>['orange','red'].includes((a.level||'').toLowerCase())).length;
  const conflict=d.news.filter(n=>n.cat==='Conflito').length;

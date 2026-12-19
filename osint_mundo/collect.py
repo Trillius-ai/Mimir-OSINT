@@ -76,6 +76,10 @@ def collect():
         if rss:
             news = merge_news(rss, stale if stale_age < 24 * 3600 else [])
             state["news_source"] = "rss"
+            # RSS acabou de ser recolhido: sem isto, news_fetched ficava
+            # no último sucesso GDELT e a UI dizia "cache de há 1689 min"
+            # com manchetes frescas (19-12-2026).
+            state["news_fetched"] = time.time()
     if not news and stale and stale_age < 24 * 3600:
         news = stale
         state["news_source"] = "cache"

@@ -9,6 +9,20 @@ from .military import summarize_military
 from .state import state
 
 
+def parse_omie(txt):
+    """Ficheiro marginalpdbc do OMIE -> (preços PT, preços ES) EUR/MWh."""
+    pt, es = [], []
+    for line in txt.splitlines():
+        p = line.strip().rstrip(";").split(";")
+        if len(p) >= 6 and p[0].isdigit():
+            try:
+                es.append(float(p[4]))
+                pt.append(float(p[5]))
+            except ValueError:
+                continue
+    return pt, es
+
+
 def collect_extra(errors):
     """Polymarket, voos militares, IPMA. Devolve dict para o estado."""
     out = {}
@@ -146,23 +160,33 @@ def collect_extra(errors):
         errors.append(f"Asteroides JPL: {e}")
     try:
         # OMIE: preço do mercado diário (EUR/MWh), Espanha e Portugal,
-        # em períodos de 15 minutos, sem registo.
+        # em períodos de 15 minutos, sem registo. O servidor é lento:
+        # timeout curto dava "read operation timed out" recorrente
+        # (19-12-2026). Tenta hoje com timeout longo e outra vez, depois
+        # o ficheiro de ontem; havendo cache, falha silenciosa.
         now = datetime.datetime.now()
-        txt = fetch("https://www.omie.es/en/file-download?parents%5B0%5D=marginalpdbc"
-                    f"&filename=marginalpdbc_{now:%Y%m%d}.1", timeout=20)
-        pt, es = [], []
-        for line in txt.splitlines():
-            p = line.strip().rstrip(";").split(";")
-            if len(p) >= 6 and p[0].isdigit():
-                es.append(float(p[4]))
-                pt.append(float(p[5]))
-        if pt:
-            idx = min(len(pt) - 1, (now.hour * 60 + now.minute) // 15)
-            out["electricity"] = {
-                "pt_now": pt[idx], "es_now": es[idx],
-                "pt_min": min(pt), "pt_max": max(pt),
-                "pt_avg": round(sum(pt) / len(pt), 1), "date": f"{now:%Y-%m-%d}",
-            }
+        elec, last_err = None, None
+        for day in (now, now, now - datetime.timedelta(days=1)):
+            try:
+                txt = fetch("https://www.omie.es/en/file-download?parents%5B0%5D=marginalpdbc"
+                            f"&filename=marginalpdbc_{day:%Y%m%d}.1", timeout=45)
+                pt, es = parse_omie(txt)
+                if pt:
+                    idx = min(len(pt) - 1, (now.hour * 60 + now.minute) // 15) \
+                        if day.date() == now.date() else len(pt) - 1
+                    elec = {
+                        "pt_now": pt[idx], "es_now": es[idx],
+                        "pt_min": min(pt), "pt_max": max(pt),
+                        "pt_avg": round(sum(pt) / len(pt), 1),
+                        "date": f"{day:%Y-%m-%d}",
+                    }
+                    break
+            except Exception as e:
+                last_err = e
+        if elec:
+            out["electricity"] = elec
+        elif not state.get("electricity"):
+            errors.append(f"Eletricidade OMIE: {last_err or 'sem dados'}")
     except Exception as e:
         errors.append(f"Eletricidade OMIE: {e}")
     try:
