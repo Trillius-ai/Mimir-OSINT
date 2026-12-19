@@ -5,11 +5,13 @@ import json
 import math
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from .config import CACHE_FILE, PORT, TRANSLATOR_URL
 from .history import slim_history
+from .search import SearchUnavailable
 from .state import lock, state
-from .storage import read_forecast_archive, read_history
+from .storage import read_forecast_archive, read_history, search_history
 from .validate import health_report
 
 PAGE = (Path(__file__).parent / "templates" / "index.html").read_text(encoding="utf-8")
@@ -50,6 +52,28 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(200)
             except Exception:
                 body = b'{"error":"forecast archive unavailable"}'
+                self.send_response(503)
+            self.send_header("Content-Type", "application/json")
+        elif urlsplit(self.path).path == "/api/search":
+            params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+            try:
+                if any(len(values) != 1 for values in params.values()):
+                    raise ValueError("duplicate parameter")
+                limit = int(params.get("limit", ["20"])[0])
+                offset = int(params.get("offset", ["0"])[0])
+                result = search_history(
+                    CACHE_FILE, params.get("q", [""])[0], limit=limit,
+                    offset=offset, kind=params.get("kind", ["all"])[0])
+                body = json.dumps(result, ensure_ascii=False).encode()
+                self.send_response(200)
+            except (TypeError, ValueError):
+                body = b'{"error":"invalid search parameters"}'
+                self.send_response(400)
+            except SearchUnavailable:
+                body = b'{"error":"search unavailable"}'
+                self.send_response(503)
+            except Exception:
+                body = b'{"error":"search unavailable"}'
                 self.send_response(503)
             self.send_header("Content-Type", "application/json")
         elif self.path == "/api/history":

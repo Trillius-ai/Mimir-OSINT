@@ -144,3 +144,23 @@ def test_forecast_archive_endpoint(server, monkeypatch, tmp_path):
     record_snapshot(cache, {"forecasts": [f]})
     status, _, body = _get(server + "/api/forecasts")
     assert status == 200 and json.loads(body) == [f]
+
+
+def test_archive_search_endpoint(server, monkeypatch, tmp_path):
+    from osint_mundo import server as server_mod
+    from osint_mundo.storage import record_snapshot
+
+    cache = tmp_path / "cache.json"
+    monkeypatch.setattr(server_mod, "CACHE_FILE", str(cache))
+    record_snapshot(cache, {"updated": "2026-12-19T18:00:00+00:00", "news": [{
+        "title": "Ação humanitária em Lisboa", "url": "https://example.com/lisboa",
+        "domain": "example.com", "published": "2026-12-19T18:00:00+00:00"}]})
+    status, _, body = _get(server + "/api/search?q=acao%20lisboa&kind=headline&limit=10")
+    data = json.loads(body)
+    assert status == 200 and data["count"] == 1
+    assert data["results"][0]["title"] == "Ação humanitária em Lisboa"
+    for suffix in ("/api/search", "/api/search?q=%2A%2A%2A",
+                   "/api/search?q=Lisboa&limit=0", "/api/search?q=Lisboa&kind=other",
+                   "/api/search?q=Lisboa&q=Porto"):
+        status, _, body = _get(server + suffix)
+        assert status == 400 and json.loads(body)["error"] == "invalid search parameters"

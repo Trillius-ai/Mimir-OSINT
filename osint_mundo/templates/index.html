@@ -291,6 +291,16 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <details><summary id="ai-label">Análise local experimental</summary><p class="small" id="ai-report"></p><ul id="ai-evidence"></ul></details>
 <details><summary id="context-label">Contexto socioeconómico</summary><ul id="context-data"></ul></details>
 <button class="refresh" id="export-report" onclick="exportReport()">Exportar relatório JSON</button>
+<details id="archive-search"><summary id="archive-search-label">Pesquisa no arquivo</summary>
+<p class="small" id="archive-search-note">Manchetes arquivadas e previsões, com fonte e data. Manchetes continuam não verificadas.</p>
+<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0">
+<input type="search" id="archive-q" maxlength="200" placeholder="> pesquisar arquivo…" onkeydown="if(event.key==='Enter'){event.preventDefault();searchArchive();}">
+<label class="small"><span id="archive-kind-label">Tipo</span> <select id="archive-kind" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit"><option value="all">Tudo</option><option value="headline">Manchetes</option><option value="forecast">Previsões</option></select></label>
+<button class="refresh" id="archive-search-button" type="button" onclick="searchArchive()">[ PESQUISAR ]</button>
+</div>
+<p class="small" id="archive-search-status" aria-live="polite"></p>
+<ul id="archive-results"></ul>
+</details>
 <ul id="news"></ul></div>
 </section>
 
@@ -502,7 +512,7 @@ async function renderClimate(){
 }
 
 function readStorageJSON(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch(e){return fallback;}}
-function safeHref(s){try{const u=new URL(s);return ['http:','https:'].includes(u.protocol)&&!u.username?esc(u.href):'#';}catch(e){return '#';}}
+function safeHref(s){try{const u=new URL(s,location.href);return ['http:','https:'].includes(u.protocol)&&!u.username?esc(u.href):'#';}catch(e){return '#';}}
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let DATA=null,CAT='Todas',COUNTRY='',LANG=localStorage.getItem('osint-lang')||'pt';
 const TRCACHE=readStorageJSON('osint-tr',{})||{};
@@ -565,7 +575,7 @@ function setLang(v){LANG=v;localStorage.setItem('osint-lang',v);applyLang();
 const I18N={'Visão geral':'Overview','Manchetes':'Headlines','Desastres':'Disasters','Mercados':'Markets','Cibersegurança':'Cybersecurity','Previsões':'Forecasts','Espaço':'Space','Clima':'Climate',
 'Índice de estabilidade global // tensão':'Global stability index // tension','Mapa mundial de eventos':'World events map',
 'Conflitos // países com mais eventos':'Conflicts // countries with most events','Conflitos // eventos mais mencionados':'Conflicts // most mentioned events',
-'Manchetes // últimas 24 h':'Headlines // last 24 h','Sismos M4.5+ // USGS':'Earthquakes M4.5+ // USGS','Alertas // GDACS':'Alerts // GDACS',
+'Manchetes // últimas 24 h':'Headlines // last 24 h','Pesquisa no arquivo':'Archive search','Manchetes arquivadas e previsões, com fonte e data. Manchetes continuam não verificadas.':'Archived headlines and forecasts, with source and date. Headlines remain unverified.','Tipo':'Type','Tudo':'All','Manchetes':'Headlines','Previsões':'Forecasts','[ PESQUISAR ]':'[ SEARCH ]','Sismos M4.5+ // USGS':'Earthquakes M4.5+ // USGS','Alertas // GDACS':'Alerts // GDACS',
 'Eventos naturais // NASA EONET':'Natural events // NASA EONET','Mercados e energia':'Markets and energy',
 'Bens essenciais // energia e alimentos':'Essential goods // energy and food','Eletricidade doméstica // ofertas mais baratas':'Household electricity // cheapest offers',
 'Bens essenciais e índices // passado e valor potencial a 120 dias':'Essential goods and indices // past and 120-day potential value',
@@ -631,7 +641,7 @@ function applyLang(){
   while(node=walker.nextNode()){
    const parent=node.parentElement;
    if(!parent||['SCRIPT','STYLE'].includes(parent.tagName))continue;
-   if(parent.closest('#news,#tparts,#tdetail,#sub,#errors,#forecast5,#emergency,#armar-list,#warstats,#wartop,#warlist,#mapinfo'))continue;
+   if(parent.closest('#news,#archive-results,#archive-search-status,#tparts,#tdetail,#sub,#errors,#forecast5,#emergency,#armar-list,#warstats,#wartop,#warlist,#mapinfo'))continue;
    if(node.nodeValue.trim())STATIC_NODES.push([node,node.nodeValue]);
   }
  }
@@ -649,6 +659,8 @@ function applyLang(){
  if(wake)wake.title=en?'Screen anti-sleep':'Anti-suspensão do ecrã';
  const q=document.getElementById('q');
  if(q)q.placeholder=en?'> search headlines…':'> pesquisar manchetes…';
+ const aq=document.getElementById('archive-q');
+ if(aq)aq.placeholder=en?'> search archive…':'> pesquisar arquivo…';
  const fc=document.getElementById('focountry');
  if(fc)fc.placeholder=en?'search country…':'pesquisar país…';
  const fci=document.getElementById('focity');
@@ -1118,6 +1130,28 @@ function renderNews(skipTr){
  }).join('')||'<li>'+L('Sem manchetes para este filtro.','No headlines for this filter.')+'</li>';
  if(!skipTr&&LANG!=='orig')translateTitles(list);
 }
+async function searchArchive(){
+ const input=document.getElementById('archive-q'),status=document.getElementById('archive-search-status'),list=document.getElementById('archive-results');
+ const q=(input.value||'').trim(),kind=document.getElementById('archive-kind').value;
+ if(!q){status.textContent=L('Escreve um termo de pesquisa.','Enter a search term.');list.innerHTML='';return;}
+ status.textContent=L('A pesquisar arquivo…','Searching archive…');list.innerHTML='';
+ try{
+  const r=await fetch('/api/search?q='+encodeURIComponent(q)+'&kind='+encodeURIComponent(kind)+'&limit=20');
+  const data=await r.json();
+  if(!r.ok)throw new Error(data.error||r.status);
+  status.textContent=data.count+' '+L('resultado(s) no arquivo','archive result(s)');
+  list.innerHTML=(data.results||[]).map(item=>{
+   const date=item.timestamp?new Date(item.timestamp).toLocaleString(LOC()):L('sem data','no date');
+   const type=item.kind==='forecast'?L('previsão','forecast'):L('manchete não verificada','unverified headline');
+   const title=item.url?'<a href="'+safeHref(item.url)+'" target="_blank" rel="noopener">'+esc(item.title)+'</a>':esc(item.title);
+   return '<li>'+title+' <span class="small">['+esc(type)+' · '+esc(item.source||'')+' · '+esc(date)+']</span>'+(item.snippet?'<br><span class="small">'+esc(item.snippet)+'</span>':'')+'</li>';
+  }).join('')||'<li>'+L('Sem resultados no arquivo.','No archive results.')+'</li>';
+ }catch(e){
+  status.textContent=L('Pesquisa no arquivo indisponível.','Archive search unavailable.');
+  list.innerHTML='';
+ }
+}
+
 function exportReport(){
  if(!DATA)return;
  const report={updated:DATA.updated,quality:DATA.quality,tension:DATA.tension,news:DATA.news,

@@ -8,6 +8,7 @@ from contextlib import closing
 from pathlib import Path
 
 from .forecast_eval import calibration, finite, timestamp
+from .search import ensure_search_schema, index_snapshot, search_archive
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +37,7 @@ def open_db(path):
     conn.execute("""CREATE TABLE IF NOT EXISTS forecast_archive (
         id TEXT PRIMARY KEY, created TEXT NOT NULL, payload TEXT NOT NULL)""")
     conn.execute("CREATE INDEX IF NOT EXISTS forecast_archive_created ON forecast_archive(created)")
+    ensure_search_schema(conn)
     return conn
 
 
@@ -54,6 +56,16 @@ def record_snapshot(cache, snapshot):
                          (entry["t"], entry.get("v"), entry.get("index"),
                           entry.get("coverage"), json.dumps(entry, ensure_ascii=False)))
         _archive_forecasts(conn, snapshot.get("forecasts") or [])
+        # Search is an auxiliary rebuildable index. A malformed headline or a
+        # runtime without FTS5 must not prevent durable history/forecasts.
+        conn.execute("SAVEPOINT search_index")
+        try:
+            index_snapshot(conn, snapshot)
+        except Exception:
+            conn.execute("ROLLBACK TO search_index")
+            log.exception("Falha ao indexar arquivo pesquisável")
+        finally:
+            conn.execute("RELEASE search_index")
         return calibration([json.loads(r[0]) for r in conn.execute("SELECT payload FROM forecast_archive")])
 
 
@@ -115,3 +127,8 @@ def read_history(cache, limit=500):
         rows = conn.execute("SELECT payload FROM risk_snapshots ORDER BY timestamp DESC LIMIT ?",
                             (min(5000, max(1, limit)),)).fetchall()
     return [json.loads(row[0]) for row in reversed(rows)]
+
+
+def search_history(cache, query, limit=20, offset=0, kind="all"):
+    """Search archived headlines and forecasts; see search.search_archive."""
+    return search_archive(db_path(cache), query, limit=limit, offset=offset, kind=kind)

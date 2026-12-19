@@ -466,3 +466,37 @@ def test_forecast_calibration_and_analytical_notices(page_factory):
     assert "amostra reduzida" in page.locator("#calibration-groups").inner_text()
     assert page.locator("#forecast-archive").get_attribute("href") == "/api/forecasts"
     assert not errors, errors
+
+
+def test_archive_search_ui(page_factory):
+    page, errors = page_factory(VIEWPORTS["desktop"][0])
+    page.click('button[data-tab="noticias"]')
+    page.locator("#archive-search-label").click()
+    page.evaluate("""() => {
+        window.__archiveSearchUrl = null;
+        const originalFetch = window.fetch;
+        window.fetch = (url, options) => {
+            if (String(url).startsWith('/api/search?')) {
+                window.__archiveSearchUrl = String(url);
+                return Promise.resolve(new Response(JSON.stringify({
+                    count: 1,
+                    results: [{
+                        kind: 'headline', title: 'Ação humanitária em Lisboa',
+                        source: 'example.com', url: 'https://example.com/lisboa',
+                        timestamp: new Date().toISOString(), snippet: 'Humanitário Portugal'
+                    }]
+                }), {status: 200, headers: {'Content-Type': 'application/json'}}));
+            }
+            return originalFetch(url, options);
+        };
+    }""")
+    page.fill("#archive-q", "acao lisboa")
+    page.select_option("#archive-kind", "headline")
+    page.click("#archive-search-button")
+    page.wait_for_function("document.querySelector('#archive-results').textContent.includes('Lisboa')")
+    assert "q=acao%20lisboa" in page.evaluate("window.__archiveSearchUrl")
+    assert "kind=headline" in page.evaluate("window.__archiveSearchUrl")
+    assert "manchete não verificada" in page.locator("#archive-results").inner_text()
+    assert page.locator("#archive-results a").get_attribute("href") == "https://example.com/lisboa"
+    assert _overflow_x(page) <= 1
+    assert not errors, errors

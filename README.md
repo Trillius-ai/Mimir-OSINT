@@ -529,8 +529,8 @@ Fontes de referência:
 - https://data.worldbank.org/indicator/SM.POP.TOTL
 - https://docs.ollama.com/api/generate
 
-Ainda pendentes de validação/implementação: migração completa dos eventos e
-artigos para SQLite/FTS, calibração longitudinal, métricas fundiárias verificadas,
+Ainda pendentes de validação/implementação: migração completa dos eventos para
+SQLite, calibração longitudinal, métricas fundiárias verificadas,
 alertas configuráveis, expansão de fontes com licença validada, proteção de
 branch, registry multi-arch e deployment Compose de ambos os serviços.
 
@@ -586,3 +586,26 @@ branch, registry multi-arch e deployment Compose de ambos os serviços.
 - Sem alteração da fórmula de tensão, novas dependências ou APIs pagas.
   A criação da tabela é automática durante a recolha; rollback do código
   não elimina os dados SQLite.
+
+### Fase 5: pesquisa no arquivo com SQLite FTS5
+
+- A recolha arquiva referências rastreáveis de manchetes primárias,
+  alternativas e relacionadas em `search_documents`, com título, fonte, URL,
+  categoria/país quando disponíveis e datas de publicação/observação.
+  Manchetes arquivadas continuam **não verificadas**; presença no arquivo não
+  demonstra confirmação independente.
+- As previsões duráveis de `forecast_archive` também são documentos
+  pesquisáveis e são atualizadas quando surge resultado terminal ou
+  indeterminação. Arquivos existentes são indexados na primeira pesquisa,
+  mesmo antes da recolha seguinte.
+- `search_fts` é um índice FTS5 reconstruível sobre os documentos canónicos.
+  Reconstruir o índice não apaga documentos nem o arquivo de previsões.
+  Ingestão repetida da mesma URL/referência é idempotente.
+- API local: `GET /api/search?q=termos&kind=all|headline|forecast&limit=20&offset=0`.
+  A consulta é limitada a 200 caracteres/12 termos, operadores FTS do
+  utilizador são tratados como texto e os resultados têm paginação
+  determinística, fonte, data, URL e excerto. Sem FTS5 no runtime, o endpoint
+  devolve 503 sem afetar `/api` ou `/health`.
+- A UI inclui pesquisa no arquivo no painel de manchetes, em português e
+  inglês. Sem novas dependências, chaves, custos ou recolha de dados pessoais.
+  Rollback do código não elimina as tabelas aditivas nem os documentos.
