@@ -311,7 +311,8 @@ def collect():
     if mil_age is None or mil_age > 1800 or mil_stats.get("truncated"):
         stale.append("military")
     if "cyber" not in fetched_ok or "ioda" not in extra or any(
-            (_age(cyber_panel.get(key)) or float("inf")) > max_age
+            (cyber_panel.get(key) is None or _age(cyber_panel.get(key)) is None
+             or _age(cyber_panel.get(key)) > max_age)
             for key, max_age in (("sec_fetched", 13*3600), ("ransom_fetched", 13*3600), ("ai_fetched", 48*3600))):
         stale.append("cyber")
     if "space_weather" not in extra or "asteroids" not in extra:
@@ -320,7 +321,7 @@ def collect():
         stale.append("essentials")
     if "air_quality" not in extra or "marine" not in extra:
         stale.append("airsea")
-    parts, quality = apply_quality(parts, stale, state.get("tension") or {})
+    parts, quality = apply_quality(parts, stale, state.get("tension") or {}, state.get("quality"))
     index = round(sum(parts.values()))
     level = "Baixo" if index < 30 else "Moderado" if index < 50 else "Elevado" if index < 70 else "Severo"
     inputs = {

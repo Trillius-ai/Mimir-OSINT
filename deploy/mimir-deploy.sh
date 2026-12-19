@@ -13,10 +13,17 @@ LOG="$BASE/deploy.log"
 DATA="${MIMIR_DATA:-$HOME/osint-mundo/data}"
 CONTAINER="osint-mundo"
 PORT="${MIMIR_PORT:-8090}"
-BIND="${MIMIR_BIND:-127.0.0.1}"
+BIND="${MIMIR_BIND:-}"
 ENV_FILE="${MIMIR_ENV_FILE:-$HOME/osint-mundo/.env}"
 ENV_ARGS=()
-if [ -f "$ENV_FILE" ]; then ENV_ARGS=(--env-file "$ENV_FILE"); fi
+if [ -f "$ENV_FILE" ]; then
+  ENV_ARGS=(--env-file "$ENV_FILE")
+  # docker --env-file only sets container env; extract the host binding separately.
+  if [ -z "$BIND" ]; then
+    BIND=$(sed -n 's/^MIMIR_BIND=//p' "$ENV_FILE" | tail -n 1)
+    BIND=${BIND%$'\r'}
+  fi
+fi
 
 mkdir -p "$BASE"
 log() { echo "$(date -Is) $*" | tee -a "$LOG"; }
@@ -79,6 +86,16 @@ if ! docker build -q -t "osint-mundo:$short" "$STAGING" >>"$LOG" 2>&1; then
   exit 1
 fi
 
+# Preserve the existing published host binding unless explicitly overridden.
+# An existing LAN installation must not suddenly become loopback-only.
+if [ -z "$BIND" ] && docker inspect "$CONTAINER" >/dev/null 2>&1; then
+  BIND=$(docker inspect -f '{{with index .HostConfig.PortBindings "8090/tcp"}}{{(index . 0).HostIp}}{{end}}' "$CONTAINER" 2>/dev/null) || BIND=""
+  if [ -z "$BIND" ]; then BIND="0.0.0.0"; fi
+fi
+BIND="${BIND:-127.0.0.1}"
+# Bracket IPv6 literals for the Docker publish argument.
+if [[ "$BIND" == *:* && "$BIND" != \[*\] ]]; then BIND="[$BIND]"; fi
+
 # Guardar a imagem atual como rollback.
 if docker inspect "$CONTAINER" >/dev/null 2>&1; then
   docker tag "$(docker inspect -f '{{.Image}}' "$CONTAINER")" osint-mundo:previous || true
@@ -87,8 +104,8 @@ fi
 wait_healthy() {
   local i
   for i in $(seq 1 48); do
-    if [ "$(curl -s -m 5 "http://127.0.0.1:$PORT/health" | jq -r '.status // empty' 2>/dev/null)" = "ok" ] \
-       && [ "$(curl -s -o /dev/null -w '%{http_code}' -m 5 "http://127.0.0.1:$PORT/api")" = "200" ]; then
+    # Probe inside the container: a specific LAN binding need not answer on 127.0.0.1 of the host.
+    if docker exec "$CONTAINER" python3 -c 'import json, os, urllib.request; base="http://127.0.0.1:"+os.environ.get("OSINT_PORT","8090"); assert json.load(urllib.request.urlopen(base+"/health", timeout=5))["status"]=="ok"; assert urllib.request.urlopen(base+"/api", timeout=5).status==200' >/dev/null 2>&1; then
       return 0
     fi
     sleep 5

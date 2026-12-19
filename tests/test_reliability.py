@@ -66,3 +66,43 @@ def test_world_bank_context_uses_observation_year():
         {"countryiso3code": "PRT", "date": "2022", "value": 5},
     ]], "SM.POP.TOTL")
     assert rows[0]["year"] == "2023" and rows[0]["value"] == 10
+
+
+def test_unknown_does_not_become_carried_on_next_collection():
+    parts = {"Desastres e alertas": 0}
+    previous = {"v": FORMULA_VERSION, "parts": parts}
+    _, quality = apply_quality(parts, ["disasters"], previous, {"unavailable": ["disasters"]})
+    assert quality["unavailable"] == ["disasters"]
+    assert not quality["carried"]
+
+
+def test_forecast_missing_unrelated_source_does_not_stop_healthy_domains(monkeypatch):
+    from osint_mundo import forecast
+
+    state = {"tension": {"detail": {"markets_drawdown": 20}},
+             "signal_series": [{"oil": 70}]}
+    monkeypatch.setattr(forecast, "state", state)
+    now = datetime.now(timezone.utc)
+    forecast.update_forecasts(now, 45, [], [], [], {"provisional": True, "stale": ["cyber"]})
+    prefixes = {f["id"].split("-")[0] for f in state["forecasts"]}
+    assert {"sismo7", "petroleo7", "drawdown7"} <= prefixes
+    assert "tensao7" not in prefixes
+    assert state["forecast_observations"][-1]["index"] is None
+    assert not state["series"]  # compatible with old readers
+    forecast.update_forecasts(now + timedelta(minutes=30), 45, [], [], [], {"provisional": False})
+    assert sum(f["id"].startswith("sismo7") for f in state["forecasts"]) == 1
+    assert any(f["id"].startswith("tensao7") for f in state["forecasts"])
+
+
+def test_forecast_waits_for_data_and_marks_overdue_indeterminate(monkeypatch):
+    from osint_mundo import forecast
+
+    now = datetime.now(timezone.utc)
+    f = {"id": "tensao7-old", "created": (now - timedelta(days=7)).isoformat(),
+         "prob": .5, "baseline": .5, "outcome": None, "resolve_at": now.isoformat()}
+    state = {"forecasts": [f]}
+    monkeypatch.setattr(forecast, "state", state)
+    forecast.update_forecasts(now, 45, [], [], [], {"provisional": True, "stale": ["cyber"]})
+    assert not f.get("indeterminate")
+    forecast.update_forecasts(now + timedelta(hours=3), 45, [], [], [], {"provisional": True, "stale": ["cyber"]})
+    assert f["indeterminate"] and f["outcome"] is None

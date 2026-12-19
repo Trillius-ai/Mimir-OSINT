@@ -12,7 +12,7 @@ services:
     environment:
       TZ: ${TZ:-Europe/Lisbon}
     ports:
-      - "${MIMIR_BIND:-127.0.0.1}:8090:8090"
+      - "${MIMIR_BIND:-0.0.0.0}:8090:8090"
     volumes:
       - ./data:/data
   tradutor:
@@ -26,4 +26,4 @@ services:
     environment:
       TZ: ${TZ:-Europe/Lisbon}
     ports:
-      - "${MIMIR_BIND:-127.0.0.1}:8091:8091"
+      - "${MIMIR_BIND:-0.0.0.0}:8091:8091"

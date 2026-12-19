@@ -504,10 +504,11 @@ limitada; não assumir aceleração CUDA ou compatibilidade sem validar o hardwa
 - A cache offline no navegador requer HTTPS ou localhost e não guarda os
   detalhes de deslocações individuais. Os mapas externos continuam offline
   limitados. Não utilizar dados em cache para decisões urgentes.
-- Compose passa a publicar as portas apenas em loopback por omissão.
-  Para acesso por LAN direta, definir `MIMIR_BIND` para o IP privado apropriado;
-  em CD legado, exportar também a variável no ambiente do serviço systemd.
-  O reverse proxy local é a opção recomendada.
+- Compose conserva o binding anterior por omissão; para restringir o acesso,
+  definir `MIMIR_BIND` para o IP privado apropriado ou `127.0.0.1` com reverse proxy local.
+  O CD legado preserva o binding do contentor atual, salvo configuração explícita
+  no ambiente do serviço ou no .env; novas instalações CD usam loopback.
+  Não publicar na Internet; usar firewall e VPN ou reverse proxy autorizado.
 - O CD legado exige os dois workflows e preserva o .env se existir em
   `~/osint-mundo/.env` ou no caminho indicado por `MIMIR_ENV_FILE`.
 
