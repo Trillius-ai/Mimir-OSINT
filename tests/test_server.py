@@ -115,4 +115,16 @@ def test_pagina_textos_atualizados(server):
     html = body.decode()
     assert "recolha 30/30 min no Pi" not in html
     assert "sem ligação ao Pi" not in html
-    assert "corroboration===1?'fonte':'fontes'" in html
+    assert "corroboration===1?L('fonte','source'):L('fontes','sources')" in html
+
+
+def test_pagina_i18n_ingles(server):
+    _, _, body = _get(server + "/")
+    html = body.decode()
+    # Nível/partes/categorias/credibilidade/rodapé traduzem via mapas+L()
+    for needle in ("'Moderado':'Moderate'", "'Conflito':'Conflict'",
+                   "'fonte única':'single source'",
+                   "L('NÍVEL: ','LEVEL: ')", "tr(t.level)",
+                   "L('fontes com falha: ','failing sources: ')",
+                   "'percentil','percentile'"):
+        assert needle in html, needle
