@@ -106,3 +106,19 @@ def test_forecast_waits_for_data_and_marks_overdue_indeterminate(monkeypatch):
     assert not f.get("indeterminate")
     forecast.update_forecasts(now + timedelta(hours=3), 45, [], [], [], {"provisional": True, "stale": ["cyber"]})
     assert f["indeterminate"] and f["outcome"] is None
+
+
+def test_percentile_survives_provisional_index(monkeypatch):
+    from osint_mundo import forecast
+    from osint_mundo.history import FORMULA_VERSION
+
+    now = datetime.now(timezone.utc)
+    state = {"forecast_observations": [
+        {"t": (now - timedelta(minutes=30 * (8 - i))).isoformat(),
+         "index": value, "v": FORMULA_VERSION, "countries": {}, "m6": 0}
+        for i, value in enumerate([10, 20, 30, 40, 50, 60, 70, 80])]}
+    monkeypatch.setattr(forecast, "state", state)
+    forecast.update_forecasts(
+        now, 45, [], [], [], {"provisional": True, "stale": ["news"]})
+    assert state["forecast_observations"][-1]["index"] is None
+    assert state["tension_percentile"] == 50  # 4 das 8 observações válidas <= 45
