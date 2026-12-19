@@ -421,3 +421,30 @@ def test_radar_scaling_acompanha_elemento(page_factory):
         and vis["lat0"] <= b[1] and vis["lat1"] >= b[3], \
         f"após resize corta Portugal: {depois}"
     assert not errors, f"resize radar: erros de consola/JS: {errors}"
+
+
+@pytest.mark.parametrize("nome", list(VIEWPORTS))
+def test_comparacao_sismica_responsiva(page_factory, nome):
+    """Quatro cartões, sem buracos; correspondências possíveis com fontes."""
+    viewport, touch = VIEWPORTS[nome]
+    page, errors = page_factory(viewport, touch=touch)
+    page.click('button[data-tab="desastres"]')
+    page.evaluate("""() => renderSeismic({seismic_comparison: {
+        observed: new Date().toISOString(),
+        sources: {USGS: 'ok', EMSC: 'ok'},
+        counts: {USGS: 1, EMSC: 1}, ambiguous: 0,
+        matches: [{
+            usgs: {url: 'https://example.com/usgs', mag: 5.4, place: 'Azores'},
+            emsc: {url: 'https://example.com/emsc', mag: 5.3},
+            difference: {km: 8, seconds: 12, magnitude: 0.1}
+        }]
+    }})""")
+    grid = page.locator("#panel-desastres > .grid")
+    assert grid.locator(".card").count() == 4
+    cols = grid.evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")
+    assert cols == (1 if nome == "mobile" else 2)
+    assert page.locator("#seismic-matches a").count() == 2
+    assert "8 km" in page.locator("#seismic-matches").inner_text()
+    assert "não confirmação independente" in page.locator("#seismic-status").inner_text()
+    assert _overflow_x(page) <= 1
+    assert not errors, errors
