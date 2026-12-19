@@ -557,3 +557,32 @@ branch, registry multi-arch e deployment Compose de ambos os serviços.
   deslocações em tempo real e não alimentam o índice de risco.
 - Sem chaves de API, novas dependências ou migrações de base de dados.
   Validar os endpoints reais a partir do servidor antes de ativar em produção.
+
+### Fase 4: avaliação, arquivo e avisos analíticos
+
+- Modelo de previsão v2: linha de base do índice com uma amostra UTC por dia
+  (pelo menos oito dias anteriores, mesma fórmula); as probabilidades ainda
+  são heurísticas, não previsões validadas. Os registos anteriores permanecem
+  no arquivo e não entram na calibração v2. A previsão de sismo utiliza as
+  horas dos eventos USGS, não as contagens móveis de 24 h; ausência do
+  evento só resolve negativamente com cobertura integral das janelas
+  completas. Amostra sísmica independente da lista visual (até 1000
+  registos); resposta truncada, malformada ou de geração desatualizada não
+  prova ausência. Mantém a janela de resolução de duas horas.
+- SQLite: tabela aditiva `forecast_archive` preserva probabilidade e linha de
+  base originais, resultado terminal e versão. Importa previsões ainda
+  presentes na cache; não recupera registos já removidos. A cache continua
+  com os últimos 400. `/api/forecasts` expõe até 5000 registos recentes;
+  avaliação agregada do arquivo por tipo de previsão: Brier, Brier de
+  referência, Brier skill e cinco intervalos de calibração. Amostras abaixo
+  de 30 são assinaladas; amostras maiores continuam descritivas, não
+  comprovam capacidade preditiva (horizontes sobrepostos).
+- Avisos analíticos locais: cobertura abaixo de 80% e subida de pelo menos
+  10 pontos do índice em cerca de 24 h (23–25 h), apenas com cobertura
+  integral e mesma versão da fórmula nos dois extremos. Regista início/fim
+  de cada episódio, sem repetir em cada ciclo, até 50 eventos. Dados em
+  falta não resolvem um episódio; sem mensagens externas. Não substitui
+  alertas de emergência.
+- Sem alteração da fórmula de tensão, novas dependências ou APIs pagas.
+  A criação da tabela é automática durante a recolha; rollback do código
+  não elimina os dados SQLite.

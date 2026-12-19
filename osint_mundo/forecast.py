@@ -1,7 +1,8 @@
 """Registo prospetivo de previsões, linhas de base e anomalias por país."""
 import math
-from datetime import datetime, timedelta
+from datetime import timedelta
 
+from .forecast_eval import MODEL_VERSION, daily_index_prior, earthquake_observation, finite, seismic_outcome, timestamp
 from .history import FORMULA_VERSION
 from .state import state
 
@@ -24,7 +25,7 @@ def _clamp(p):
     return round(min(0.97, max(0.03, p)), 3)
 
 
-def update_forecasts(now, index, news, quakes, war24=None, quality=None):
+def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_complete=None, quake_observed_at=None):
     """Registo prospetivo: previsões diárias com probabilidade, linha de base e resolução."""
     quality = quality or {}
     stale = set(quality.get("stale", []))
@@ -37,7 +38,7 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None):
         if prefix in ("tensao7", "composto7"):
             return not provisional
         if prefix == "sismo7":
-            return "disasters" not in stale
+            return quake_complete is not None or "disasters" not in stale
         if prefix in ("petroleo7", "drawdown7"):
             return "markets" not in stale
         if prefix in ("guerra7", "pais1"):
@@ -57,6 +58,8 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None):
                    "conflict": sum(1 for n in news if n.get("cat") == "Conflito") if "news" not in stale else None,
                    "countries": by_country if "war" not in stale else None,
                    "m6": sum(1 for q in quakes if q["mag"] >= 6) if usable("sismo7") else None})
+    if usable("sismo7"):
+        series[-1].update(earthquake_observation(quakes, quake_observed_at or now.isoformat(), quake_complete))
     state["forecast_observations"] = series[-2000:]
     # Keep the legacy series rollback-compatible: older readers assume numeric values.
     state["series"] = [s for s in series[-2000:] if s.get("index") is not None]
@@ -88,21 +91,21 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None):
     prior_ids = {f["id"] for f in forecasts}
     candidates = []
     # Linha de base: fração histórica de dias com índice > 50; persistência: índice atual
-    base_rate = (sum(1 for v in idx_hist if v > 50) / len(idx_hist)) if len(idx_hist) >= 8 else 0.35
+    daily = daily_index_prior(series, now, FORMULA_VERSION)
+    base_rate = sum(v > 50 for v in daily) / len(daily) if len(daily) >= 8 else 0.35
     p_tension = _clamp(0.5 * base_rate + 0.5 * (1 / (1 + math.exp(-(index - 50) / 8))))
     candidates.append({
         "id": f"tensao7-{today}", "created": now.isoformat(), "horizon_days": 7,
         "question": "Índice de tensão acima de 50 daqui a 7 dias?",
         "prob": p_tension, "baseline": _clamp(base_rate),
         "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None})
-    # Sismo M6+ em 7 dias: prior global ~0,35/dia, ajustado pela taxa observada
-    obs = [s["m6"] for s in series if s.get("m6") is not None]
+    # A taxa diária do backfill, não a soma de janelas de 24 h sobrepostas.
     bf = (state.get("backfill") or {}).get("m6_per_day")
-    rate = bf if bf else (0.65 * 0.35 + 0.35 * (sum(obs) / len(obs)) if obs else 0.35)
+    rate = bf if finite(bf) and bf >= 0 else 0.35
     candidates.append({
         "id": f"sismo7-{today}", "created": now.isoformat(), "horizon_days": 7,
         "question": "Pelo menos um sismo M6+ no mundo nos próximos 7 dias?",
-        "prob": _clamp(1 - math.exp(-rate * 7)), "baseline": _clamp(1 - math.exp(-(bf or 0.35) * 7)),
+        "prob": _clamp(1 - math.exp(-rate * 7)), "baseline": _clamp(1 - math.exp(-rate * 7)),
         "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None,
         "watch_m6_from": now.isoformat()})
     hot = (state.get("composite") or {}).get("hot", 0)
@@ -145,31 +148,44 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None):
         "question": "Quota de manchetes de conflito (30 dias) sobe acima de 14% em 7 dias?",
         "prob": _clamp(0.2 + 0.04 * (detail.get("news_share30") or 0)), "baseline": 0.25,
         "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None})
-    forecasts.extend(f for f in candidates if f["id"] not in prior_ids and usable(f["id"].split("-")[0])
-                     and (not f["id"].startswith("petroleo7") or f.get("oil_from") is not None))
+    for f in candidates:
+        prefix = f["id"].split("-")[0]
+        if f["id"] in prior_ids or not usable(prefix):
+            continue
+        if prefix == "petroleo7" and (not finite(f.get("oil_from")) or f["oil_from"] <= 0):
+            continue
+        if prefix == "guerra7" and (not finite(f.get("war_from")) or f["war_from"] <= 0):
+            continue  # percent increase from zero is undefined
+        if prefix == "drawdown7" and not finite(detail.get("markets_drawdown")):
+            continue
+        f["model_version"] = MODEL_VERSION
+        f["formula_version"] = FORMULA_VERSION
+        forecasts.append(f)
     # Resolução das previsões vencidas
     for f in forecasts:
-        if f["outcome"] is None and not f.get("indeterminate") and now.isoformat() >= f["resolve_at"]:
-            if now - datetime.fromisoformat(f["resolve_at"]) > timedelta(hours=2):
+        due = timestamp(f.get("resolve_at"))
+        if f["outcome"] is None and not f.get("indeterminate") and due is not None and now >= due:
+            if now - due > timedelta(hours=2):
                 f["indeterminate"] = True
                 f["resolution_reason"] = "resolution window missed"
                 continue
-            if not usable(f["id"].split("-")[0]):
+            prefix = f["id"].split("-")[0]
+            if prefix in ("tensao7", "composto7") and f.get("formula_version", FORMULA_VERSION) != FORMULA_VERSION:
+                f.update(indeterminate=True, resolution_reason="index formula changed")
+                continue
+            if prefix != "sismo7" and not usable(prefix):
                 continue  # wait for the missing source within the resolution window
             if f["id"].startswith("tensao7"):
                 f["outcome"] = 1 if index > 50 else 0
             elif f["id"].startswith("sismo7"):
-                observations = [s.get("m6") for s in series if s["t"] >= f.get("watch_m6_from", "")]
-                if any(v is not None and v > 0 for v in observations):
-                    f["outcome"] = 1
-                elif not observations or any(v is None for v in observations):
-                    f["indeterminate"] = True
-                    f["resolution_reason"] = "incomplete observation window"
-                else:
-                    f["outcome"] = 0
+                outcome = seismic_outcome(f, series)
+                if outcome is None:
+                    # Later snapshots can fill gaps within the two-hour grace period.
+                    continue
+                f["outcome"] = outcome
             elif f["id"].startswith("petroleo7"):
                 oil_now = (state.get("signal_series") or [{}])[-1].get("oil")
-                if oil_now is None or f.get("oil_from") is None:
+                if not finite(oil_now) or not finite(f.get("oil_from")) or f["oil_from"] <= 0:
                     f["indeterminate"] = True
                     continue
                 f["outcome"] = int(oil_now > f["oil_from"] * 1.03)
@@ -177,20 +193,26 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None):
                 f["outcome"] = 1 if index >= (f.get("index_from") or 0) + 10 else 0
             elif f["id"].startswith("guerra7"):
                 cur = ((state.get("tension") or {}).get("detail") or {}).get("war24_events")
-                f["outcome"] = 1 if cur and f.get("war_from") and cur >= f["war_from"] * 1.2 else 0
+                if not finite(cur) or not finite(f.get("war_from")) or f["war_from"] <= 0:
+                    f.update(indeterminate=True, resolution_reason="missing or zero comparison baseline")
+                    continue
+                f["outcome"] = int(cur >= f["war_from"] * 1.2)
             elif f["id"].startswith("drawdown7"):
-                cur = ((state.get("tension") or {}).get("detail") or {}).get("markets_drawdown") or 0
-                f["outcome"] = 1 if cur > 15 else 0
+                cur = detail.get("markets_drawdown")
+                if not finite(cur):
+                    continue
+                f["outcome"] = int(cur > 15)
             elif f["id"].startswith("quota30"):
                 cur = ((state.get("tension") or {}).get("detail") or {}).get("news_share30") or 0
                 f["outcome"] = 1 if cur > 14 else 0
             elif f["id"].startswith("pais1"):
                 f["outcome"] = 1 if by_country.get(f.get("country"), 0) > 0 else 0
             if f["outcome"] is not None:
+                f["resolved_at"] = now.isoformat()
                 f["brier"] = round((f["prob"] - f["outcome"]) ** 2, 4)
                 f["brier_baseline"] = round((f["baseline"] - f["outcome"]) ** 2, 4)
     state["forecasts"] = forecasts[-400:]
-    done = [f for f in forecasts if f["outcome"] is not None]
+    done = [f for f in forecasts if f["outcome"] is not None and finite(f.get("brier")) and finite(f.get("brier_baseline"))]
     state["forecast_score"] = {
         "resolved": len(done), "open": sum(f["outcome"] is None and not f.get("indeterminate") for f in forecasts),
         "indeterminate": sum(bool(f.get("indeterminate")) for f in forecasts),
