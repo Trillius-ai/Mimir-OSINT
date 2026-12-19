@@ -4,10 +4,12 @@ import time
 from datetime import datetime, timezone
 
 from .fetch import fetch_json
+from .humanitarian import DATASET, fetch_asylum
 from .state import lock, state
 
 INDICATORS = {
     "SM.POP.TOTL": ("International migrant stock", "people"),
+    "SM.POP.REFG": ("Refugee population by country of asylum (stock)", "people"),
     "NY.GDP.MKTP.KD.ZG": ("Real GDP growth", "%"),
     "FP.CPI.TOTL.ZG": ("Consumer price inflation", "%"),
 }
@@ -50,4 +52,16 @@ def context_loop():
                 with lock:
                     context = state.setdefault("socioeconomic", {})
                     context.setdefault(indicator, {})["status"] = "unavailable"
+        try:
+            rows = fetch_asylum()
+            if not rows:
+                raise ValueError("no observations")
+            with lock:
+                state.setdefault("socioeconomic", {})[DATASET] = {
+                    "rows": rows, "fetched": datetime.now(timezone.utc).isoformat(),
+                    "status": "ok"}
+        except Exception:
+            log.exception("Eurostat source unavailable")
+            with lock:
+                state.setdefault("socioeconomic", {}).setdefault(DATASET, {})["status"] = "unavailable"
         time.sleep(86400)

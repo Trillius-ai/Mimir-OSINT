@@ -20,6 +20,7 @@ from .intelligence import invalidate_intelligence
 from .military import hot_baseline, military_points, stats_from_display
 from .news import RSS_FEEDS, categorize, merge_news, parse_rss, prune_cached_news, safe_url
 from .quality import apply_quality
+from .seismic import compare_catalogues, parse_catalog
 from .signals import update_signals
 from .state import lock, state
 from .storage import record_snapshot, save_cache
@@ -39,11 +40,7 @@ def collect():
     fetched_ok = set()
     try:
         d = fetch_json("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson")
-        for f in d.get("features", [])[:40]:
-            p, c = f["properties"], f["geometry"]["coordinates"]
-            quakes.append({"mag": p["mag"], "place": p["place"], "lat": c[1], "lon": c[0],
-                           "time": datetime.fromtimestamp(p["time"] / 1000, timezone.utc).isoformat(),
-                           "url": p["url"], "tsunami": bool(p.get("tsunami"))})
+        quakes = parse_catalog(d, "USGS", 40)
         fetched_ok.add("quakes")
     except Exception as e:
         errors.append(f"USGS: {e}")
@@ -165,6 +162,8 @@ def collect():
         except Exception:
             pass  # stale de 30 dias serve; o breaker trata da pausa
     extra = collect_extra(errors)
+    seismic = compare_catalogues(quakes if "quakes" in fetched_ok else None,
+                                 extra.get("emsc"), datetime.now(timezone.utc))
     if nc30:
         # Persistir (ou manter) a quota de 30 dias no estado; sem isto,
         # cada recolha voltava a pedir ao GDELT e arriscava um 429.
@@ -347,6 +346,7 @@ def collect():
             if val or key in fetched_ok or key == "news":
                 state[key] = val
         invalidate_intelligence(state, news)
+        state["seismic_comparison"] = seismic
         state["quality"] = quality
         state["tension"] = {"index": index, "level": level, "v": FORMULA_VERSION,
                             "parts": {k: round(v, 1) for k, v in parts.items()},

@@ -6,6 +6,7 @@ import urllib.request
 
 from .fetch import fetch, fetch_json
 from .military import summarize_military
+from .seismic import parse_catalog
 from .state import state
 
 
@@ -110,9 +111,7 @@ def collect_extra(errors):
         errors.append(f"IPMA: {e}")
     try:
         d = fetch_json("https://www.seismicportal.eu/fdsnws/event/1/query?format=json&limit=20&minmag=4.5&orderby=time", timeout=20)
-        out["emsc"] = [{"mag": f["properties"].get("mag"), "place": f["properties"].get("flynn_region"),
-                        "lat": f["geometry"]["coordinates"][1], "lon": f["geometry"]["coordinates"][0],
-                        "time": f["properties"].get("time")} for f in d.get("features", [])]
+        out["emsc"] = parse_catalog(d, "EMSC", 20)
     except Exception as e:
         errors.append(f"EMSC: {e}")
     try:
