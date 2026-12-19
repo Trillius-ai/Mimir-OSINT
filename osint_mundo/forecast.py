@@ -2,7 +2,14 @@
 import math
 from datetime import timedelta
 
-from .forecast_eval import MODEL_VERSION, daily_index_prior, earthquake_observation, finite, seismic_outcome, timestamp
+from .forecast_eval import (
+    MODEL_VERSION,
+    daily_index_prior,
+    earthquake_observation,
+    finite,
+    seismic_outcome,
+    timestamp,
+)
 from .history import FORMULA_VERSION
 from .state import state
 
