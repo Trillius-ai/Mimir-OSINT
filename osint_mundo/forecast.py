@@ -78,9 +78,13 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
     idx_hist = [s["index"] for s in series if s.get("v") == FORMULA_VERSION and s.get("index") is not None] or [index]
     # Com poucas entradas da fórmula atual o percentil é ruído (a primeira
     # recolha v3 daria percentil 100): só mostrar com linha de base mínima.
+    # Um índice provisório continua a ser o valor apresentado; compará-lo
+    # com observações anteriores não provisórias é mais útil do que apagar
+    # o percentil sempre que uma componente está stale. A observação atual
+    # provisória tem index=None e não entra na linha de base.
     state["tension_percentile"] = (
         round(100 * sum(1 for v in idx_hist if v <= index) / len(idx_hist))
-        if len(idx_hist) >= 8 and not provisional else None)
+        if len(idx_hist) >= 8 else None)
 
     # Anomalia robusta por país: manchetes de conflito de hoje vs linha de base
     anomalies = []
