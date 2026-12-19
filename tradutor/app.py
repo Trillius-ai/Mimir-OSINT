@@ -8,6 +8,7 @@ GET /health -> {status, service, languages}
 import json
 import os
 import re
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 try:
@@ -63,6 +64,7 @@ def translate_text(q, target="pt", translator=None, detector=None):
 
 
 class H(BaseHTTPRequestHandler):
+    slots = threading.BoundedSemaphore(2)
     # Injetável nos testes; None usa Argos/langdetect reais.
     translator = None
     detector = None
@@ -92,15 +94,28 @@ class H(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "not found"})
 
     def do_POST(self):
-        n = int(self.headers.get("Content-Length", 0))
+        if self.path != "/translate":
+            return self._send_json(404, {"error": "not found"})
+        if not self.slots.acquire(blocking=False):
+            return self._send_json(429, {"error": "busy"})
         try:
+            self.connection.settimeout(15)
+            n = int(self.headers.get("Content-Length", 0))
+            if not 0 < n <= 16384:
+                return self._send_json(413, {"error": "invalid body size"})
             d = json.loads(self.rfile.read(n) or b"{}")
             q, target = d.get("q", ""), d.get("target", "pt")
+            if not isinstance(q, str) or not 0 < len(q) <= 2000 or target not in ("pt", "en"):
+                return self._send_json(400, {"error": "invalid q or target"})
             out, source, code = translate_text(
                 q, target, translator=self.translator, detector=self.detector)
             self._send_json(code, {"translatedText": out, "source": source})
-        except Exception as e:
-            self._send_json(500, {"error": str(e)})
+        except (ValueError, TypeError, AttributeError):
+            self._send_json(400, {"error": "invalid request"})
+        except Exception:
+            self._send_json(500, {"error": "translation failed"})
+        finally:
+            self.slots.release()
 
 
 def main():

@@ -1,7 +1,7 @@
 """Recolha principal de 30 em 30 minutos e índice de tensão."""
 import json
+import logging
 import math
-import os
 import re
 import time
 import urllib.request
@@ -17,12 +17,16 @@ from .forecast import update_forecasts
 from .gdelt import GdeltDoc
 from .history import FORMULA_VERSION, append_history, build_entry
 from .military import hot_baseline, military_points, stats_from_display
-from .news import RSS_FEEDS, categorize, merge_news, parse_rss
+from .news import RSS_FEEDS, categorize, merge_news, parse_rss, safe_url
+from .quality import apply_quality
 from .signals import update_signals
 from .state import lock, state
+from .storage import record_snapshot, save_cache
 from .validate import validate_state
 from .war import collect_war
 from .weather import collect_weather
+
+logger = logging.getLogger(__name__)
 
 
 def collect():
@@ -34,12 +38,12 @@ def collect():
     fetched_ok = set()
     try:
         d = fetch_json("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson")
-        fetched_ok.add("quakes")
         for f in d.get("features", [])[:40]:
             p, c = f["properties"], f["geometry"]["coordinates"]
             quakes.append({"mag": p["mag"], "place": p["place"], "lat": c[1], "lon": c[0],
                            "time": datetime.fromtimestamp(p["time"] / 1000, timezone.utc).isoformat(),
                            "url": p["url"], "tsunami": bool(p.get("tsunami"))})
+        fetched_ok.add("quakes")
     except Exception as e:
         errors.append(f"USGS: {e}")
     # GDELT DOC com circuit breaker persistente e pedidos raros:
@@ -59,10 +63,11 @@ def collect():
             seen = set()
             for a in d.get("articles", []):
                 t = (a.get("title") or "").strip()
-                if t and t.lower() not in seen:
+                if t and safe_url(a.get("url")) and t.lower() not in seen:
                     seen.add(t.lower())
                     news.append({"title": t, "url": a.get("url"), "domain": a.get("domain"),
-                                 "country": a.get("sourcecountry") or "", "cat": categorize(t)})
+                                 "country": a.get("sourcecountry") or "", "cat": categorize(t),
+                                 "published": a.get("seendate")})
             if news:
                 state["news_fetched"] = time.time()
                 state["news_source"] = "gdelt"
@@ -86,7 +91,6 @@ def collect():
     news = score_news(news[:60])
     try:
         xml = fetch("https://www.gdacs.org/xml/rss.xml", timeout=25)
-        fetched_ok.add("alerts")
         for item in re.findall(r"<item>(.*?)</item>", xml, re.S)[:25]:
             t = re.search(r"<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>", item, re.S)
             link = re.search(r"<link>(.*?)</link>", item, re.S)
@@ -99,11 +103,11 @@ def collect():
                                "level": level.group(1) if level else "",
                                "lat": float(lat.group(1)) if lat else None,
                                "lon": float(lon.group(1)) if lon else None})
+        fetched_ok.add("alerts")
     except Exception as e:
         errors.append(f"GDACS: {e}")
     try:
         d = fetch_json("https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=30", timeout=30)
-        fetched_ok.add("events")
         for ev in d.get("events", []):
             geo = (ev.get("geometry") or [{}])[-1]
             coords = geo.get("coordinates") or [None, None]
@@ -111,6 +115,7 @@ def collect():
                 coords = coords[0]
             events.append({"title": ev["title"], "cat": ev["categories"][0]["title"],
                            "lon": coords[0], "lat": coords[1], "url": ev.get("link", "")})
+        fetched_ok.add("events")
     except Exception as e:
         errors.append(f"EONET: {e}")
     for symbol, name in [("^GSPC", "S&P 500"), ("^DJI", "Dow Jones"), ("^IXIC", "Nasdaq"),
@@ -127,8 +132,8 @@ def collect():
     kev = {}
     try:
         d = fetch_json("https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json", timeout=30)
-        fetched_ok.add("cyber")
         kev = kev_stats(d.get("vulnerabilities", []))
+        fetched_ok.add("cyber")
         cyber = kev["recent"]
     except Exception as e:
         errors.append(f"CISA: {e}")
@@ -256,7 +261,7 @@ def collect():
         "Manchetes de conflito (30 dias)": min(5, (nc30.get("share") or 0) * 0.3
                                                + min(1, max(0, (nc30.get("share7") or 0)
                                                             - (nc30.get("share") or 0)) * 0.5))
-            if nc30.get("share") else min(5, conflict * 0.8),
+            if nc30.get("share") is not None else min(5, conflict * 0.8),
         "Desastres e alertas": min(12, strong * 4 + orange_red * 2
                                    + min(2.4, len(events) * 0.08) + min(1.6, fires * 0.24)),
         "Mercados em queda": markets_pts,
@@ -266,8 +271,6 @@ def collect():
         "Bens essenciais": ess_pts,
         "Ar e mar": min(5, airsea_pts / 2),
     }
-    index = round(sum(parts.values()))
-    level = "Baixo" if index < 30 else "Moderado" if index < 50 else "Elevado" if index < 70 else "Severo"
     # Frescura por componente para o histórico instrumentado: idade da
     # fonte realmente usada e quais componentes assentam em dados velhos
     # ou em falta (fallback do estado, fonte em baixo, cache antiga).
@@ -280,7 +283,7 @@ def collect():
     except ValueError:
         war_age = None
     mh_age = _age((extra.get("market_history") or state.get("market_history") or {}).get("fetched"))
-    nc_age = _age(nc30.get("fetched")) if nc30.get("share") else _age(state.get("news_fetched"))
+    nc_age = _age(nc30.get("fetched")) if nc30.get("share") is not None else _age(state.get("news_fetched"))
     mil_age = _age(mil_stats.get("fetched"))
     fresh_s = {
         "war": war_age,
@@ -299,22 +302,27 @@ def collect():
         stale.append("war")
     if not state.get("composite") or "polymarket" not in extra:
         stale.append("cross")
-    if nc_age is None or nc_age > (13 * 3600 if nc30.get("share") else 12 * 3600):
+    if nc_age is None or nc_age > (30 * 3600 if nc30.get("share") is not None else 12 * 3600):
         stale.append("news")
     if not {"quakes", "alerts", "events"} <= fetched_ok:
         stale.append("disasters")
-    if not markets or mh_age is None or mh_age > 13 * 3600:
+    if len(markets) < 10 or mh_age is None or mh_age > 13 * 3600:
         stale.append("markets")
     if mil_age is None or mil_age > 1800 or mil_stats.get("truncated"):
         stale.append("military")
-    if "cyber" not in fetched_ok or "ioda" not in extra:
+    if "cyber" not in fetched_ok or "ioda" not in extra or any(
+            (_age(cyber_panel.get(key)) or float("inf")) > max_age
+            for key, max_age in (("sec_fetched", 13*3600), ("ransom_fetched", 13*3600), ("ai_fetched", 48*3600))):
         stale.append("cyber")
     if "space_weather" not in extra or "asteroids" not in extra:
         stale.append("space")
-    if "electricity" not in extra or "food" not in extra or not comm:
+    if "electricity" not in extra or "food" not in extra or not comm or el.get("date") != now.date().isoformat():
         stale.append("essentials")
     if "air_quality" not in extra or "marine" not in extra:
         stale.append("airsea")
+    parts, quality = apply_quality(parts, stale, state.get("tension") or {})
+    index = round(sum(parts.values()))
+    level = "Baixo" if index < 30 else "Moderado" if index < 50 else "Elevado" if index < 70 else "Severo"
     inputs = {
         "war24": len(war24), "war_countries": war_countries,
         "war_esc": round(escalation, 2), "news_share30": nc30.get("share"),
@@ -332,8 +340,9 @@ def collect():
     with lock:
         for key, val in [("quakes", quakes), ("news", news), ("markets", markets),
                          ("cyber", cyber), ("alerts", alerts), ("events", events)]:
-            if val:
+            if val or key in fetched_ok:
                 state[key] = val
+        state["quality"] = quality
         state["tension"] = {"index": index, "level": level, "v": FORMULA_VERSION,
                             "parts": {k: round(v, 1) for k, v in parts.items()},
                             "detail": {"war24_events": len(war24), "war_countries": war_countries,
@@ -361,10 +370,11 @@ def collect():
         state["errors"] = [friendly_error(e) for e in errors]
         # Histórico instrumentado: parts, inputs, frescura/stale por
         # componente e versão da fórmula (history.py). A API emagrece-o.
-        append_history(state, build_entry(datetime.now(timezone.utc), index,
-                                          parts, inputs, fresh_s, stale))
+        entry = build_entry(datetime.now(timezone.utc), index, parts, inputs, fresh_s, stale)
+        entry["coverage"] = quality["coverage"]
+        append_history(state, entry)
         update_signals(datetime.now(timezone.utc), index, news, markets)
-        update_forecasts(datetime.now(timezone.utc), index, news, quakes, war24)
+        update_forecasts(datetime.now(timezone.utc), index, news, quakes, war24, quality=quality)
         state["updated"] = datetime.now(timezone.utc).isoformat()
         # Validação de precisão/atualidade, não-fatal: fica em
         # state["validation"] e os erros graves juntam-se a errors.
@@ -379,26 +389,28 @@ def collect():
             errors.append(f"Validação: {e}")
             state["errors"] = [friendly_error(e) for e in errors]
         try:
-            os.makedirs("/data", exist_ok=True)
-            with open(CACHE_FILE, "w") as f:
-                json.dump(state, f)
-        except OSError:
-            pass
+            save_cache(CACHE_FILE, state)
+            record_snapshot(CACHE_FILE, state)
+        except Exception:
+            logger.exception("Falha ao persistir recolha")
 
 
 def loop():
     try:
         with open(CACHE_FILE) as f:
             state.update(json.load(f))
-    except Exception:
+    except FileNotFoundError:
         pass
+    except Exception:
+        logger.exception("Falha ao carregar cache")
     try:
         backfill()
     except Exception:
-        pass
+        logger.exception("Falha no backfill")
     while True:
+        started = time.monotonic()
         try:
             collect()
         except Exception:
-            pass
-        time.sleep(COLLECT_SECONDS)
+            logger.exception("Falha na recolha principal")
+        time.sleep(max(5, COLLECT_SECONDS - (time.monotonic() - started)))

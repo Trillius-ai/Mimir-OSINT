@@ -26,7 +26,7 @@ def test_credibilidade_corroboracao_e_fonte_conhecida():
         {"title": "Unverified rumour spreads online", "domain": "unknown.example"},
     ]
     out = score_news([dict(n) for n in news])
-    assert out[0]["trusted"] is True and out[0]["credibility"] == "corroborada"
+    assert out[0]["trusted"] is True and out[0]["credibility"] == "fonte conhecida"
     assert out[3]["credibility"] == "fonte conhecida"
     assert out[4]["credibility"] == "fonte única"
     assert out[4]["corroboration"] == 0

@@ -13,6 +13,10 @@ LOG="$BASE/deploy.log"
 DATA="${MIMIR_DATA:-$HOME/osint-mundo/data}"
 CONTAINER="osint-mundo"
 PORT="${MIMIR_PORT:-8090}"
+BIND="${MIMIR_BIND:-127.0.0.1}"
+ENV_FILE="${MIMIR_ENV_FILE:-$HOME/osint-mundo/.env}"
+ENV_ARGS=()
+if [ -f "$ENV_FILE" ]; then ENV_ARGS=(--env-file "$ENV_FILE"); fi
 
 mkdir -p "$BASE"
 log() { echo "$(date -Is) $*" | tee -a "$LOG"; }
@@ -51,8 +55,9 @@ if [ -z "$runs" ]; then
   exit 0
 fi
 total=$(echo "$runs" | jq '.workflow_runs | length')
+required=$(echo "$runs" | jq --arg sha "$sha" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main" and .event == "push" and .status == "completed" and .conclusion == "success") | .name] | unique | contains(["CI","Segurança (CVEs)"])')
 bad=$(echo "$runs" | jq '[.workflow_runs[] | select(.status != "completed" or .conclusion != "success")] | length')
-if [ "$total" -eq 0 ] || [ "$bad" -ne 0 ]; then
+if [ "$required" != "true" ] || [ "$total" -eq 0 ] || [ "$bad" -ne 0 ]; then
   log "CI de $short ainda não está verde (workflows=$total, não-verdes=$bad); sem deploy"
   exit 0
 fi
@@ -99,7 +104,7 @@ rollback() {
     docker start "$CONTAINER" >/dev/null
   elif docker image inspect osint-mundo:previous >/dev/null 2>&1; then
     docker run -d --name "$CONTAINER" --restart unless-stopped \
-      -e TZ=Europe/Lisbon -p "$PORT:8090" -v "$DATA:/data" \
+      -e TZ=Europe/Lisbon "${ENV_ARGS[@]}" -p "$BIND:$PORT:8090" -v "$DATA:/data" \
       osint-mundo:previous >/dev/null
   fi
   if wait_healthy; then
@@ -116,7 +121,7 @@ if docker inspect "$CONTAINER" >/dev/null 2>&1; then
   docker stop osint-mundo-antigo >/dev/null
 fi
 if ! docker run -d --name "$CONTAINER" --restart unless-stopped \
-      -e TZ=Europe/Lisbon -p "$PORT:8090" -v "$DATA:/data" \
+      -e TZ=Europe/Lisbon "${ENV_ARGS[@]}" -p "$BIND:$PORT:8090" -v "$DATA:/data" \
       "osint-mundo:$short" >/dev/null; then
   log "arranque do contentor novo falhou"
   rollback

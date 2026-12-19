@@ -494,5 +494,7 @@ def health_report(state, now=None):
         "updated": state.get("updated") if isinstance(state, dict) else None,
         "domains": domains,
         "source_errors": n_errors,
+        "data_quality": "degraded" if n_errors or any(d["fresh"] is False for d in domains.values())
+        or (isinstance(state, dict) and state.get("quality", {}).get("coverage", 100) < 100) else "ok",
         "validation": validation,
     }

@@ -10,7 +10,7 @@ XML = """<rss><channel>
 
 def test_parse_rss():
     out = parse_rss(XML, "bbc.com")
-    assert [n["title"] for n in out] == ["War talks resume", "Markets &amp; oil"]
+    assert [n["title"] for n in out] == ["War talks resume", "Markets & oil"]
     assert out[0]["cat"] == "Conflito" and out[0]["domain"] == "bbc.com"
 
 

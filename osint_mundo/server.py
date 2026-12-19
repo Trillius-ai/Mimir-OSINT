@@ -2,12 +2,14 @@
 import copy
 import gzip
 import json
+import math
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from .config import PORT, TRANSLATOR_URL
+from .config import CACHE_FILE, PORT, TRANSLATOR_URL
 from .history import slim_history
 from .state import lock, state
+from .storage import read_history
 from .validate import health_report
 
 PAGE = (Path(__file__).parent / "templates" / "index.html").read_text(encoding="utf-8")
@@ -32,6 +34,24 @@ class Handler(BaseHTTPRequestHandler):
             body = json.dumps(report).encode()
             self.send_response(200 if report["status"] == "ok" else 503)
             self.send_header("Content-Type", "application/json")
+        elif self.path in ("/sw.js", "/manifest.json"):
+            resource = Path(__file__).parent / "templates" / self.path[1:]
+            body = resource.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/javascript" if self.path.endswith(".js") else "application/manifest+json")
+            self.send_header("Cache-Control", "no-cache")
+        elif self.path == "/live":
+            body = b'{"status":"ok"}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+        elif self.path == "/api/history":
+            try:
+                body = json.dumps(slim_history(read_history(CACHE_FILE))).encode()
+                self.send_response(200)
+            except Exception:
+                body = b'{"error":"history unavailable"}'
+                self.send_response(503)
+            self.send_header("Content-Type", "application/json")
         elif self.path == "/api":
             with lock:
                 slim = copy.deepcopy(state)
@@ -40,7 +60,7 @@ class Handler(BaseHTTPRequestHandler):
             for key in ("mil_tracks", "ship_tracks"):
                 tracks = slim.get(key) or {}
                 slim[key] = {k: [[round(pt[0], 3), round(pt[1], 3)]
-                                  for pt in (v[::max(1, len(v) // 25)] if len(v) > 25 else v)]
+                                  for pt in (v[::max(1, math.ceil(len(v) / 25))] if len(v) > 25 else v)]
                              for k, v in tracks.items()}
             slim.pop("ukraine_front", None)
             # Histórico instrumentado fica completo na cache; na API só
@@ -59,6 +79,9 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_response(404)
             body = b"not found"
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)

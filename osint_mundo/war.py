@@ -56,22 +56,23 @@ def _gdelt_events(errors):
     # 4 zips em cada recolha. Ficheiros estáticos não deviam dar 429, mas
     # se derem, pára-se o ciclo e servem-se os eventos guardados.
     last_done = state.get("war_last_stamp") or ""
-    if len(existing) < 50:
-        stamps = [latest - timedelta(minutes=15 * i) for i in range(32)]
+    if last_done:
+        cursor = datetime.strptime(last_done, "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc)
+        stamps = [cursor + timedelta(minutes=15 * i) for i in range(1, 33)
+                  if cursor + timedelta(minutes=15 * i) <= latest]
     else:
-        stamps = [latest - timedelta(minutes=15 * i) for i in range(4)
-                  if (latest - timedelta(minutes=15 * i)).strftime("%Y%m%d%H%M%S") > last_done]
+        stamps = [latest - timedelta(minutes=15 * i) for i in reversed(range(32))]
     for ts in stamps:
         url = "https://data.gdeltproject.org/gdeltv2/%s.export.CSV.zip" % ts.strftime("%Y%m%d%H%M%S")
         try:
             z = zipfile.ZipFile(io.BytesIO(_get(url)))
             rows = z.read(z.namelist()[0]).decode("utf-8", "replace").splitlines()
         except urllib.error.HTTPError as e:
-            if e.code == 429:
-                break
-            continue
-        except Exception:
-            continue
+            errors.append(f"WarMap GDELT: {e}")
+            break
+        except Exception as e:
+            errors.append(f"WarMap GDELT: {e}")
+            break
         time.sleep(0.5)  # cortesia com o host estático entre ficheiros
         for row in rows:
             f = row.split("\t")
@@ -95,7 +96,9 @@ def _gdelt_events(errors):
                 "country": place.rsplit(",", 1)[-1].strip() if "," in place else place,
                 "lat": lat, "lon": lon, "armed": True,
             }
-    state["war_last_stamp"] = stamp
+        state["war_last_stamp"] = ts.strftime("%Y%m%d%H%M%S")
+    if state.get("war_last_stamp") != stamp:
+        errors.append("WarMap GDELT: recolha parcial; cursor pendente")
     cutoff = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y%m%d%H%M%S")
     events = [e for e in existing.values() if e["ts"] >= cutoff]
     events.sort(key=lambda e: e["ts"], reverse=True)

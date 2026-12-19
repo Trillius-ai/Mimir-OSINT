@@ -86,7 +86,10 @@ def friendly_error(message):
 def fetch(url, timeout=25, ua=None):
     req = urllib.request.Request(url, headers={"User-Agent": ua or USER_AGENT})
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read().decode("utf-8", "replace")
+        data = r.read(16 * 1024 * 1024 + 1)
+        if len(data) > 16 * 1024 * 1024:
+            raise ValueError("resposta excede limite de 16 MiB")
+        return data.decode("utf-8", "replace")
 
 
 def fetch_json(url, timeout=25, ua=None):

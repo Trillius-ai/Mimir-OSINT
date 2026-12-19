@@ -85,7 +85,9 @@ jobs:
           for i in $(seq 1 45); do
             if curl -s http://127.0.0.1:8091/health -o /tmp/health-tradutor.json \
                && grep -q '"status"' /tmp/health-tradutor.json; then
-              echo "health respondeu:"; cat /tmp/health-tradutor.json; exit 0
+              echo "health respondeu:"; cat /tmp/health-tradutor.json
+              curl -fsS -H "Content-Type: application/json" -d '{"q":"Markets fall as conflict escalates in the region","target":"pt"}' http://127.0.0.1:8091/translate | python -c "import json,sys; x=json.load(sys.stdin); assert x['source']=='en' and x['translatedText']"
+              exit 0
             fi
             sleep 2
           done
@@ -114,12 +116,12 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('requirements-dev.txt') }}
       - name: Instalar Chromium (só em cache miss) e dependências do sistema
         run: |
-          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
-            python -m playwright install chromium
-          fi
-          python -m playwright install-deps chromium
+          python -m playwright install --with-deps chromium
       - name: Testes de UI (estado sintético, sem rede externa)
-        run: pytest tests/ui -q -m ui
+        run: pytest tests/ui -q -m ui -rs --junitxml=ui-results.xml
+      - name: Confirmar execução real dos testes UI
+        run: |
+          python -c "import xml.etree.ElementTree as E; r=E.parse('ui-results.xml'); t=r.findall('.//testcase'); assert t and all(x.find('skipped') is None for x in t), 'UI tests skipped'"
       - name: Screenshots da UI
         if: always()
         uses: actions/upload-artifact@v4

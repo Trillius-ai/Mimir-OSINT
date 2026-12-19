@@ -477,3 +477,46 @@ Gerir:
   commit em `main`.
 - **Ver estado**: `systemctl --user list-timers mimir-deploy.timer` e
   `tail ~/osint-mundo-deploy/deploy.log`.
+
+## Upgrade: servidor doméstico (branch de evolução)
+
+O Mimir continua a funcionar com Python puro; o serviço principal não exige GPU.
+Num servidor com 32–64 GB RAM, o Ollama pode correr num serviço separado com
+inferência em CPU e um modelo quantizado adequado à memória. A GT 1030 tem VRAM
+limitada; não assumir aceleração CUDA ou compatibilidade sem validar o hardware.
+
+- O índice passa a apresentar cobertura ponderada e estado provisório. Componentes
+  sem observação conservam, quando disponível, o valor anterior da mesma versão;
+  a cobertura mede disponibilidade, não probabilidade de verdade.
+- Cache compatível com as versões anteriores, gravada atomicamente. SQLite WAL
+  em `data/mimir.sqlite3` conserva os snapshots do índice; `/api/history` devolve
+  até 500 entradas compactas. Não apagar o volume durante o upgrade.
+- `/live` verifica o processo; `/health` mantém o contrato e expõe `data_quality`.
+- Notícias relacionadas não são confirmação independente. A data de publicação
+  desconhecida permanece desconhecida. URLs externos são filtrados.
+- A página inclui exportação JSON, contexto socioeconómico anual do Banco Mundial
+  (Portugal, UE, mundo; stock migrante, PIB real e inflação) e análise local
+  experimental opcional. O stock migrante não representa fluxos em tempo real.
+- Configurar `MIMIR_OLLAMA_URL` e `MIMIR_OLLAMA_MODEL` no .env para ativar a
+  análise. O endpoint deve ser local/privado e acessível pelo contentor; não
+  encaminhar manchetes a serviços públicos. A análise cita IDs de manchetes,
+  mas não verifica factos. Não é necessária para a recolha funcionar.
+- A cache offline no navegador requer HTTPS ou localhost e não guarda os
+  detalhes de deslocações individuais. Os mapas externos continuam offline
+  limitados. Não utilizar dados em cache para decisões urgentes.
+- Compose passa a publicar as portas apenas em loopback por omissão.
+  Para acesso por LAN direta, definir `MIMIR_BIND` para o IP privado apropriado;
+  em CD legado, exportar também a variável no ambiente do serviço systemd.
+  O reverse proxy local é a opção recomendada.
+- O CD legado exige os dois workflows e preserva o .env se existir em
+  `~/osint-mundo/.env` ou no caminho indicado por `MIMIR_ENV_FILE`.
+
+Fontes de referência:
+- https://datahelpdesk.worldbank.org/knowledgebase/articles/1886674-new-features-and-enhancements-in-the-v2-api
+- https://data.worldbank.org/indicator/SM.POP.TOTL
+- https://docs.ollama.com/api/generate
+
+Ainda pendentes de validação/implementação: migração completa dos eventos e
+artigos para SQLite/FTS, calibração longitudinal, métricas fundiárias verificadas,
+alertas configuráveis, expansão de fontes com licença validada, proteção de
+branch, registry multi-arch e deployment Compose de ambos os serviços.

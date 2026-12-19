@@ -1,6 +1,6 @@
 """Registo prospetivo de previsões, linhas de base e anomalias por país."""
 import math
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from .history import FORMULA_VERSION
 from .state import state
@@ -24,8 +24,19 @@ def _clamp(p):
     return round(min(0.97, max(0.03, p)), 3)
 
 
-def update_forecasts(now, index, news, quakes, war24=None):
+def update_forecasts(now, index, news, quakes, war24=None, quality=None):
     """Registo prospetivo: previsões diárias com probabilidade, linha de base e resolução."""
+    quality = quality or {}
+    if quality.get("provisional"):
+        # Do not train or score on missing observations; overdue outcomes become indeterminate.
+        for f in state.get("forecasts", []):
+            if f.get("outcome") is None and not f.get("indeterminate") and now.isoformat() >= f["resolve_at"]:
+                f["indeterminate"] = True
+                f["resolution_reason"] = "insufficient data at resolution"
+        fs = state.setdefault("forecast_score", {})
+        fs["indeterminate"] = sum(bool(f.get("indeterminate")) for f in state.get("forecasts", []))
+        fs["open"] = sum(f.get("outcome") is None and not f.get("indeterminate") for f in state.get("forecasts", []))
+        return
     series = state.get("series") or []
     # Anomalia por país a partir dos eventos de conflito ativos (War Map),
     # não das manchetes: as fontes RSS não trazem país e o cartão estava morto.
@@ -126,14 +137,21 @@ def update_forecasts(now, index, news, quakes, war24=None):
             "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None})
     # Resolução das previsões vencidas
     for f in forecasts:
-        if f["outcome"] is None and now.isoformat() >= f["resolve_at"]:
+        if f["outcome"] is None and not f.get("indeterminate") and now.isoformat() >= f["resolve_at"]:
+            if now - datetime.fromisoformat(f["resolve_at"]) > timedelta(hours=2):
+                f["indeterminate"] = True
+                f["resolution_reason"] = "resolution window missed"
+                continue
             if f["id"].startswith("tensao7"):
                 f["outcome"] = 1 if index > 50 else 0
             elif f["id"].startswith("sismo7"):
                 f["outcome"] = 1 if any(s["m6"] > 0 for s in series if s["t"] >= f.get("watch_m6_from", "")) else 0
             elif f["id"].startswith("petroleo7"):
                 oil_now = (state.get("signal_series") or [{}])[-1].get("oil")
-                f["outcome"] = 1 if oil_now and f.get("oil_from") and oil_now > f["oil_from"] * 1.03 else 0
+                if oil_now is None or f.get("oil_from") is None:
+                    f["indeterminate"] = True
+                    continue
+                f["outcome"] = int(oil_now > f["oil_from"] * 1.03)
             elif f["id"].startswith("composto7"):
                 f["outcome"] = 1 if index >= (f.get("index_from") or 0) + 10 else 0
             elif f["id"].startswith("guerra7"):
@@ -153,6 +171,7 @@ def update_forecasts(now, index, news, quakes, war24=None):
     state["forecasts"] = forecasts[-400:]
     done = [f for f in forecasts if f["outcome"] is not None]
     state["forecast_score"] = {
-        "resolved": len(done), "open": len(forecasts) - len(done),
+        "resolved": len(done), "open": sum(f["outcome"] is None and not f.get("indeterminate") for f in forecasts),
+        "indeterminate": sum(bool(f.get("indeterminate")) for f in forecasts),
         "brier": round(sum(f["brier"] for f in done) / len(done), 4) if done else None,
         "brier_baseline": round(sum(f["brier_baseline"] for f in done) / len(done), 4) if done else None}
