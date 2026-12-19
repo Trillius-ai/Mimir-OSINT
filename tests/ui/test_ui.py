@@ -500,3 +500,33 @@ def test_archive_search_ui(page_factory):
     assert page.locator("#archive-results a").get_attribute("href") == "https://example.com/lisboa"
     assert _overflow_x(page) <= 1
     assert not errors, errors
+
+
+def test_risco_local_sem_dupla_contagem_nem_avisos_de_outra_zona(page_factory):
+    """Vermelho costeiro em Lisboa + ondulação 6,06 m = 40 (mar), não 52.
+
+    Aviso vermelho de outra área (Faro) e GDACS distante não contam;
+    o rótulo diz o tipo dominante e a zona.
+    """
+    page, errors = page_factory(VIEWPORTS["desktop"][0])
+    page.click('button[data-tab="portugal"]')
+    page.evaluate("""() => {
+        DATA.quakes = [];
+        DATA.alerts = [{title: 'Flood', level: 'Orange', lat: 0, lon: 0}];
+        DATA.ipma = [
+          {level: 'red', type: 'Agitação Marítima', area: 'LSB', end: '', text: ''},
+          {level: 'red', type: 'Vento', area: 'FAR', end: '', text: ''}];
+        DATA.marine.wave_height = 6.06;
+        DATA.air_quality.european_aqi = 30;
+        DATA.electricity.pt_avg = 100;
+        DATA.food.change_pct = 0;
+        DATA.space_weather.kp = 1;
+        renderClimate();
+    }""")
+    page.wait_for_function(
+        "document.getElementById('emergency').textContent.includes('COSTEIRO')")
+    texto = page.locator("#emergency").inner_text()
+    assert "40" in texto and "RISCO COSTEIRO MODERADO" in texto, texto
+    assert "Lisboa (LSB)" in texto, texto
+    assert "menos de 750 km: 0" in texto, texto
+    assert not errors, f"risco local: erros de consola/JS: {errors}"
