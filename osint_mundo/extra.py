@@ -24,6 +24,26 @@ def parse_omie(txt):
     return pt, es
 
 
+def parse_ipma(warns):
+    """Avisos IPMA ativos, um por área/tipo/nível/período.
+
+    A área faz parte da chave de deduplicação: sem ela, o mesmo aviso em
+    distritos diferentes colapsava num só e o filtro por zona na UI
+    (índice de risco local) falhava. Teto alto pelo mesmo motivo.
+    """
+    seen, pt = set(), []
+    for w in warns:
+        key = (w.get("idAreaAviso"), w.get("awarenessTypeName"),
+               w.get("awarenessLevelID"), w.get("text"),
+               w.get("startTime"), w.get("endTime"))
+        if w.get("awarenessLevelID") in ("yellow", "orange", "red") and key not in seen:
+            seen.add(key)
+            pt.append({"type": w.get("awarenessTypeName"), "level": w.get("awarenessLevelID"),
+                       "text": w.get("text") or "", "area": w.get("idAreaAviso"),
+                       "end": w.get("endTime")})
+    return sorted(pt, key=lambda x: {"red": 0, "orange": 1, "yellow": 2}[x["level"]])[:150]
+
+
 def collect_extra(errors):
     """Polymarket, voos militares, IPMA. Devolve dict para o estado."""
     out = {}
@@ -98,15 +118,7 @@ def collect_extra(errors):
         errors.append(f"ADS-B militar: {e}")
     try:
         warns = fetch_json("https://api.ipma.pt/open-data/forecast/warnings/warnings_www.json", timeout=20)
-        seen, pt = set(), []
-        for w in warns:
-            key = (w.get("awarenessTypeName"), w.get("awarenessLevelID"), w.get("text"))
-            if w.get("awarenessLevelID") in ("yellow", "orange", "red") and key not in seen:
-                seen.add(key)
-                pt.append({"type": w.get("awarenessTypeName"), "level": w.get("awarenessLevelID"),
-                           "text": w.get("text") or "", "area": w.get("idAreaAviso"),
-                           "end": w.get("endTime")})
-        out["ipma"] = sorted(pt, key=lambda x: {"red": 0, "orange": 1, "yellow": 2}[x["level"]])[:15]
+        out["ipma"] = parse_ipma(warns)
     except Exception as e:
         errors.append(f"IPMA: {e}")
     try:
