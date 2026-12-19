@@ -209,25 +209,6 @@ def collect_extra(errors):
     except Exception as e:
         errors.append(f"Alimentos FAO: {e}")
     try:
-        iss = fetch_json("https://api.wheretheiss.at/v1/satellites/25544", timeout=20)
-        out["iss"] = {"lat": round(iss["latitude"], 2), "lon": round(iss["longitude"], 2),
-                      "alt": round(iss["altitude"]), "vel": round(iss["velocity"]),
-                      "visibility": iss.get("visibility")}
-    except Exception as e:
-        errors.append(f"ISS: {e}")
-    try:
-        al = fetch_json("https://services.swpc.noaa.gov/products/alerts.json", timeout=20)
-        out["space_alerts"] = [{"issued": a.get("issue_datetime"),
-                                "code": (a.get("message") or "").split("Space Weather Message Code:")[-1].split()[0] if "Space Weather Message Code:" in (a.get("message") or "") else a.get("product_id")}
-                               for a in (al or [])[:5]]
-    except Exception as e:
-        errors.append(f"Alertas NOAA: {e}")
-    try:
-        fx = fetch_json("https://api.frankfurter.app/latest?from=EUR&to=USD,GBP", timeout=20)
-        out["fx"] = {"date": fx.get("date"), **(fx.get("rates") or {})}
-    except Exception as e:
-        errors.append(f"Câmbio: {e}")
-    try:
         d = fetch_json("https://api.adsb.lol/v2/point/38.77/-9.13/30", timeout=20)
         ac = [a for a in d.get("ac", []) if a.get("flight")]
         out["flights_lisbon"] = {"count": len(ac),

@@ -219,7 +219,8 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
  li{font-size:14.5px}
 }
 :focus-visible{outline:3px solid #00e5ff;outline-offset:2px}
-</style></head><body><div class="wrap">
+</style><link rel="manifest" href="/manifest.json">
+</head><body><div class="wrap">
 <header>
 <div class="headrow"><div><h1>&gt; MIMIR // OSINT<span class="cur">_</span></h1><div class="sub" id="sub">A ligar às fontes…</div></div>
 <div class="headactions"><button class="refresh" id="sentinel" onclick="toggleSentinel()">[ SENTINELA ]</button> <span class="small" id="wakestate" title="Anti-suspensão do ecrã"></span> <button class="refresh" onclick="load()">[ ATUALIZAR ]</button>
@@ -284,7 +285,11 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <label class="small">País <select id="country" onchange="COUNTRY=this.value;renderNews()" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit"><option value="">Todos</option></select></label>
 </div>
 <input type="search" id="q" placeholder="> pesquisar manchetes…" oninput="renderNews()">
-<div class="filters" id="filters"></div><ul id="news"></ul></div>
+<div class="filters" id="filters"></div>
+<details><summary id="ai-label">Análise local experimental</summary><p class="small" id="ai-report"></p><ul id="ai-evidence"></ul></details>
+<details><summary id="context-label">Contexto socioeconómico</summary><ul id="context-data"></ul></details>
+<button class="refresh" id="export-report" onclick="exportReport()">Exportar relatório JSON</button>
+<ul id="news"></ul></div>
 </section>
 
 <section class="panel" id="panel-desastres">
@@ -420,7 +425,7 @@ const temp=c=>UNIT==='f'?Math.round(c*9/5+32)+'°F':Math.round(c)+'°C';
 function setUnit(v){UNIT=v;localStorage.setItem('mimir-unit',v);if(DATA)renderClimate();}
 function pickCountry(v){if(FOCUS[v])setFocusCountry(v);}
 function setFocusCountry(v){FCOUNTRY=v;setTimeout(drawRadar,100);localStorage.setItem('mimir-country',v);FCITY=FOCUS[v].cities[0][0];CITYCOORDS=null;localStorage.removeItem('mimir-coords');localStorage.setItem('mimir-city',FCITY);renderClimate();}
-let CITYCOORDS=JSON.parse(localStorage.getItem('mimir-coords')||'null');
+let CITYCOORDS=readStorageJSON('mimir-coords',null);
 let cityResults=[];
 async function searchCity(q){
  if(q.length<2)return;
@@ -491,9 +496,11 @@ async function renderClimate(){
 
 }
 
+function readStorageJSON(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch(e){return fallback;}}
+function safeHref(s){try{const u=new URL(s);return ['http:','https:'].includes(u.protocol)&&!u.username?esc(u.href):'#';}catch(e){return '#';}}
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let DATA=null,CAT='Todas',COUNTRY='',LANG=localStorage.getItem('osint-lang')||'pt';
-const TRCACHE=JSON.parse(localStorage.getItem('osint-tr')||'{}');
+const TRCACHE=readStorageJSON('osint-tr',{})||{};
 // UI bilingue completa: L(pt,en) para textos dinâmicos; I18N (abaixo) para
 // os estáticos. 'orig' mantém interface PT e manchetes no original.
 const L=(pt,en)=>LANG==='en'?en:pt;
@@ -1099,13 +1106,33 @@ function renderNews(skipTr){
  document.getElementById('lang').value=LANG;
  const q=(document.getElementById('q').value||'').toLowerCase();
  const list=DATA.news.filter(n=>(CAT==='Todas'||n.cat===CAT)&&(!COUNTRY||n.country===COUNTRY)&&(!q||n.title.toLowerCase().includes(q))).slice(0,40);
- document.getElementById('news').innerHTML=list.map(n=>`<li><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(LANG==='orig'?n.title:(n._shown||n.title))}</a> <span class="small">[${esc(tr(n.cat))} · ${esc(n.domain||'')} ${esc(n.country||'')}]</span> <span style="color:${n.credibility==='corroborada'?'#00ff88':n.credibility==='fonte conhecida'?'#00e5ff':'#ffb300'};font-size:12px">● ${esc(tr(n.credibility||''))}${n.corroboration?` (${n.corroboration} ${n.corroboration===1?L('fonte','source'):L('fontes','sources')})`:''}</span></li>`).join('')||'<li>'+L('Sem manchetes para este filtro.','No headlines for this filter.')+'</li>';
+ document.getElementById('news').innerHTML=list.map(n=>`<li><a href="${safeHref(n.url)}" target="_blank" rel="noopener">${esc(LANG==='orig'?n.title:(n._shown||n.title))}</a> <span class="small">[${esc(tr(n.cat))} · ${esc(n.domain||'')} ${esc(n.country||'')}]</span> <span style="color:${n.credibility==='corroborada'?'#00ff88':n.credibility==='fonte conhecida'?'#00e5ff':'#ffb300'};font-size:12px">● ${esc(tr(n.credibility||''))}${n.corroboration?` (${n.corroboration} ${n.corroboration===1?L('fonte relacionada','related source'):L('fontes relacionadas','related sources')})`:''}</span></li>`).join('')||'<li>'+L('Sem manchetes para este filtro.','No headlines for this filter.')+'</li>';
  if(!skipTr&&LANG!=='orig')translateTitles(list);
+}
+function exportReport(){
+ if(!DATA)return;
+ const report={updated:DATA.updated,quality:DATA.quality,tension:DATA.tension,news:DATA.news,
+ socioeconomic:DATA.socioeconomic,intelligence:DATA.intelligence};
+ const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+ const a=document.createElement('a');a.href=url;a.download='mimir-report.json';a.click();URL.revokeObjectURL(url);
+}
+function renderContext(d){
+ const ai=d.intelligence||{};
+ document.getElementById('ai-label').textContent=L('Análise local experimental','Experimental local analysis');
+ document.getElementById('ai-report').textContent=(ai.status==='unavailable'?L('Modelo indisponível. ','Model unavailable. '):'')+
+ (ai.summary?(L('Alegações reportadas, não verificadas. ','Reported claims, not verified. ')+(ai.created||'')+' — '+ai.summary):L('IA local não configurada ou ainda sem resultado.','Local AI not configured or no result yet.'));
+ document.getElementById('ai-evidence').innerHTML=(ai.headlines||[]).map(n=>'<li>'+esc(n.id)+' — '+esc(n.title)+' ['+esc(n.domain)+']</li>').join('');
+ document.getElementById('context-label').textContent=L('Contexto socioeconómico (dados anuais)','Socioeconomic context (annual data)');
+ document.getElementById('context-data').innerHTML=Object.values(d.socioeconomic||{}).flatMap(g=>(g.rows||[]).map(r=>'<li><a href="'+safeHref(r.url)+'" target="_blank" rel="noopener">'+esc(r.name)+'</a> · '+esc(r.region)+' · '+esc(r.year)+': '+esc(Number(r.value).toLocaleString(LOC()))+' '+esc(r.unit)+(g.status!=='ok'?' · '+L('cache','cached'):'')+'</li>')).join('');
+ document.getElementById('export-report').textContent=L('Exportar relatório JSON','Export JSON report');
 }
 async function load(){
  try{DATA=await (await fetch('/api')).json();}catch(e){document.getElementById('sub').textContent=L('> sem ligação ao servidor. A tentar outra vez…','> no connection to the server. Retrying…');return;}
  const d=DATA;
+ renderContext(d);
  document.getElementById('sub').textContent=`> ${L('atualizado','updated')} ${rel(d.updated)} · ${d.updated?new Date(d.updated).toLocaleString(LOC()):'—'} · ${L('fontes públicas · recolha de 30 em 30 min','public sources · collected every 30 min')}`;
+ if(d.quality){document.getElementById('sub').textContent+=' · '+L('Cobertura de dados','Data coverage')+' '+d.quality.coverage+'%'+(d.quality.provisional?' · '+L('Índice provisório','Provisional index'):'');}
+ if(d.offline)document.getElementById("sub").textContent+=" · "+L("OFFLINE — dados em cache","OFFLINE — cached data");
  const strong=d.quakes.filter(q=>q.mag>=6).length;
  const red=d.alerts.filter(a=>['orange','red'].includes((a.level||'').toLowerCase())).length;
  const conflict=d.news.filter(n=>n.cat==='Conflito').length;
@@ -1121,9 +1148,9 @@ async function load(){
   L(`Conflitos ativos: ${td.war24_events} eventos com ator armado em ${td.war_countries} países nas últimas 24 h · escalada 6 h ×${td.war_escalation} · ${td.mil_total} aviões militares (${td.mil_hot} em zonas quentes${td.mil_regions?`, Médio Oriente ${td.mil_regions['Médio Oriente']||0} · Ásia-Pacífico ${td.mil_regions['Ásia-Pacífico']||0}`:''}${td.mil_esc_z!=null?` · escalada militar z=${td.mil_esc_z}`:''}) · ${td.ships_mil} navios militares · VIX ${td.vix} · índices ${td.markets_drawdown}% abaixo do pico de 6 meses, ${td.markets_ret3m}% em 3 meses. O índice pesa sobretudo conflitos ativos e movimentos militares em zonas quentes (o total bruto de aviões, que segue o ciclo diurno, já não conta); manchetes de conflito são ${td.news_share30}% dos artigos dos últimos 30 dias (${td.news_articles30} artigos) e valem no máximo 5 pontos.`,
     `Active conflicts: ${td.war24_events} armed-actor events in ${td.war_countries} countries in the last 24 h · 6 h escalation ×${td.war_escalation} · ${td.mil_total} military aircraft (${td.mil_hot} in hot zones${td.mil_regions?`, Middle East ${td.mil_regions['Médio Oriente']||0} · Asia-Pacific ${td.mil_regions['Ásia-Pacífico']||0}`:''}${td.mil_esc_z!=null?` · military escalation z=${td.mil_esc_z}`:''}) · ${td.ships_mil} military ships · VIX ${td.vix} · indices ${td.markets_drawdown}% below the 6-month peak, ${td.markets_ret3m}% in 3 months. The index weighs mainly active conflicts and military movements in hot zones (the raw aircraft total, which follows the diurnal cycle, no longer counts); conflict headlines are ${td.news_share30}% of articles in the last 30 days (${td.news_articles30} articles) and are worth at most 5 points.`):'';
  drawSpark(d.history);drawMap(d);renderWar();drawEssChart();renderNews();renderClimate(); if(document.getElementById('panel-espaco').classList.contains('on'))drawGlobe();
- document.getElementById('quakes').innerHTML=d.quakes.slice(0,25).map(q=>`<li><span class="mag ${q.mag>=6?'m6':q.mag>=5?'m5':''}">M${q.mag}</span> <a href="${esc(q.url)}" target="_blank" rel="noopener">${esc(q.place)}</a>${q.tsunami?' <b class="m6">TSUNAMI</b>':''} <span class="small">${rel(q.time)}</span></li>`).join('')||'<li>'+L('Sem sismos registados.','No earthquakes recorded.')+'</li>';
- document.getElementById('alerts').innerHTML=d.alerts.slice(0,25).map(a=>`<li><span class="${(a.level||'').toLowerCase()==='red'?'m6':'m5'}"><b>${esc((a.level||'').toUpperCase())}</b></span> <a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a></li>`).join('')||'<li>'+L('Sem alertas.','No alerts.')+'</li>';
- document.getElementById('events').innerHTML=d.events.slice(0,25).map(e=>`<li><a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.title)}</a> <span class="small">[${esc(e.cat)}]</span></li>`).join('')||'<li>'+L('Sem eventos.','No events.')+'</li>';
+ document.getElementById('quakes').innerHTML=d.quakes.slice(0,25).map(q=>`<li><span class="mag ${q.mag>=6?'m6':q.mag>=5?'m5':''}">M${q.mag}</span> <a href="${safeHref(q.url)}" target="_blank" rel="noopener">${esc(q.place)}</a>${q.tsunami?' <b class="m6">TSUNAMI</b>':''} <span class="small">${rel(q.time)}</span></li>`).join('')||'<li>'+L('Sem sismos registados.','No earthquakes recorded.')+'</li>';
+ document.getElementById('alerts').innerHTML=d.alerts.slice(0,25).map(a=>`<li><span class="${(a.level||'').toLowerCase()==='red'?'m6':'m5'}"><b>${esc((a.level||'').toUpperCase())}</b></span> <a href="${safeHref(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a></li>`).join('')||'<li>'+L('Sem alertas.','No alerts.')+'</li>';
+ document.getElementById('events').innerHTML=d.events.slice(0,25).map(e=>`<li><a href="${safeHref(e.url)}" target="_blank" rel="noopener">${esc(e.title)}</a> <span class="small">[${esc(e.cat)}]</span></li>`).join('')||'<li>'+L('Sem eventos.','No events.')+'</li>';
  document.getElementById('markets').innerHTML=d.markets.map(m=>{const ch=m.open?((m.close-m.open)/m.open*100):null;return `<tr><td>${esc(tr(m.name))}</td><td style="text-align:right">${m.close.toLocaleString(LOC())}</td><td style="text-align:right" class="${ch>=0?'up':'down'}">${ch===null?'':(ch>=0?'▲ +':'▼ ')+ch.toFixed(2)+'%'}</td></tr>`}).join('')||'<tr><td>'+L('Sem dados.','No data.')+'</td></tr>';
  document.getElementById('cyber').innerHTML=(d.cyber||[]).map(c=>`<li><b>${esc(c.cve)}</b> ${esc(c.vendor)}: ${esc(c.name)}${c.ransomware?' <span class="m6">[RANSOMWARE]</span>':''} <span class="small">${esc(c.added)}</span></li>`).join('')||'<li>'+L('Sem dados.','No data.')+'</li>';
  const cp=d.cyber_panel||{},ck=d.cyber_kev||{},cd=(t.detail||{}).cyber||{};
@@ -1137,13 +1164,14 @@ async function load(){
  document.getElementById('cyber-quantum').innerHTML=(aqp.quantum||[]).map(r=>`<li><b>${esc(trQuantum(r.item))}:</b> ${esc(trQuantum(r.value))} <span class="small">${esc(trQuantum(r.source))} · ${L('confiança','confidence')} ${esc(tr(r.confidence))}</span></li>`).join('')||'<li>'+L('Sem dados.','No data.')+'</li>';
  document.getElementById('cyber-ai-criteria').textContent=(LANG==='en'?'Only confirmed fraud/deepfake incidents with a source; losses only when disclosed and comparable; model launches do not count as impact.':(aqp.ai_criteria||''))+(aqp.reviewed?' '+L('Painel revisto','Panel reviewed')+' '+aqp.reviewed+'.':'');
  const fs=d.forecast_score||{};
- const bf=d.backfill; if(bf)document.getElementById('fscore').textContent=`${L('Base histórica retroativa','Retroactive historical baseline')}: ${bf.days} ${L('dias','days')} (${bf.from} ${L('a','to')} ${bf.to}), ${bf.m6_total} ${L('sismos','earthquakes')} M6+ (${bf.m6_per_day}/${L('dia','day')}). `;
+ const bf=d.backfill; document.getElementById('fscore').textContent=''; if(bf)document.getElementById('fscore').textContent=`${L('Base histórica retroativa','Retroactive historical baseline')}: ${bf.days} ${L('dias','days')} (${bf.from} ${L('a','to')} ${bf.to}), ${bf.m6_total} ${L('sismos','earthquakes')} M6+ (${bf.m6_per_day}/${L('dia','day')}). `;
  document.getElementById('fscore').textContent+=fs.resolved?`${L('Resolvidas','Resolved')}: ${fs.resolved} · Brier ${fs.brier} vs ${L('linha de base','baseline')} ${fs.brier_baseline} · ${L('em aberto','open')}: ${fs.open}`:`${L('Em aberto','Open')}: ${fs.open||0} · ${L('ainda sem previsões resolvidas para pontuar.','no resolved forecasts to score yet.')}`;
- document.getElementById('forecasts').innerHTML=(d.forecasts||[]).slice(-15).reverse().map(f=>`<li><b>${Math.round(f.prob*100)}%</b> ${esc(trForecast(f.question))} <span class="small">${L('base','baseline')} ${Math.round(f.baseline*100)}% · ${L('criada','created')} ${new Date(f.created).toLocaleDateString(LOC())} · ${L('resolve','resolves')} ${new Date(f.resolve_at).toLocaleDateString(LOC())}${f.outcome===null?'':f.outcome?' · <span class="up">ACONTECEU</span>':' · <span class="down">NÃO ACONTECEU</span>'}</span></li>`).join('')||'<li>'+L('Sem previsões ainda.','No forecasts yet.')+'</li>';
+ if(fs.indeterminate)document.getElementById('fscore').textContent+=' · '+L('Indeterminadas','Indeterminate')+': '+fs.indeterminate;
+ document.getElementById('forecasts').innerHTML=(d.forecasts||[]).slice(-15).reverse().map(f=>`<li><b>${Math.round(f.prob*100)}%</b> ${esc(trForecast(f.question))} <span class="small">${L('base','baseline')} ${Math.round(f.baseline*100)}% · ${L('criada','created')} ${new Date(f.created).toLocaleDateString(LOC())} · ${L('resolve','resolves')} ${new Date(f.resolve_at).toLocaleDateString(LOC())}${f.indeterminate?' · '+L('INDETERMINADA','INDETERMINATE'):f.outcome===null?'':f.outcome?' · <span class="up">ACONTECEU</span>':' · <span class="down">NÃO ACONTECEU</span>'}</span></li>`).join('')||'<li>'+L('Sem previsões ainda.','No forecasts yet.')+'</li>';
  document.getElementById('anomalies').innerHTML=(d.anomalies||[]).map(a=>`<li><b>${esc(a.country)}</b>: ${a.today} ${L('manchetes de conflito','conflict headlines')}${a.z===null?' <span class="small">('+L('linha de base a formar','baseline forming')+')</span>':` <span class="${a.z>=2?'m6':a.z>=1?'m5':''}">z=${a.z}</span>`}</li>`).join('')||'<li>'+L('Sem eventos de conflito ativo registados.','No active conflict events recorded.')+'</li>';
  if(d.tension_percentile!=null)document.getElementById('tlevel').textContent+=' · '+L('percentil','percentile')+' '+d.tension_percentile+' '+L('do histórico','of history');
 
- document.getElementById('polymarket').innerHTML=(d.polymarket||[]).map(m=>`<li><b>${Math.round(m.prob*100)}%</b> <a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.title)}</a> <span class="small">vol 24h $${m.vol24.toLocaleString(LOC())} · ${L('até','until')} ${esc(m.end)}</span></li>`).join('')||'<li>'+L('Sem dados.','No data.')+'</li>';
+ document.getElementById('polymarket').innerHTML=(d.polymarket||[]).map(m=>`<li><b>${Math.round(m.prob*100)}%</b> <a href="${safeHref(m.url)}" target="_blank" rel="noopener">${esc(m.title)}</a> <span class="small">vol 24h $${m.vol24.toLocaleString(LOC())} · ${L('até','until')} ${esc(m.end)}</span></li>`).join('')||'<li>'+L('Sem dados.','No data.')+'</li>';
  document.getElementById('ipma').innerHTML=(d.ipma||[]).map(w=>`<li><span class="${w.level==='red'?'m6':w.level==='orange'?'m5':''}"><b>${esc(w.level.toUpperCase())}</b></span> ${esc(tr(w.type))} <span class="small">${esc(w.area)} · ${L('até','until')} ${esc((w.end||'').replace('T',' '))}</span>${w.text?`<br><span class="small">${esc(w.text)}</span>`:''}</li>`).join('')||'<li>'+L('Sem avisos ativos.','No active warnings.')+'</li>';
  document.getElementById('ptquakes').innerHTML=d.quakes.filter(q=>Math.abs(q.lat-38.7)<13&&Math.abs(q.lon+9.1)<16).map(q=>`<li><span class="mag ${q.mag>=6?'m6':q.mag>=5?'m5':''}">M${q.mag}</span> ${esc(q.place)} <span class="small">${rel(q.time)}</span></li>`).join('')||'<li>'+L('Sem sismos M4.5+ perto de Portugal.','No M4.5+ earthquakes near Portugal.')+'</li>';
 
@@ -1231,4 +1259,5 @@ document.getElementById('radarplay').onclick=()=>{
  RADAR_I=0;drawRadar();
  RADAR_TIMER=setInterval(()=>{RADAR_I++;if(RADAR_I>=((DATA.radar||{}).frames||[]).length){clearInterval(RADAR_TIMER);RADAR_TIMER=null;RADAR_I--;return;}drawRadar();},700);};
 load();setInterval(load,300000);
+if("serviceWorker" in navigator && window.isSecureContext && !navigator.webdriver){navigator.serviceWorker.register("/sw.js").catch(()=>{});}
 </script></body></html>

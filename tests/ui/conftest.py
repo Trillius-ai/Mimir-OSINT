@@ -154,6 +154,8 @@ def browser():
         try:
             b = pw.chromium.launch()
         except Exception as exc:  # browser não descarregado neste ambiente
+            if os.environ.get("CI"):
+                pytest.fail(f"Chromium obrigatório no CI: {exc}")
             pytest.skip(f"Chromium do Playwright indisponível: {exc}")
         yield b
         b.close()

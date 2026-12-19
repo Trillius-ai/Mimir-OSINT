@@ -14,21 +14,30 @@ def _words(title):
     return {w for w in re.findall(r"[a-zà-ÿ]{4,}", title.lower()) if w not in STOP}
 
 
+def _source(n):
+    dom = (n.get("domain") or "").lower().strip().removeprefix("www.")
+    for base in TRUSTED:
+        if dom == base or dom.endswith("." + base):
+            return "bbc.com" if base == "bbc.co.uk" else base
+    return dom
+
+
 def score_news(news):
-    """Acrescenta corroboration (n.º de fontes com manchete semelhante) e trusted."""
+    """Report related publishers, never claim independent confirmation from titles alone."""
     word_sets = [_words(n.get("title", "")) for n in news]
     for i, n in enumerate(news):
+        own = _source(n)
         domains = set()
         for j, m in enumerate(news):
-            if i == j or not word_sets[i]:
+            other = _source(m)
+            if i == j or not own or not other or own == other or len(word_sets[i]) < 3:
                 continue
-            overlap = len(word_sets[i] & word_sets[j]) / max(1, min(len(word_sets[i]), len(word_sets[j])))
+            overlap = len(word_sets[i] & word_sets[j]) / max(1, len(word_sets[i] | word_sets[j]))
             if overlap >= 0.45:
-                domains.add(m.get("domain") or j)
+                domains.add(other)
         n["corroboration"] = len(domains)
-        dom = (n.get("domain") or "").lower().removeprefix("www.")
-        n["trusted"] = dom in TRUSTED
-        n["credibility"] = ("corroborada" if len(domains) >= 2 or (domains and n["trusted"])
-                            else "fonte conhecida" if n["trusted"]
-                            else "fonte única")
+        n["related_publishers"] = sorted(domains)
+        n["trusted"] = own in TRUSTED
+        n["credibility"] = "fonte conhecida" if n["trusted"] else "fonte única"
+        n["verification"] = "não verificada"
     return news

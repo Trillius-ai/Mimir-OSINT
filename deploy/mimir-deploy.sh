@@ -13,6 +13,17 @@ LOG="$BASE/deploy.log"
 DATA="${MIMIR_DATA:-$HOME/osint-mundo/data}"
 CONTAINER="osint-mundo"
 PORT="${MIMIR_PORT:-8090}"
+BIND="${MIMIR_BIND:-}"
+ENV_FILE="${MIMIR_ENV_FILE:-$HOME/osint-mundo/.env}"
+ENV_ARGS=()
+if [ -f "$ENV_FILE" ]; then
+  ENV_ARGS=(--env-file "$ENV_FILE")
+  # docker --env-file only sets container env; extract the host binding separately.
+  if [ -z "$BIND" ]; then
+    BIND=$(sed -n 's/^MIMIR_BIND=//p' "$ENV_FILE" | tail -n 1)
+    BIND=${BIND%$'\r'}
+  fi
+fi
 
 mkdir -p "$BASE"
 log() { echo "$(date -Is) $*" | tee -a "$LOG"; }
@@ -51,8 +62,9 @@ if [ -z "$runs" ]; then
   exit 0
 fi
 total=$(echo "$runs" | jq '.workflow_runs | length')
+required=$(echo "$runs" | jq --arg sha "$sha" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main" and .event == "push" and .status == "completed" and .conclusion == "success") | .name] | unique | contains(["CI","Segurança (CVEs)"])')
 bad=$(echo "$runs" | jq '[.workflow_runs[] | select(.status != "completed" or .conclusion != "success")] | length')
-if [ "$total" -eq 0 ] || [ "$bad" -ne 0 ]; then
+if [ "$required" != "true" ] || [ "$total" -eq 0 ] || [ "$bad" -ne 0 ]; then
   log "CI de $short ainda não está verde (workflows=$total, não-verdes=$bad); sem deploy"
   exit 0
 fi
@@ -74,6 +86,16 @@ if ! docker build -q -t "osint-mundo:$short" "$STAGING" >>"$LOG" 2>&1; then
   exit 1
 fi
 
+# Preserve the existing published host binding unless explicitly overridden.
+# An existing LAN installation must not suddenly become loopback-only.
+if [ -z "$BIND" ] && docker inspect "$CONTAINER" >/dev/null 2>&1; then
+  BIND=$(docker inspect -f '{{with index .HostConfig.PortBindings "8090/tcp"}}{{(index . 0).HostIp}}{{end}}' "$CONTAINER" 2>/dev/null) || BIND=""
+  if [ -z "$BIND" ]; then BIND="0.0.0.0"; fi
+fi
+BIND="${BIND:-127.0.0.1}"
+# Bracket IPv6 literals for the Docker publish argument.
+if [[ "$BIND" == *:* && "$BIND" != \[*\] ]]; then BIND="[$BIND]"; fi
+
 # Guardar a imagem atual como rollback.
 if docker inspect "$CONTAINER" >/dev/null 2>&1; then
   docker tag "$(docker inspect -f '{{.Image}}' "$CONTAINER")" osint-mundo:previous || true
@@ -82,8 +104,8 @@ fi
 wait_healthy() {
   local i
   for i in $(seq 1 48); do
-    if [ "$(curl -s -m 5 "http://127.0.0.1:$PORT/health" | jq -r '.status // empty' 2>/dev/null)" = "ok" ] \
-       && [ "$(curl -s -o /dev/null -w '%{http_code}' -m 5 "http://127.0.0.1:$PORT/api")" = "200" ]; then
+    # Probe inside the container: a specific LAN binding need not answer on 127.0.0.1 of the host.
+    if docker exec "$CONTAINER" python3 -c 'import json, os, urllib.request; base="http://127.0.0.1:"+os.environ.get("OSINT_PORT","8090"); assert json.load(urllib.request.urlopen(base+"/health", timeout=5))["status"]=="ok"; assert urllib.request.urlopen(base+"/api", timeout=5).status==200' >/dev/null 2>&1; then
       return 0
     fi
     sleep 5
@@ -99,7 +121,7 @@ rollback() {
     docker start "$CONTAINER" >/dev/null
   elif docker image inspect osint-mundo:previous >/dev/null 2>&1; then
     docker run -d --name "$CONTAINER" --restart unless-stopped \
-      -e TZ=Europe/Lisbon -p "$PORT:8090" -v "$DATA:/data" \
+      -e TZ=Europe/Lisbon "${ENV_ARGS[@]}" -p "$BIND:$PORT:8090" -v "$DATA:/data" \
       osint-mundo:previous >/dev/null
   fi
   if wait_healthy; then
@@ -116,7 +138,7 @@ if docker inspect "$CONTAINER" >/dev/null 2>&1; then
   docker stop osint-mundo-antigo >/dev/null
 fi
 if ! docker run -d --name "$CONTAINER" --restart unless-stopped \
-      -e TZ=Europe/Lisbon -p "$PORT:8090" -v "$DATA:/data" \
+      -e TZ=Europe/Lisbon "${ENV_ARGS[@]}" -p "$BIND:$PORT:8090" -v "$DATA:/data" \
       "osint-mundo:$short" >/dev/null; then
   log "arranque do contentor novo falhou"
   rollback

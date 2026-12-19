@@ -18,7 +18,7 @@ osint-mundo = "osint_mundo.__main__:main"
 include = ["osint_mundo*"]
 
 [tool.setuptools.package-data]
-osint_mundo = ["templates/*.html"]
+osint_mundo = ["templates/*.html", "templates/*.js", "templates/*.json"]
 
 [tool.ruff]
 line-length = 110
