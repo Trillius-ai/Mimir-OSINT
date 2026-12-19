@@ -535,7 +535,8 @@ async function translateTitles(list){
   try{
    let t=null;
    try{
-    const trUrl=location.protocol==='https:'?'https://tradutor.tdg.lan/translate':'http://'+location.hostname+':8091/translate';
+    const configuredTrUrl=__OSINT_TRANSLATOR_URL_JSON__;
+    const trUrl=configuredTrUrl||'http://'+location.hostname+':8091/translate';
     const r=await fetch(trUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({q:n.title,target:LANG})});
     const j=await r.json();t=j&&j.translatedText;if(j&&j.source===LANG)t=n.title;
    }catch(e){}

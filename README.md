@@ -63,8 +63,10 @@ docker rmi osint-mundo:local     # apagar também a imagem
 
 Mudar porta ou timezone: edita o `compose.yaml` — em `ports`, o primeiro
 número é a porta no teu PC (ex.: `"9000:8090"` abre em
-`http://localhost:9000`); em `environment`, muda `TZ` para o teu fuso
-(ex.: `TZ: Europe/London`). Depois `docker compose up -d` outra vez.
+`http://localhost:9000`). O timezone e as restantes opções vivem num
+ficheiro `.env` opcional: copia `.env.example` para `.env` e ajusta
+(ex.: `TZ=Europe/London`); sem `.env`, os valores por omissão funcionam.
+Depois `docker compose up -d` outra vez.
 
 ### 3. Sem Docker (só Python)
 
@@ -97,8 +99,9 @@ porta. Para parar, `Ctrl+C`. Para atualizar, `git pull` e arranca outra vez.
   Sem ele, a tradução das manchetes usa um serviço público de reserva —
   funciona, mas pode ter limites de quota. Detalhes em
   [Tradutor local (opcional)](#tradutor-local-opcional).
-- **Sem chaves de API**: tudo funciona sem chaves; as opcionais estão
-  documentadas mais abaixo.
+- **Sem chaves de API**: tudo funciona sem chaves. As chaves documentadas
+  mais abaixo são só para fontes planeadas e hoje **não têm efeito
+  nenhum** — não estão no `.env.example` de propósito.
 - **Licença**: este repositório ainda não tem ficheiro de licença, por
   isso não há permissão formal de reutilização/redistribuição além de
   veres e correres o código para uso pessoal. Fala com o autor se
@@ -113,6 +116,14 @@ primeiro um **tradutor local** em `http://<hostname>:8091/translate`,
 onde `<hostname>` é o mesmo endereço onde abriste o Mimir. Se esse
 serviço não responder ou não souber traduzir, cai automaticamente para
 o serviço público MyMemory, que tem limites de quota.
+
+Se o tradutor viver noutro endereço — o caso típico é o Mimir atrás de
+HTTPS (reverse proxy), onde o browser bloquearia o HTTP da porta 8091 —
+define a URL completa na variável `OSINT_TRANSLATOR_URL` (no `.env`, ver
+`.env.example`), por exemplo
+`OSINT_TRANSLATOR_URL=https://tradutor.exemplo.com/translate`. O servidor
+injeta essa URL na página; sem a variável, vale o comportamento por
+omissão `http://<hostname>:8091/translate` descrito acima.
 
 O tradutor vem incluído neste repositório, na pasta `tradutor/`, como
 serviço **opcional** do compose. Para o instalares ao lado do Mimir:
@@ -330,11 +341,19 @@ Sem dependências externas: só biblioteca padrão do Python 3.11+.
 ## Chaves de API (opcionais)
 
 O Mimir funciona **sem nenhuma chave**: todas as fontes atuais são públicas.
-As chaves abaixo são apenas para fontes extra planeadas (incêndios por
-satélite em tempo quase real, conflitos curados). Todas são gratuitas e
-pedidas em nome do utilizador; nenhuma deve ir para o Git nem para a imagem
-Docker — guarda-as num ficheiro `.env` local (ignorado pelo Git) ou em
-variáveis de ambiente do serviço, e nunca as coles em chats ou issues.
+
+> **Atenção: as chaves abaixo são para fontes extra ainda planeadas
+> (incêndios por satélite em tempo quase real, conflitos curados) e hoje
+> NÃO têm efeito nenhum.** O código não lê nenhuma destas variáveis e elas
+> não estão no `.env.example` — preencher um `.env` com elas não muda
+> nada no painel. Esta secção é só um registo de como as obter quando (e
+> se) essas fontes forem integradas. As variáveis que o Mimir lê mesmo
+> estão no `.env.example`.
+
+Todas são gratuitas e pedidas em nome do utilizador; nenhuma deve ir para
+o Git nem para a imagem Docker — quando forem integradas, guarda-as num
+ficheiro `.env` local (ignorado pelo Git) ou em variáveis de ambiente do
+serviço, e nunca as coles em chats ou issues.
 
 ### NASA FIRMS — MAP_KEY (pontos de calor de incêndios)
 
@@ -352,7 +371,7 @@ api.nasa.gov não serve para o FIRMS.
    `https://firms.modaps.eosdis.nasa.gov/api/area/csv/<MAP_KEY>/VIIRS_SNPP_NRT/-9.6,36.9,-6.2,42.2/1`
    Uma chave inválida devolve `Invalid MAP_KEY.` — verifica que copiaste
    só a chave, sem espaços antes/depois.
-5. Variável prevista: `FIRMS_MAP_KEY`.
+5. Variável prevista (sem efeito por agora): `FIRMS_MAP_KEY`.
 
 ### NASA (api.nasa.gov) — chave geral
 
@@ -363,7 +382,7 @@ Mimir vêm hoje do JPL sem chave, por isso esta é opcional.
    (nome, email e uso pretendido).
 2. A chave chega por email, de imediato.
 3. Limite típico: 1 000 pedidos por hora por chave.
-4. Variável prevista: `NASA_API_KEY`.
+4. Variável prevista (sem efeito por agora): `NASA_API_KEY`.
 
 ### UCDP — token de acesso (conflitos curados)
 
@@ -377,7 +396,7 @@ downloads em massa continuam sem token.
 3. O token vai no cabeçalho `x-ucdp-access-token` de cada pedido
    (não funciona colado na barra de endereços do browser).
 4. Quota indicada: 5 000 pedidos por dia.
-5. Variável prevista: `UCDP_TOKEN`.
+5. Variável prevista (sem efeito por agora): `UCDP_TOKEN`.
 
 ### ACLED — conta de acesso (conflitos curados)
 
@@ -385,7 +404,7 @@ downloads em massa continuam sem token.
    o teu email e descreve o uso.
 2. O nível de acesso e a atualidade dos dados dependem do tipo de conta
    aprovado; confirma as condições na conta antes de integrar.
-3. Variáveis previstas: `ACLED_EMAIL` e `ACLED_KEY` (conforme o método
+3. Variáveis previstas (sem efeito por agora): `ACLED_EMAIL` e `ACLED_KEY` (conforme o método
    de autenticação indicado na conta).
 
 ### OpenSky Network — conta (aeronaves, opcional)
@@ -395,7 +414,7 @@ aumenta os créditos diários se um dia for preciso.
 
 1. Regista-te em <https://opensky-network.org/>.
 2. Usa as credenciais da conta na API; limites conforme o tipo de conta.
-3. Variáveis previstas: `OPENSKY_USERNAME` e `OPENSKY_PASSWORD`.
+3. Variáveis previstas (sem efeito por agora): `OPENSKY_USERNAME` e `OPENSKY_PASSWORD`.
 
 ### Regras de segurança das chaves
 

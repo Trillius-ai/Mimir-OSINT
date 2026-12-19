@@ -81,3 +81,30 @@ def test_api_sem_gzip(server):
 def test_404(server):
     status, _, _ = _get(server + "/nao-existe")
     assert status == 404
+
+
+def test_pagina_sem_tradutor_hardcoded(server):
+    status, _, body = _get(server + "/")
+    assert status == 200
+    html = body.decode()
+    assert "tdg.lan" not in html
+    assert "__OSINT_TRANSLATOR_URL_JSON__" not in html
+    # Sem configuração: URL vazia injetada e fallback hostname:8091 no JS.
+    assert 'const configuredTrUrl="";' in html
+    assert "':8091/translate'" in html
+
+
+def test_pagina_injeta_url_tradutor_configurada(monkeypatch):
+    from osint_mundo import server as server_mod
+    monkeypatch.setattr(server_mod, "TRANSLATOR_URL",
+                        "https://tradutor.exemplo.com/translate")
+    html = server_mod.render_page()
+    assert 'const configuredTrUrl="https://tradutor.exemplo.com/translate";' in html
+    assert "tdg.lan" not in html
+
+
+def test_render_page_escapa_url():
+    from osint_mundo.server import render_page
+    html = render_page('https://x/</script><script>alert(1)')
+    assert "</script><script>alert(1)" not in html
+    assert "\\u003c/script>" in html

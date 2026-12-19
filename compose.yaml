@@ -4,8 +4,13 @@ services:
     image: osint-mundo:local
     container_name: osint-mundo
     restart: unless-stopped
+    # Opcional: copia .env.example para .env para configurar (ex.:
+    # OSINT_TRANSLATOR_URL). Sem .env, arranca com os valores por omissão.
+    env_file:
+      - path: .env
+        required: false
     environment:
-      TZ: Europe/Lisbon
+      TZ: ${TZ:-Europe/Lisbon}
     ports:
       - "8090:8090"
     volumes:
@@ -19,6 +24,6 @@ services:
     container_name: tradutor
     restart: unless-stopped
     environment:
-      TZ: Europe/Lisbon
+      TZ: ${TZ:-Europe/Lisbon}
     ports:
       - "8091:8091"
