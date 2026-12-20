@@ -1222,9 +1222,23 @@ function renderForecastReview(d){
  document.getElementById('calibration-title').textContent=L('Calibração por tipo de previsão','Calibration by forecast type')+(c.model_version?' · v'+c.model_version:'');
  document.getElementById('forecast-archive').textContent=L('Arquivo JSON (até 5000 registos)','JSON archive (up to 5000 records)');
  const names={tensao7:L('Tensão em 7 dias','Tension in 7 days'),sismo7:L('Sismos M6+','M6+ earthquakes'),petroleo7:L('Petróleo WTI','WTI oil'),composto7:L('Subida do índice','Index rise'),pais1:L('Eventos por país','Country events'),guerra7:L('Eventos de conflito','Conflict events'),drawdown7:L('Drawdown','Drawdown'),quota30:L('Quota de notícias','News share')};
- document.getElementById('calibration-groups').innerHTML=Object.entries(c.groups||{}).map(([k,g])=>'<li>'+esc(names[k]||k)+' · n='+esc(g.resolved)+' · Brier '+esc(g.brier??'—')+' / '+esc(g.baseline??'—')+
-  ' · '+L('indeterminadas','indeterminate')+' '+esc(g.indeterminate)+(g.sample==='limited'?' · '+L('amostra reduzida','limited sample'):'')+'</li>').join('')||
-  '<li>'+L('A aguardar previsões da nova versão.','Waiting for forecasts from the new version.')+'</li>';
+ const cohorts=Array.isArray(c.cohorts)?c.cohorts.map(g=>[g.topic,g]):Object.entries(c.groups||{});
+ document.getElementById('calibration-groups').innerHTML=cohorts.map(([k,g])=>{
+  const selected=g.non_overlapping||g;
+  const label=esc(g.question?trForecast(g.question):(names[k]||k))+(g.target?' · '+esc(g.target):'')+
+   (g.horizon_days!=null?' · '+esc(g.horizon_days)+' '+L('dias','days'):'')+
+   (g.formula_version?' · '+L('modelo','model')+' v'+esc(g.model_version)+' / '+L('fórmula','formula')+' v'+esc(g.formula_version):'');
+  const count=g.non_overlapping?L('janelas sem sobreposição','non-overlapping windows')+' '+esc(selected.resolved)+' / '+esc(g.resolved):'n='+esc(g.resolved);
+  const bins=g.non_overlapping?(selected.bins||[]).filter(b=>b.n&&b.observed_rate_wilson95).map(b=>
+   esc(Math.round(b.range[0]*100))+'–'+esc(Math.round(b.range[1]*100))+'%: n='+esc(b.n)+' · '+esc(b.observed_rate_wilson95.map(v=>Math.round(v*100)+'%').join('–'))):[];
+  return '<li>'+label+' · '+count+' · Brier '+esc(selected.brier??'—')+' / '+esc(selected.baseline??'—')+
+    ' · '+L('indeterminadas','indeterminate')+' '+esc(g.indeterminate)+
+    (g.unverified?' · '+L('não verificadas','unverified')+' '+esc(g.unverified):'')+
+    (g.overdue?' · '+L('vencidas sem resolução','overdue unresolved')+' '+esc(g.overdue):'')+
+    (g.sample==='limited'?' · '+L('amostra reduzida','limited sample'):' · '+L('descritivo, não validado','descriptive, not validated'))+
+    (selected.skill!=null?' · '+L('skill descritivo','descriptive skill')+' '+esc(selected.skill):'')+
+    (bins.length?'<div class="small">'+L('Intervalo Wilson 95% ilustrativo; independência não demonstrada.','Illustrative Wilson 95% interval; independence not established.')+' '+bins.join(' · ')+'</div>':'')+'</li>';
+ }).join('')||'<li>'+L('A aguardar previsões da nova versão.','Waiting for forecasts from the new version.')+'</li>';
  document.getElementById('notices-title').textContent=L('Avisos analíticos','Analytical notices');
  const age=n.observed?Date.now()-Date.parse(n.observed):Infinity;
  document.getElementById('notices-status').textContent=L('Não são alertas oficiais.','Not official alerts.')+
@@ -1274,7 +1288,7 @@ async function load(){
  document.getElementById('cyber-ai-criteria').textContent=(LANG==='en'?'Only confirmed fraud/deepfake incidents with a source; losses only when disclosed and comparable; model launches do not count as impact.':(aqp.ai_criteria||''))+(aqp.reviewed?' '+L('Painel revisto','Panel reviewed')+' '+aqp.reviewed+'.':'');
  const fs=d.forecast_score||{};
  const bf=d.backfill; document.getElementById('fscore').textContent=''; if(bf)document.getElementById('fscore').textContent=`${L('Base histórica retroativa','Retroactive historical baseline')}: ${bf.days} ${L('dias','days')} (${bf.from} ${L('a','to')} ${bf.to}), ${bf.m6_total} ${L('sismos','earthquakes')} M6+ (${bf.m6_per_day}/${L('dia','day')}). `;
- document.getElementById('fscore').textContent+=fs.resolved?`${L('Resolvidas','Resolved')}: ${fs.resolved} · Brier ${fs.brier} vs ${L('linha de base','baseline')} ${fs.brier_baseline} · ${L('em aberto','open')}: ${fs.open}`:`${L('Em aberto','Open')}: ${fs.open||0} · ${L('ainda sem previsões resolvidas para pontuar.','no resolved forecasts to score yet.')}`;
+ document.getElementById('fscore').textContent+=fs.resolved?`${L('Resolvidas','Resolved')}: ${fs.resolved} · ${L('em aberto','open')}: ${fs.open} · ${L('Consultar Brier por grupo abaixo.','See Brier by cohort below.')}`:`${L('Em aberto','Open')}: ${fs.open||0} · ${L('ainda sem previsões resolvidas para pontuar.','no resolved forecasts to score yet.')}`;
  if(fs.indeterminate)document.getElementById('fscore').textContent+=' · '+L('Indeterminadas','Indeterminate')+': '+fs.indeterminate;
  if(d.forecast_calibration)document.getElementById('fscore').textContent+=' · '+L('Registo recente (inclui versões anteriores).','Recent registry (includes older versions).');
  document.getElementById('forecasts').innerHTML=(d.forecasts||[]).slice(-15).reverse().map(f=>`<li><b>${Math.round(f.prob*100)}%</b> ${esc(trForecast(f.question))} <span class="small">${L('base','baseline')} ${Math.round(f.baseline*100)}% · ${L('criada','created')} ${new Date(f.created).toLocaleDateString(LOC())} · ${L('resolve','resolves')} ${new Date(f.resolve_at).toLocaleDateString(LOC())}${f.indeterminate?' · '+L('INDETERMINADA','INDETERMINATE'):f.outcome===null?'':f.outcome?' · <span class="up">ACONTECEU</span>':' · <span class="down">NÃO ACONTECEU</span>'}</span></li>`).join('')||'<li>'+L('Sem previsões ainda.','No forecasts yet.')+'</li>';

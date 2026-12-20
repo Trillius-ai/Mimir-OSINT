@@ -88,7 +88,9 @@ def _archive_forecasts(conn, forecasts):
         if saved.get("outcome") is not None or saved.get("indeterminate"):
             continue
         if any(saved.get(key) != f.get(key) for key in
-               ("created", "resolve_at", "model_version", "formula_version", "prob", "baseline")):
+               ("created", "resolve_at", "model_version", "formula_version", "prob", "baseline",
+                "question", "horizon_days", "country", "watch_m6_from", "oil_from",
+                "index_from", "war_from")):
             log.warning("Ignoring conflicting forecast issuance: %s", saved["id"])
             continue
         if f.get("outcome") in (0, 1) and not f.get("indeterminate"):
