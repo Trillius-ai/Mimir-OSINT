@@ -1,11 +1,11 @@
 """Low-frequency, aggregate socioeconomic context; not live movements."""
-import logging
 import time
 from datetime import datetime, timezone
 
 from .fetch import fetch_json
 from .humanitarian import DATASET, fetch_asylum
-from .state import lock, state
+from .source_health import CONTEXT_REFRESH, HOUR, number, run_source
+from .state import cache_ready, lock, state
 
 INDICATORS = {
     "SM.POP.TOTL": ("International migrant stock", "people"),
@@ -13,7 +13,6 @@ INDICATORS = {
     "FP.CPI.TOTL.ZG": ("Consumer price inflation", "%"),
 }
 REGIONS = ("PRT", "EUU", "WLD")
-log = logging.getLogger(__name__)
 
 
 def parse_indicator(payload, indicator):
@@ -22,8 +21,11 @@ def parse_indicator(payload, indicator):
         raise ValueError("invalid World Bank response")
     latest = {}
     for row in payload[1]:
+        if not isinstance(row, dict):
+            continue
         code, year, value = row.get("countryiso3code"), row.get("date"), row.get("value")
-        if code not in REGIONS or not isinstance(value, (int, float)) or not year:
+        if code not in REGIONS or not number(value) or not isinstance(year, str) or not (
+                len(year) == 4 and year.isascii() and year.isdigit() and 1900 <= int(year) <= datetime.now(timezone.utc).year):
             continue
         if code not in latest or year > latest[code]["year"]:
             latest[code] = {"region": code, "year": year, "value": value,
@@ -33,34 +35,40 @@ def parse_indicator(payload, indicator):
     return list(latest.values())
 
 
-def context_loop():
-    while True:
-        for indicator in INDICATORS:
+def _world_bank(indicator):
+    payload = fetch_json("https://api.worldbank.org/v2/country/PRT;EUU;WLD/indicator/"
+                         + indicator + "?format=json&per_page=300", timeout=30)
+    return parse_indicator(payload, indicator)
+
+
+def collect_context(clock=time.time):
+    """Retry failed datasets independently; don't refresh successful ones early."""
+    for indicator in (*INDICATORS, DATASET):
+        with lock:
+            previous = dict(state.get("socioeconomic", {}).get(indicator) or {})
+        meta = dict(previous.get("source_health") or {})
+        if not meta.get("last_ok") and previous.get("fetched"):
             try:
-                payload = fetch_json("https://api.worldbank.org/v2/country/PRT;EUU;WLD/indicator/"
-                                     + indicator + "?format=json&per_page=300", timeout=30)
-                rows = parse_indicator(payload, indicator)
-                if not rows:
-                    raise ValueError("no observations")
-                with lock:
-                    context = state.setdefault("socioeconomic", {})
-                    context[indicator] = {"rows": rows, "fetched": datetime.now(timezone.utc).isoformat(),
-                                          "status": "ok"}
-            except Exception:
-                log.exception("Context source unavailable: %s", indicator)
-                with lock:
-                    context = state.setdefault("socioeconomic", {})
-                    context.setdefault(indicator, {})["status"] = "unavailable"
-        try:
-            rows = fetch_asylum()
-            if not rows:
-                raise ValueError("no observations")
-            with lock:
-                state.setdefault("socioeconomic", {})[DATASET] = {
-                    "rows": rows, "fetched": datetime.now(timezone.utc).isoformat(),
-                    "status": "ok"}
-        except Exception:
-            log.exception("Eurostat source unavailable")
-            with lock:
-                state.setdefault("socioeconomic", {}).setdefault(DATASET, {})["status"] = "unavailable"
-        time.sleep(86400)
+                meta["last_ok"] = datetime.fromisoformat(previous["fetched"]).timestamp()
+            except (TypeError, ValueError, OverflowError):
+                pass
+        loader = fetch_asylum if indicator == DATASET else lambda: _world_bank(indicator)
+        rows = run_source(meta, indicator, loader, CONTEXT_REFRESH, 6 * HOUR, clock)
+        if rows is not None:
+            if indicator != DATASET:
+                meta["regions"] = sorted({row["region"] for row in rows})
+                meta["missing_regions"] = sorted(set(REGIONS) - set(meta["regions"]))
+            previous.update(rows=rows, fetched=datetime.fromtimestamp(meta["last_ok"], timezone.utc).isoformat(),
+                            status="ok")
+        elif meta.get("last_error"):
+            previous["status"] = "unavailable"
+        previous["source_health"] = meta
+        with lock:
+            state.setdefault("socioeconomic", {})[indicator] = previous
+
+
+def context_loop():
+    cache_ready.wait()
+    while True:
+        collect_context()
+        time.sleep(HOUR)

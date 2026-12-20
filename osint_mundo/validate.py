@@ -12,6 +12,14 @@ import math
 from datetime import datetime, timedelta, timezone
 
 from .history import PART_KEYS
+from .source_health import (
+    CONTEXT_MAX_AGE,
+    NEWS_MAX_AGE,
+    NEWS_REFRESH,
+    TIMELINE_MAX_AGE,
+    TIMELINE_REFRESH,
+    public_status,
+)
 
 # Tetos dos componentes do índice de tensão (collect.py). Soma = 100.
 COMPONENT_CAPS = {
@@ -42,7 +50,7 @@ FRESHNESS_LIMITS = {
     "satellites_fetched": 13 * 3600,
     "market_history": 13 * 3600,
     "electricity_offers": 13 * 3600,
-    "news_conflict_30d": 13 * 3600,
+    "news_conflict_30d": TIMELINE_MAX_AGE,
 }
 FUTURE_TOLERANCE = 600  # relógios das fontes podem adiantar uns minutos
 
@@ -485,6 +493,28 @@ def health_report(state, now=None):
         domains[domain] = {"age_seconds": age, "fresh": ok_domain}
         if domain == "updated" and not ok_domain:
             fresh = False
+    sources = {}
+    if isinstance(state, dict):
+        stamp = now.timestamp()
+        doc = (state.get("gdelt_doc") or {}).get("endpoints") or {}
+        for endpoint, age_limit, interval in (("headlines", NEWS_MAX_AGE, NEWS_REFRESH),
+                                               ("timeline", TIMELINE_MAX_AGE, TIMELINE_REFRESH)):
+            meta = dict(doc.get(endpoint) or {})
+            if endpoint == "timeline" and not meta.get("last_ok"):
+                meta["last_ok"] = (state.get("news_conflict_30d") or {}).get("fetched")
+            result = public_status(meta, stamp, age_limit)
+            result["next_attempt"] = max(result["next_attempt"] or 0,
+                                         (meta.get("last_ok") or 0) + interval if meta.get("last_ok") else 0,
+                                         (state.get("gdelt_doc") or {}).get("blocked_until") or 0) or None
+            sources["gdelt_" + endpoint] = result
+        for domain, meta in (state.get("rss_status") or {}).items():
+            sources["rss_" + domain] = public_status(meta, stamp, NEWS_MAX_AGE)
+        for indicator, data in (state.get("socioeconomic") or {}).items():
+            meta = dict(data.get("source_health") or {})
+            if not meta.get("last_ok"):
+                fetched = parse_ts(data.get("fetched"))
+                meta["last_ok"] = fetched.timestamp() if fetched else None
+            sources[indicator] = public_status(meta, stamp, CONTEXT_MAX_AGE)
     errors = state.get("errors") if isinstance(state, dict) else None
     n_errors = len(errors) if isinstance(errors, list) else 0
     ok = bool(validation["ok"] and fresh)
@@ -493,6 +523,7 @@ def health_report(state, now=None):
         "checked_at": now.isoformat(),
         "updated": state.get("updated") if isinstance(state, dict) else None,
         "domains": domains,
+        "sources": sources,
         "source_errors": n_errors,
         "data_quality": "degraded" if n_errors or any(d["fresh"] is False for d in domains.values())
         or (isinstance(state, dict) and state.get("quality", {}).get("coverage", 100) < 100) else "ok",
