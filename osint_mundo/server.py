@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 from .config import CACHE_FILE, PORT, TRANSLATOR_URL
 from .history import slim_history
 from .operations import prometheus, registry
+from .resilience import breakers
 from .search import SearchUnavailable
 from .state import lock, state
 from .storage import read_forecast_archive, read_history, search_history
@@ -49,6 +50,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
         elif self.path in ("/api/operations", "/metrics"):
             report = registry.snapshot()
+            report["circuit_breakers"] = breakers.snapshot()
             if self.path == "/metrics":
                 body = prometheus(report).encode()
                 content_type = "text/plain; version=0.0.4; charset=utf-8"

@@ -27,7 +27,7 @@ from .operations import observe
 from .quality import apply_quality
 from .seismic import compare_catalogues, parse_catalog
 from .signals import update_signals
-from .source_health import NEWS_MAX_AGE, TIMELINE_MAX_AGE
+from .source_health import NEWS_MAX_AGE, TIMELINE_MAX_AGE, ship_data_fresh
 from .state import cache_ready, lock, state
 from .storage import prepare_archive_search, read_forecast_archive, record_snapshot, save_cache
 from .validate import validate_state
@@ -186,7 +186,9 @@ def collect():
     war_pts = min(28, 22 * (1 - math.exp(-score24 / 1800))
                   + min(3, war_countries / 15)
                   + min(3, max(0, escalation - 1) * 3))
-    ships = extra.get("ships") or state.get("ships") or []
+    with lock:
+        ships = list(state.get("ships") or [])
+        ship_meta = dict(state.get("ship_source_status") or {})
     ships_mil = sum(1 for a in ships if a.get("kind") == "Militar")
     # Componente militar v3: hot/regiões/escalada/navios, sem o total
     # bruto (mil_total/60 seguia o ciclo diurno). Escalada compara
@@ -273,7 +275,7 @@ def collect():
         stale.append("disasters")
     if len(markets) < 10 or mh_age is None or mh_age > 13 * 3600:
         stale.append("markets")
-    if mil_age is None or mil_age > 1800 or mil_stats.get("truncated"):
+    if mil_age is None or mil_age > 1800 or mil_stats.get("truncated") or not ship_data_fresh(ship_meta, time.time()):
         stale.append("military")
     if "cyber" not in fetched_ok or "ioda" not in extra or any(
             (cyber_panel.get(key) is None or _age(cyber_panel.get(key)) is None
@@ -326,7 +328,11 @@ def collect():
                                        "news_articles30": nc30.get("articles"), "cyber": cyber_detail}}
         state["cyber_kev"] = kev
         state["cyber_panel"] = cyber_panel
-        state.update({k: v for k, v in extra.items() if v not in (None, [], {})})
+        # These parsers distinguish a valid empty observation from failure
+        # (failure omits the key); never leave old rows beside a fresh zero.
+        valid_empty = {"mil", "ipma", "emsc"}
+        state.update({k: v for k, v in extra.items()
+                      if v not in (None, [], {}) or (k in valid_empty and v == [])})
         tracks = state.get("mil_tracks") or {}
         now_ts = datetime.now(timezone.utc).timestamp()
         for a in extra.get("mil", []):

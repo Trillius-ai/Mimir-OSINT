@@ -685,3 +685,29 @@ histogram_quantile(0.95, sum by (source, le) (rate(mimir_operation_duration_seco
 mimir_operation_consecutive_failures{kind="dataset"}
 time() - mimir_operation_last_success_timestamp_seconds{kind="collector",source="main"}
 ~~~
+
+### Fase 8C: resiliência das fontes e dos coletores
+
+- Circuit breaker por origem pública conhecida: três falhas transitórias
+  consecutivas suspendem novos pedidos; HTTP 429 ou 503 com `Retry-After`
+  ativam pausa imediata. Backoff de 60 s até 30 min, respeitando também
+  indicações do servidor superiores a esse limite. Após a pausa, apenas uma
+  tentativa em simultâneo pode testar a recuperação. Não são criados retries
+  adicionais nem alteradas as cadências normais. GDELT mantém o seu mecanismo
+  persistente existente; os novos circuitos são em memória.
+- `/api/operations` inclui `circuit_breakers` com estado, próxima tentativa,
+  falhas e pedidos evitados. `/metrics` inclui
+  `mimir_source_circuit_open` e `mimir_source_circuit_skipped_total`.
+  Pedidos evitados não são contabilizados como pedidos HTTP efetuados.
+- Uma recolha marítima incompleta mantém o último snapshot completo e o
+  respetivo timestamp; sem recolha completa anterior não há snapshot válido.
+  Uma recolha completa vazia substitui corretamente a anterior. O estado
+  marítimo em `/health` distingue dados completos, parciais e indisponíveis;
+  a cobertura do componente militar fica provisória se esses dados não
+  estiverem frescos. A fórmula de risco não é alterada.
+- Workers que terminem inesperadamente são reiniciados com backoff de 5 s
+  até 5 min; o worker opcional de IA pode terminar normalmente. Isto não
+  interrompe workers bloqueados nem substitui timeouts HTTP ou supervisão
+  externa do processo.
+- Não altera o esquema SQLite, não acrescenta dependências nem modifica o
+  deployment ou as permissões do proxy.

@@ -15,7 +15,7 @@ import urllib.request
 from datetime import date, timedelta
 
 from .fetch import fetch_json
-from .operations import observe, origin
+from .resilience import observe_http
 
 CRITICAL_ACTIVITIES = {"Financial Services", "Healthcare", "Energy & Utilities",
                        "Government & Defense", "Transportation", "Technology"}
@@ -173,7 +173,7 @@ AI_QUANTUM_PANEL = {
 def _fetch_range(url, nbytes=2_097_152, timeout=30):
     req = urllib.request.Request(url, headers={
         "Range": f"bytes=0-{nbytes - 1}", "User-Agent": "Mimir-OSINT/1.0"})
-    with observe("http", origin(url)) as operation:
+    with observe_http(url) as operation:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return operation.payload(r.read(nbytes).decode("utf-8", "ignore"))
 
@@ -192,7 +192,7 @@ def collect_cyber_panel(state, errors, now_ts=None):
                    f"&enddt={today.isoformat()}")
             req = urllib.request.Request(url, headers={
                 "User-Agent": "Mimir-OSINT research contact@example.com"})
-            with observe("http", origin(url)) as operation:
+            with observe_http(url) as operation:
                 with urllib.request.urlopen(req, timeout=30) as r:
                     payload = operation.payload(json.loads(r.read()))
             panel["sec"] = parse_sec_hits(payload)[:15]

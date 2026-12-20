@@ -8,6 +8,7 @@ from .config import TRACK_SECONDS
 from .fetch import fetch_json
 from .military import summarize_military
 from .operations import observe
+from .resilience import observe_http
 from .state import lock, state
 
 
@@ -20,7 +21,9 @@ def mil_loop():
                 d = fetch_json("https://api.adsb.lol/v2/mil", timeout=20)
                 # Fonte única (military.py), igual à recolha de 30 em 30 min:
                 # contagens completas em mil_stats, exibição truncada a 300.
-                summary = summarize_military(d.get("ac", []))
+                if not isinstance(d, dict) or not isinstance(d.get("ac"), list):
+                    raise ValueError("invalid aircraft catalogue")
+                summary = summarize_military(d["ac"])
                 mil = summary["mil"]
                 now_ts = datetime.now(timezone.utc).timestamp()
                 with lock:
@@ -51,6 +54,35 @@ SHIP_BOXES = [  # pontos de estrangulamento e rotas principais, caixas de 10x10 
 ]
 
 
+def publish_ship_cycle(snapshot, ships, failures, regions, now):
+    """Only complete cycles replace the last known snapshot, including genuine empty."""
+    meta = dict(snapshot.get("ship_source_status") or {})
+    outcome = "unavailable" if failures == regions else "partial" if failures else "ok"
+    meta.update(last_attempt=now, status=outcome, regions=regions,
+                missing_regions=failures, last_error=outcome if failures else None)
+    if failures:
+        meta["failures"] = (meta.get("failures") or 0) + 1
+        # Do not refresh time or count or overwrite last known data.
+        snapshot["ship_source_status"] = meta
+        # Keep last complete display snapshot, but do not retain expired tracks.
+        tracks = snapshot.get("ship_tracks") or {}
+        snapshot["ship_tracks"] = {k: v for k, v in tracks.items() if v and now - v[-1][2] < 43200}
+        return False
+    meta.update(last_ok=now, count=len(ships), failures=0)
+    snapshot["ship_source_status"] = meta
+    snapshot["ships"] = ships[:900]
+    snapshot["ships_count"] = len(ships)
+    tracks = snapshot.get("ship_tracks") or {}
+    for a in ships:
+        if a.get("mmsi"):
+            pts = tracks.setdefault(str(a["mmsi"]), [])
+            if not pts or abs(pts[-1][0] - a["lat"]) + abs(pts[-1][1] - a["lon"]) > 0.005:
+                pts.append([a["lat"], a["lon"], now])
+            tracks[str(a["mmsi"])] = [pt for pt in pts if now - pt[2] < 43200][-60:]
+    snapshot["ship_tracks"] = {k: v for k, v in tracks.items() if v and now - v[-1][2] < 43200}
+    return True
+
+
 def ship_loop():
     """Navios AIS mundiais (Open Waters, sem chave): só petroleiros/combustível (tipo 80-89),
     militares (35) e de recreio/luxo (37, 30 m ou mais), nos pontos de estrangulamento."""
@@ -63,10 +95,12 @@ def ship_loop():
                     req = urllib.request.Request(
                         f"https://ais.openwaters.io/v1/vessels?bbox={la0},{lo0},{la1},{lo1}",
                         headers={"User-Agent": "osint-mundo/2.0 (uso pessoal)"})
-                    with observe("http", "ais.openwaters.io") as request_operation:
+                    with observe_http(req.full_url) as request_operation:
                         with urllib.request.urlopen(req, timeout=25) as r:
                             d = request_operation.payload(json.load(r))
-                    for f in d.get("features", []):
+                    if not isinstance(d, dict) or not isinstance(d.get("features"), list):
+                        raise ValueError("invalid AIS catalogue")
+                    for f in d["features"]:
                         p = f.get("properties", {})
                         t = p.get("type") or 0
                         kind = ("Combustível" if 80 <= t <= 89 else
@@ -84,18 +118,8 @@ def ship_loop():
                 except Exception:
                     failures += 1
                 time.sleep(4)
-            now_ts = datetime.now(timezone.utc).timestamp()
             with lock:
-                state["ships"] = ships[:900]
-                state["ships_count"] = len(ships)
-                tracks = state.get("ship_tracks") or {}
-                for a in ships:
-                    if a.get("mmsi"):
-                        pts = tracks.setdefault(str(a["mmsi"]), [])
-                        if not pts or abs(pts[-1][0] - a["lat"]) + abs(pts[-1][1] - a["lon"]) > 0.005:
-                            pts.append([a["lat"], a["lon"], now_ts])
-                        tracks[str(a["mmsi"])] = [pt for pt in pts if now_ts - pt[2] < 43200][-60:]
-                state["ship_tracks"] = {k: v for k, v in tracks.items() if v and now_ts - v[-1][2] < 43200}
+                publish_ship_cycle(state, ships, failures, len(SHIP_BOXES), time.time())
             if failures:
                 operation.result = "unavailable" if failures == len(SHIP_BOXES) else "partial"
             elif not ships:

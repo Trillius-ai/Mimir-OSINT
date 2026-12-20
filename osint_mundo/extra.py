@@ -114,7 +114,9 @@ def collect_extra(errors):
         # Fonte única (military.py): contagens sobre a lista completa,
         # exibição truncada a 300 com quentes primeiro — igual ao loop
         # de 5 em 5 min, para não haver dois regimes de truncagem.
-        out.update(summarize_military(d.get("ac", [])))
+        if not isinstance(d, dict) or not isinstance(d.get("ac"), list):
+            raise ValueError("invalid aircraft catalogue")
+        out.update(summarize_military(d["ac"]))
     except Exception as e:
         errors.append(f"ADS-B militar: {e}")
     try:

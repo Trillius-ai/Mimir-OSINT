@@ -4,7 +4,7 @@ import re
 import urllib.request
 
 from .config import USER_AGENT
-from .operations import observe, origin
+from .resilience import observe_http
 
 _HEX = set("0123456789abcdefABCDEF")
 _SIMPLE_ESCAPES = set('"\\/bfnrt')
@@ -94,10 +94,10 @@ def _fetch(url, timeout=25, ua=None):
 
 
 def fetch(url, timeout=25, ua=None):
-    with observe("http", origin(url)) as operation:
+    with observe_http(url) as operation:
         return operation.payload(_fetch(url, timeout, ua))
 
 
 def fetch_json(url, timeout=25, ua=None):
-    with observe("http", origin(url)) as operation:
+    with observe_http(url) as operation:
         return operation.payload(parse_json(_fetch(url, timeout, ua)))
