@@ -9,7 +9,6 @@ from .state import lock, state
 
 INDICATORS = {
     "SM.POP.TOTL": ("International migrant stock", "people"),
-    "SM.POP.REFG": ("Refugee population by country of asylum (stock)", "people"),
     "NY.GDP.MKTP.KD.ZG": ("Real GDP growth", "%"),
     "FP.CPI.TOTL.ZG": ("Consumer price inflation", "%"),
 }
