@@ -5,7 +5,7 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from osint_mundo.search import rebuild_search_index
+from osint_mundo.search import SearchUnavailable, rebuild_search_index
 from osint_mundo.storage import db_path, record_snapshot, search_history
 
 NOW = "2026-12-19T18:00:00+00:00"
@@ -61,19 +61,23 @@ class ArchiveSearchTests(unittest.TestCase):
             cache = Path(tmp) / "cache.json"
             record_snapshot(cache, {"news": [headline()], "forecasts": [forecast()]})
             with closing(sqlite3.connect(db_path(cache))) as conn, conn:
-                conn.execute("DELETE FROM search_fts")
+                conn.execute("DELETE FROM search_fts_v2")
                 self.assertEqual(rebuild_search_index(conn), 2)
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM search_documents").fetchone()[0], 2)
             self.assertEqual(search_history(cache, "Lisboa")["count"], 1)
             self.assertEqual(search_history(cache, "sismo")["count"], 1)
 
-    def test_existing_forecast_archive_is_backfilled_on_first_search(self):
+    def test_existing_forecast_archive_is_backfilled_on_next_write(self):
         with tempfile.TemporaryDirectory() as tmp:
             cache = Path(tmp) / "cache.json"
             record_snapshot(cache, {"forecasts": [forecast()]})
             with closing(sqlite3.connect(db_path(cache))) as conn, conn:
-                conn.execute("DROP TABLE search_fts")
+                conn.execute("DROP TABLE search_fts_v2")
                 conn.execute("DROP TABLE search_documents")
+                conn.execute("DROP TABLE search_index_progress")
+            with self.assertRaises(SearchUnavailable):
+                search_history(cache, "sismo", kind="forecast")
+            record_snapshot(cache, {})
             self.assertEqual(search_history(cache, "sismo", kind="forecast")["count"], 1)
 
     def test_query_syntax_is_sanitised_and_bounds_are_enforced(self):

@@ -1,6 +1,6 @@
 """Local full-text search over Mimir's durable public-source archive.
 
-The canonical records live in ``search_documents``. ``search_fts`` is a
+The canonical records live in ``search_documents``. ``search_fts_v2`` is a
 rebuildable SQLite FTS5 index over those records; rebuilding it never deletes
 the source archive. Headlines are archived as traceable references, not as
 verified facts, and forecasts are indexed from the durable forecast archive.
@@ -19,11 +19,12 @@ MAX_QUERY_CHARS = 200
 MAX_QUERY_TERMS = 12
 MAX_LIMIT = 50
 MAX_OFFSET = 1000
+INDEX_BATCH = 5000
 KINDS = {"all", "headline", "forecast"}
 
 
 class SearchUnavailable(RuntimeError):
-    """Raised when SQLite FTS5 is unavailable in this runtime."""
+    """Raised when the index is unavailable or still being migrated."""
 
 
 def _text(value, limit):
@@ -60,12 +61,33 @@ def ensure_search_schema(conn):
             timestamp TEXT, payload TEXT NOT NULL)""")
         conn.execute("CREATE INDEX IF NOT EXISTS search_documents_kind_time "
                      "ON search_documents(kind, timestamp DESC)")
-        conn.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
+        # Keep legacy FTS intact for rollback. Explicit INTEGER PRIMARY KEY
+        # survives VACUUM, unlike the implicit rowid of search_documents.
+        conn.execute("""CREATE TABLE IF NOT EXISTS search_index_ids (
+            id INTEGER PRIMARY KEY, doc_id TEXT NOT NULL UNIQUE)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS search_index_progress (
+            name TEXT PRIMARY KEY, cursor TEXT NOT NULL, done INTEGER NOT NULL)""")
+        conn.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS search_fts_v2 USING fts5(
             doc_id UNINDEXED, kind UNINDEXED, title, body, source,
             tokenize='unicode61 remove_diacritics 2')""")
-    except sqlite3.OperationalError:
-        return False
+    except sqlite3.OperationalError as exc:
+        if "no such module: fts5" in str(exc):
+            return False
+        raise
     return True
+
+
+def _index_document(conn, values, changed=False):
+    doc_id, kind, title, body, source = values[:5]
+    row = conn.execute("SELECT id FROM search_index_ids WHERE doc_id=?", (doc_id,)).fetchone()
+    rowid = row[0] if row else conn.execute(
+        "INSERT INTO search_index_ids(doc_id) VALUES (?)", (doc_id,)).lastrowid
+    if not changed and conn.execute(
+            "SELECT 1 FROM search_fts_v2 WHERE rowid=?", (rowid,)).fetchone():
+        return
+    conn.execute("DELETE FROM search_fts_v2 WHERE rowid=?", (rowid,))
+    conn.execute("INSERT INTO search_fts_v2(rowid,doc_id,kind,title,body,source) VALUES (?,?,?,?,?,?)",
+                 (rowid, doc_id, kind, title, body, source))
 
 
 def _upsert_document(conn, doc):
@@ -75,23 +97,17 @@ def _upsert_document(conn, doc):
     existing = conn.execute(
         "SELECT id,kind,title,body,source,url,timestamp,payload "
         "FROM search_documents WHERE id=?", (doc["id"],)).fetchone()
-    if existing == values:
-        # Repair a missing FTS row without treating the document as changed.
-        if not conn.execute("SELECT 1 FROM search_fts WHERE doc_id=?", (doc["id"],)).fetchone():
-            conn.execute("INSERT INTO search_fts(doc_id,kind,title,body,source) VALUES (?,?,?,?,?)",
-                         (doc["id"], doc["kind"], doc["title"], doc["body"], doc["source"]))
-        return False
-    conn.execute("""INSERT INTO search_documents
-                    (id,kind,title,body,source,url,timestamp,payload)
-                    VALUES (?,?,?,?,?,?,?,?)
-                    ON CONFLICT(id) DO UPDATE SET
-                      kind=excluded.kind, title=excluded.title, body=excluded.body,
-                      source=excluded.source, url=excluded.url,
-                      timestamp=excluded.timestamp, payload=excluded.payload""", values)
-    conn.execute("DELETE FROM search_fts WHERE doc_id=?", (doc["id"],))
-    conn.execute("INSERT INTO search_fts(doc_id,kind,title,body,source) VALUES (?,?,?,?,?)",
-                 (doc["id"], doc["kind"], doc["title"], doc["body"], doc["source"]))
-    return True
+    changed = existing != values
+    if changed:
+        conn.execute("""INSERT INTO search_documents
+                        (id,kind,title,body,source,url,timestamp,payload)
+                        VALUES (?,?,?,?,?,?,?,?)
+                        ON CONFLICT(id) DO UPDATE SET
+                          kind=excluded.kind, title=excluded.title, body=excluded.body,
+                          source=excluded.source, url=excluded.url,
+                          timestamp=excluded.timestamp, payload=excluded.payload""", values)
+    _index_document(conn, values, changed)
+    return changed
 
 
 def _headline_document(row, fallback_timestamp=None):
@@ -176,29 +192,74 @@ def index_headlines(conn, headlines, fallback_timestamp=None):
     return changed
 
 
+def ensure_forecast_queue(conn):
+    """Durably track archive writes independently of FTS and its savepoint."""
+    conn.execute("CREATE TABLE IF NOT EXISTS search_pending_forecasts (id TEXT PRIMARY KEY)")
+    for event in ("INSERT", "UPDATE OF payload"):
+        name = "insert" if event == "INSERT" else "update"
+        conn.execute(f"""CREATE TRIGGER IF NOT EXISTS search_forecast_{name}
+            AFTER {event} ON forecast_archive BEGIN
+                INSERT OR IGNORE INTO search_pending_forecasts(id) VALUES (NEW.id);
+            END""")
+
+
+def _batch(conn, name, table, columns):
+    progress = conn.execute(
+        "SELECT cursor,done FROM search_index_progress WHERE name=?", (name,)).fetchone()
+    if progress and progress[1]:
+        return []
+    cursor = progress[0] if progress else ""
+    rows = conn.execute(f"SELECT {columns} FROM {table} WHERE id>? ORDER BY id LIMIT ?",
+                        (cursor, INDEX_BATCH)).fetchall()
+    conn.execute("""INSERT INTO search_index_progress(name,cursor,done) VALUES (?,?,?)
+        ON CONFLICT(name) DO UPDATE SET cursor=excluded.cursor,done=excluded.done""",
+                 (name, rows[-1][0] if rows else cursor, int(len(rows) < INDEX_BATCH)))
+    return rows
+
+
+def _index_forecast(conn, payload):
+    try:
+        forecast = json.loads(payload)
+    except (TypeError, ValueError):
+        return 0
+    doc = _forecast_document(forecast)
+    return int(bool(doc and _upsert_document(conn, doc)))
+
+
 def index_forecast_archive(conn):
-    """Synchronise forecast documents from the durable forecast archive."""
+    """Backfill historical forecasts once, then consume only changed IDs."""
     if not ensure_search_schema(conn):
         return 0
     if not conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='forecast_archive'").fetchone():
+        conn.execute("CREATE TABLE IF NOT EXISTS search_pending_forecasts (id TEXT PRIMARY KEY)")
+        conn.execute("INSERT OR REPLACE INTO search_index_progress VALUES ('forecasts','',1)")
         return 0
+    ensure_forecast_queue(conn)
     changed = 0
-    for (payload,) in conn.execute("SELECT payload FROM forecast_archive"):
-        try:
-            forecast = json.loads(payload)
-        except (TypeError, ValueError):
-            continue
-        doc = _forecast_document(forecast)
-        if doc and _upsert_document(conn, doc):
-            changed += 1
+    for doc_id, payload in _batch(conn, "forecasts", "forecast_archive", "id,payload"):
+        changed += _index_forecast(conn, payload)
+        conn.execute("DELETE FROM search_pending_forecasts WHERE id=?", (doc_id,))
+    pending = conn.execute("""SELECT p.id,a.payload FROM search_pending_forecasts p
+        LEFT JOIN forecast_archive a ON a.id=p.id ORDER BY p.id LIMIT ?""",
+                           (INDEX_BATCH,)).fetchall()
+    for doc_id, payload in pending:
+        if payload is not None:
+            changed += _index_forecast(conn, payload)
+        conn.execute("DELETE FROM search_pending_forecasts WHERE id=?", (doc_id,))
     return changed
 
 
+def _backfill_documents(conn):
+    for values in _batch(conn, "documents", "search_documents", "id,kind,title,body,source"):
+        _index_document(conn, values)
+
+
 def index_snapshot(conn, snapshot):
-    """Index current headlines and all durable forecasts in one transaction."""
+    """Incrementally index current headlines, changed forecasts and legacy rows."""
     if not ensure_search_schema(conn):
         return 0
+    _backfill_documents(conn)
     fallback = snapshot.get("updated") if isinstance(snapshot, dict) else None
     headlines = list((snapshot or {}).get("news") or [])
     intelligence = (snapshot or {}).get("intelligence") or {}
@@ -207,14 +268,31 @@ def index_snapshot(conn, snapshot):
 
 
 def rebuild_search_index(conn):
-    """Rebuild only the FTS index from canonical documents and forecasts."""
+    """Explicit writer-side full repair from canonical records; never on GET."""
     if not ensure_search_schema(conn):
         raise SearchUnavailable("SQLite FTS5 unavailable")
-    index_forecast_archive(conn)
-    conn.execute("DELETE FROM search_fts")
-    conn.execute("""INSERT INTO search_fts(doc_id,kind,title,body,source)
-                    SELECT id,kind,title,body,source FROM search_documents""")
+    conn.execute("DELETE FROM search_fts_v2")
+    conn.execute("DELETE FROM search_index_progress")
+    while not _index_ready(conn, "forecasts"):
+        index_forecast_archive(conn)
+    while not _index_ready(conn, "documents"):
+        _backfill_documents(conn)
     return conn.execute("SELECT COUNT(*) FROM search_documents").fetchone()[0]
+
+
+def _index_ready(conn, name):
+    return conn.execute("SELECT done FROM search_index_progress WHERE name=?",
+                        (name,)).fetchone() == (1,)
+
+
+def search_index_ready(conn):
+    """Whether all legacy documents and queued forecast updates are indexed."""
+    return (all(_index_ready(conn, name) for name in ("documents", "forecasts"))
+            and not conn.execute("SELECT 1 FROM search_pending_forecasts LIMIT 1").fetchone())
+
+
+def open_readonly(path):
+    return sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
 
 
 def _fts_query(query):
@@ -247,22 +325,27 @@ def search_archive(db_path, query, limit=20, offset=0, kind="all"):
               "offset": offset, "results": []}
     if not Path(db_path).exists():
         return result
-    with closing(sqlite3.connect(db_path, timeout=5)) as conn, conn:
-        if not ensure_search_schema(conn):
-            raise SearchUnavailable("SQLite FTS5 unavailable")
-        # Existing deployments gain forecast search before the next collection.
-        index_forecast_archive(conn)
+    with closing(open_readonly(db_path)) as conn:
+        # Count and page use the same WAL snapshot. No DDL, DML or reindexing.
+        conn.execute("BEGIN")
+        try:
+            if not search_index_ready(conn):
+                raise SearchUnavailable("Search index migration or updates pending")
+            conn.execute("SELECT 1 FROM search_documents LIMIT 1")
+            conn.execute("SELECT 1 FROM search_fts_v2 LIMIT 1")
+        except sqlite3.OperationalError as exc:
+            raise SearchUnavailable("Search index unavailable") from exc
         where_kind = "" if kind == "all" else " AND d.kind=?"
         params = [fts_query] + ([] if kind == "all" else [kind])
         result["count"] = conn.execute(
-            "SELECT COUNT(*) FROM search_fts f JOIN search_documents d ON d.id=f.doc_id "
-            "WHERE search_fts MATCH ?" + where_kind, params).fetchone()[0]
+            "SELECT COUNT(*) FROM search_fts_v2 f JOIN search_documents d ON d.id=f.doc_id "
+            "WHERE search_fts_v2 MATCH ?" + where_kind, params).fetchone()[0]
         rows = conn.execute(
             """SELECT d.id,d.kind,d.title,d.body,d.source,d.url,d.timestamp,d.payload,
-                      snippet(search_fts,3,'','', '…', 18),
-                      bm25(search_fts,0,0,4.0,1.0,2.0) AS rank
-               FROM search_fts f JOIN search_documents d ON d.id=f.doc_id
-               WHERE search_fts MATCH ?""" + where_kind + """
+                      snippet(search_fts_v2,3,'','', '…', 18),
+                      bm25(search_fts_v2,0,0,4.0,1.0,2.0) AS rank
+               FROM search_fts_v2 f JOIN search_documents d ON d.id=f.doc_id
+               WHERE search_fts_v2 MATCH ?""" + where_kind + """
                ORDER BY rank ASC, d.timestamp DESC, d.id ASC
                LIMIT ? OFFSET ?""", [*params, limit, offset]).fetchall()
     for row in rows:

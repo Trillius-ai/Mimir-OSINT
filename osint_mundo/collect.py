@@ -1,4 +1,5 @@
 """Recolha principal de 30 em 30 minutos e índice de tensão."""
+import copy
 import json
 import logging
 import math
@@ -27,7 +28,7 @@ from .seismic import compare_catalogues, parse_catalog
 from .signals import update_signals
 from .source_health import NEWS_MAX_AGE, TIMELINE_MAX_AGE
 from .state import cache_ready, lock, state
-from .storage import read_forecast_archive, record_snapshot, save_cache
+from .storage import prepare_archive_search, read_forecast_archive, record_snapshot, save_cache
 from .validate import validate_state
 from .war import collect_war
 from .weather import collect_weather
@@ -358,14 +359,18 @@ def collect():
         except Exception as e:
             errors.append(f"Validação: {e}")
             state["errors"] = [friendly_error(e) for e in errors]
-        try:
-            state["forecast_calibration"] = record_snapshot(CACHE_FILE, state)
-        except Exception:
-            logger.exception("Falha ao persistir histórico SQLite")
-        try:
-            save_cache(CACHE_FILE, state)
-        except Exception:
-            logger.exception("Falha ao persistir cache")
+        # Snapshot while holding the state lock; disk work must not block readers.
+        snapshot = copy.deepcopy(state)
+    try:
+        snapshot["forecast_calibration"] = record_snapshot(CACHE_FILE, snapshot)
+        with lock:
+            state["forecast_calibration"] = snapshot["forecast_calibration"]
+    except Exception:
+        logger.exception("Falha ao persistir histórico SQLite")
+    try:
+        save_cache(CACHE_FILE, snapshot)
+    except Exception:
+        logger.exception("Falha ao persistir cache")
 
 
 def loop():
@@ -393,6 +398,10 @@ def loop():
         state["forecasts"] = sorted(cached.values(), key=lambda f: f.get("created") or "")[-400:]
     except Exception:
         logger.exception("Falha ao recuperar previsões")
+    try:
+        prepare_archive_search(CACHE_FILE)
+    except Exception:
+        logger.exception("Falha ao preparar índice pesquisável")
     try:
         backfill()
     except Exception:
