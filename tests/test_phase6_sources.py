@@ -6,7 +6,13 @@ from urllib.error import HTTPError
 
 from osint_mundo.context import parse_indicator
 from osint_mundo.gdelt import MIN_GAP, GdeltDoc
-from osint_mundo.headline_sources import HEADLINES, TIMELINE, collect_headlines, parse_headlines, parse_timeline
+from osint_mundo.headline_sources import (
+    HEADLINES,
+    TIMELINE,
+    collect_headlines,
+    parse_headlines,
+    parse_timeline,
+)
 from osint_mundo.news import parse_rss
 from osint_mundo.source_health import HOUR, TIMELINE_MAX_AGE, run_source
 from osint_mundo.validate import FRESHNESS_LIMITS, health_report

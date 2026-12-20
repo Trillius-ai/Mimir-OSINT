@@ -12,7 +12,14 @@ import math
 from datetime import datetime, timedelta, timezone
 
 from .history import PART_KEYS
-from .source_health import CONTEXT_MAX_AGE, NEWS_MAX_AGE, NEWS_REFRESH, TIMELINE_MAX_AGE, TIMELINE_REFRESH, public_status
+from .source_health import (
+    CONTEXT_MAX_AGE,
+    NEWS_MAX_AGE,
+    NEWS_REFRESH,
+    TIMELINE_MAX_AGE,
+    TIMELINE_REFRESH,
+    public_status,
+)
 
 # Tetos dos componentes do índice de tensão (collect.py). Soma = 100.
 COMPONENT_CAPS = {
