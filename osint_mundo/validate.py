@@ -20,6 +20,7 @@ from .source_health import (
     TIMELINE_REFRESH,
     public_status,
 )
+from .weather import WEATHER_MAX_AGE
 
 # Tetos dos componentes do índice de tensão (collect.py). Soma = 100.
 COMPONENT_CAPS = {
@@ -509,6 +510,12 @@ def health_report(state, now=None):
             sources["gdelt_" + endpoint] = result
         for domain, meta in (state.get("rss_status") or {}).items():
             sources["rss_" + domain] = public_status(meta, stamp, NEWS_MAX_AGE)
+        weather_meta = state.get("weather_status")
+        if isinstance(weather_meta, dict):
+            weather = public_status(weather_meta, stamp, WEATHER_MAX_AGE)
+            if weather["fresh"] and weather_meta.get("missing_regions"):
+                weather["status"] = "partial"
+            sources["open_meteo_cities"] = weather
         for indicator, data in (state.get("socioeconomic") or {}).items():
             meta = dict(data.get("source_health") or {})
             if not meta.get("last_ok"):
