@@ -598,16 +598,47 @@ branch, registry multi-arch e deployment Compose de ambos os serviços.
   demonstra confirmação independente.
 - As previsões duráveis de `forecast_archive` também são documentos
   pesquisáveis e são atualizadas quando surge resultado terminal ou
-  indeterminação. Arquivos existentes são indexados na primeira pesquisa,
-  mesmo antes da recolha seguinte.
-- `search_fts` é um índice FTS5 reconstruível sobre os documentos canónicos.
+  indeterminação. A migração do arquivo existente corre no arranque, antes
+  da recolha remota, em lotes retomáveis de até 5 000 registos por tipo.
+- `search_fts_v2` é um índice FTS5 reconstruível sobre os documentos canónicos.
   Reconstruir o índice não apaga documentos nem o arquivo de previsões.
   Ingestão repetida da mesma URL/referência é idempotente.
 - API local: `GET /api/search?q=termos&kind=all|headline|forecast&limit=20&offset=0`.
   A consulta é limitada a 200 caracteres/12 termos, operadores FTS do
   utilizador são tratados como texto e os resultados têm paginação
   determinística, fonte, data, URL e excerto. Sem FTS5 no runtime, o endpoint
-  devolve 503 sem afetar `/api` ou `/health`.
+  devolve 503 sem afetar `/api` ou `/health`; também devolve 503 enquanto a
+  migração ou atualizações duráveis de previsões estiverem pendentes.
 - A UI inclui pesquisa no arquivo no painel de manchetes, em português e
   inglês. Sem novas dependências, chaves, custos ou recolha de dados pessoais.
   Rollback do código não elimina as tabelas aditivas nem os documentos.
+
+
+### Fase 8A: desempenho e migração do arquivo SQLite
+
+- Pesquisas usam ligações SQLite em modo só de leitura e uma única transação
+  para contagem e paginação. Não criam tabelas nem reindexam previsões no GET.
+- A versão 2 do índice utiliza identificadores inteiros persistentes
+  (estáveis mesmo após `VACUUM`) para atualizar diretamente a linha FTS.
+  O índice legado `search_fts`, quando existe, fica intacto; não é necessário
+  apagar `search_documents`, `forecast_archive` ou `risk_snapshots`.
+- Uma fila SQLite transacional regista inserções/alterações de previsões:
+  uma falha no indexador não perde a atualização; a recolha seguinte ou o
+  arranque retomam o trabalho. A migração inicial faz commits por lote; se
+  interrompida, retoma a partir do último lote confirmado.
+- A persistência de histórico/cache e cálculo da calibração deixam de
+  ocupar o lock global. A calibração pode refletir a recolha anterior
+  durante o curto intervalo entre a publicação em memória e o commit.
+  O histórico evita serializar novamente timestamps já arquivados.
+- A calibração ainda percorre o arquivo completo para preservar a semântica
+  estatística, e termos muito frequentes ainda exigem contar/ordenar todos
+  os resultados correspondentes. Não há novas dependências.
+- Antes de atualizar, recomenda-se um backup consistente do SQLite (incluindo
+  WAL, ou usando a API de backup SQLite). Se necessário, a manutenção local
+  explícita pode abrir a DB com `storage.open_db` e executar
+  `search.rebuild_search_index(conn)` dentro de uma transação. Não é uma
+  operação executada por pedidos HTTP. Se houver rollback de código para a
+  versão 1, executar o rebuild da versão 1 para atualizar o índice legado;
+  se posteriormente regressar à v2, executar o rebuild da v2 para incluir
+  alterações feitas pela versão anterior. Nenhum rebuild elimina o arquivo
+  canónico.

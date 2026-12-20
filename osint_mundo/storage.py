@@ -8,7 +8,14 @@ from contextlib import closing
 from pathlib import Path
 
 from .forecast_eval import calibration, finite, timestamp
-from .search import ensure_search_schema, index_snapshot, search_archive
+from .search import (
+    ensure_forecast_queue,
+    ensure_search_schema,
+    index_snapshot,
+    open_readonly,
+    search_archive,
+    search_index_ready,
+)
 
 log = logging.getLogger(__name__)
 
@@ -37,7 +44,7 @@ def open_db(path):
     conn.execute("""CREATE TABLE IF NOT EXISTS forecast_archive (
         id TEXT PRIMARY KEY, created TEXT NOT NULL, payload TEXT NOT NULL)""")
     conn.execute("CREATE INDEX IF NOT EXISTS forecast_archive_created ON forecast_archive(created)")
-    ensure_search_schema(conn)
+    ensure_forecast_queue(conn)
     return conn
 
 
@@ -45,16 +52,41 @@ def db_path(cache):
     return str(Path(cache).with_name("mimir.sqlite3"))
 
 
+def prepare_archive_search(cache):
+    """Resume any initial migration before remote collection, in committed batches."""
+    path = db_path(cache)
+    if not Path(path).exists():
+        return
+    with closing(open_db(path)) as conn:
+        with conn:
+            if not ensure_search_schema(conn):
+                log.warning("SQLite FTS5 unavailable; search disabled")
+                return
+        if search_index_ready(conn):
+            return
+        log.info("Migrating durable search index")
+        while not search_index_ready(conn):
+            with conn:
+                index_snapshot(conn, {})
+        log.info("Durable search index ready")
+
+
 def record_snapshot(cache, snapshot):
     """Import legacy history idempotently; keep long-term risk snapshots."""
     Path(db_path(cache)).parent.mkdir(parents=True, exist_ok=True)
     with closing(open_db(db_path(cache))) as conn, conn:
-        for entry in snapshot.get("history", []):
-            if not entry.get("t"):
-                continue
-            conn.execute("INSERT OR IGNORE INTO risk_snapshots VALUES (?, ?, ?, ?, ?)",
-                         (entry["t"], entry.get("v"), entry.get("index"),
-                          entry.get("coverage"), json.dumps(entry, ensure_ascii=False)))
+        # Look up existing keys in bounded batches; only serialise new history.
+        entries = [entry for entry in snapshot.get("history", []) if entry.get("t")]
+        for start in range(0, len(entries), 500):
+            batch = entries[start:start + 500]
+            keys = [entry["t"] for entry in batch]
+            existing = {row[0] for row in conn.execute(
+                f"SELECT timestamp FROM risk_snapshots WHERE timestamp IN ({','.join('?' for _ in keys)})",
+                keys)}
+            conn.executemany("INSERT OR IGNORE INTO risk_snapshots VALUES (?, ?, ?, ?, ?)",
+                             [(entry["t"], entry.get("v"), entry.get("index"), entry.get("coverage"),
+                               json.dumps(entry, ensure_ascii=False))
+                              for entry in batch if entry["t"] not in existing])
         _archive_forecasts(conn, snapshot.get("forecasts") or [])
         # Search is an auxiliary rebuildable index. A malformed headline or a
         # runtime without FTS5 must not prevent durable history/forecasts.
@@ -113,7 +145,7 @@ def read_forecast_archive(cache, limit=500):
     path = db_path(cache)
     if not Path(path).exists():
         return []
-    with closing(sqlite3.connect(path, timeout=5)) as conn:
+    with closing(open_readonly(path)) as conn:
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='forecast_archive'").fetchone():
             return []
         rows = conn.execute("SELECT payload FROM forecast_archive ORDER BY created DESC,id DESC LIMIT ?",
@@ -125,7 +157,7 @@ def read_history(cache, limit=500):
     path = db_path(cache)
     if not Path(path).exists():
         return []
-    with closing(sqlite3.connect(path, timeout=5)) as conn:
+    with closing(open_readonly(path)) as conn:
         rows = conn.execute("SELECT payload FROM risk_snapshots ORDER BY timestamp DESC LIMIT ?",
                             (min(5000, max(1, limit)),)).fetchall()
     return [json.loads(row[0]) for row in reversed(rows)]
