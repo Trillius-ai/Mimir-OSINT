@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from .fetch import fetch_json
 from .humanitarian import DATASET, fetch_asylum
+from .operations import observe
 from .source_health import CONTEXT_REFRESH, HOUR, number, run_source
 from .state import cache_ready, lock, state
 
@@ -50,6 +51,7 @@ def _world_bank(indicator):
 
 def collect_context(clock=time.time):
     """Retry failed datasets independently; don't refresh successful ones early."""
+    attempted = failures = 0
     for indicator in (*INDICATORS, DATASET):
         with lock:
             previous = dict(state.get("socioeconomic", {}).get(indicator) or {})
@@ -60,7 +62,11 @@ def collect_context(clock=time.time):
             except (TypeError, ValueError, OverflowError):
                 pass
         loader = fetch_asylum if indicator == DATASET else lambda: _world_bank(indicator)
+        previous_attempt = meta.get("last_attempt")
         rows = run_source(meta, indicator, loader, CONTEXT_REFRESH, 6 * HOUR, clock)
+        if meta.get("last_attempt") != previous_attempt:
+            attempted += 1
+            failures += int(bool(meta.get("last_error")))
         if rows is not None:
             if indicator != DATASET:
                 meta["regions"] = sorted({row["region"] for row in rows})
@@ -72,10 +78,12 @@ def collect_context(clock=time.time):
         previous["source_health"] = meta
         with lock:
             state.setdefault("socioeconomic", {})[indicator] = previous
+    return "skipped" if not attempted else "unavailable" if failures == attempted else "partial" if failures else "ok"
 
 
 def context_loop():
     cache_ready.wait()
     while True:
-        collect_context()
+        with observe("collector", "context") as operation:
+            operation.result = collect_context()
         time.sleep(HOUR)

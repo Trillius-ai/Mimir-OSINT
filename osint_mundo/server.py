@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from .config import CACHE_FILE, PORT, TRANSLATOR_URL
 from .history import slim_history
+from .operations import prometheus, registry
 from .search import SearchUnavailable
 from .state import lock, state
 from .storage import read_forecast_archive, read_history, search_history
@@ -46,6 +47,17 @@ class Handler(BaseHTTPRequestHandler):
             body = b'{"status":"ok"}'
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
+        elif self.path in ("/api/operations", "/metrics"):
+            report = registry.snapshot()
+            if self.path == "/metrics":
+                body = prometheus(report).encode()
+                content_type = "text/plain; version=0.0.4; charset=utf-8"
+            else:
+                body = json.dumps(report, allow_nan=False).encode()
+                content_type = "application/json"
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Cache-Control", "no-store")
         elif self.path == "/api/forecasts":
             try:
                 body = json.dumps(read_forecast_archive(CACHE_FILE, 5000)).encode()

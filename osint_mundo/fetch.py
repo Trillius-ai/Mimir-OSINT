@@ -4,6 +4,7 @@ import re
 import urllib.request
 
 from .config import USER_AGENT
+from .operations import observe, origin
 
 _HEX = set("0123456789abcdefABCDEF")
 _SIMPLE_ESCAPES = set('"\\/bfnrt')
@@ -83,7 +84,7 @@ def friendly_error(message):
     return f"{source}: resposta inválida ou indisponível"
 
 
-def fetch(url, timeout=25, ua=None):
+def _fetch(url, timeout=25, ua=None):
     req = urllib.request.Request(url, headers={"User-Agent": ua or USER_AGENT})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         data = r.read(16 * 1024 * 1024 + 1)
@@ -92,5 +93,11 @@ def fetch(url, timeout=25, ua=None):
         return data.decode("utf-8", "replace")
 
 
+def fetch(url, timeout=25, ua=None):
+    with observe("http", origin(url)) as operation:
+        return operation.payload(_fetch(url, timeout, ua))
+
+
 def fetch_json(url, timeout=25, ua=None):
-    return parse_json(fetch(url, timeout, ua))
+    with observe("http", origin(url)) as operation:
+        return operation.payload(parse_json(_fetch(url, timeout, ua)))
