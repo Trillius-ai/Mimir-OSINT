@@ -14,16 +14,16 @@ from .cyber import collect_cyber_panel, cyber_points, kev_stats
 from .extra import collect_extra
 from .fetch import fetch, fetch_json, friendly_error
 from .forecast import update_forecasts
-from .gdelt import GdeltDoc
+from .headline_sources import collect_headlines
 from .history import FORMULA_VERSION, append_history, build_entry
 from .intelligence import invalidate_intelligence
 from .military import hot_baseline, military_points, stats_from_display
-from .news import RSS_FEEDS, categorize, merge_news, parse_rss, prune_cached_news, safe_url
 from .notices import update_notices
 from .quality import apply_quality
 from .seismic import compare_catalogues, parse_catalog
 from .signals import update_signals
-from .state import lock, state
+from .source_health import NEWS_MAX_AGE, TIMELINE_MAX_AGE
+from .state import cache_ready, lock, state
 from .storage import read_forecast_archive, record_snapshot, save_cache
 from .validate import validate_state
 from .war import collect_war
@@ -57,50 +57,14 @@ def collect():
         fetched_ok.add("quakes")
     except Exception as e:
         errors.append(f"USGS: {e}")
-    # GDELT DOC com circuit breaker persistente e pedidos raros:
-    # manchetes no máximo de 2 em 2 h (antes: cada recolha de 30 min,
-    # ~48/dia, o que mantinha o IP assinalado com 429). Enquanto
-    # limitado, RSS é a fonte primária e o stale GDELT só preenche.
-    gdelt = GdeltDoc(state.setdefault("gdelt_doc", {}))
-    stale = prune_cached_news(state.get("news") or [], state.get("news_fetched"))
-    stale_age = time.time() - (state.get("news_fetched") or 0)
-    gdelt_used = False
-    if not gdelt.blocked() and stale_age > 2 * 3600:
-        gdelt_used = True
-        q = "(war OR conflict OR crisis OR attack OR protest OR coup OR ceasefire OR earthquake OR flood)"
-        d = gdelt.get("https://api.gdeltproject.org/api/v2/doc/doc?query=" + urllib.request.quote(q)
-                      + "&mode=ArtList&maxrecords=60&format=json&timespan=24h&sort=DateDesc")
-        if d:
-            reports = []
-            for a in d.get("articles", [])[:60]:
-                t = (a.get("title") or "").strip()
-                if t and safe_url(a.get("url")):
-                    reports.append({"title": t, "url": a.get("url"), "domain": a.get("domain"),
-                                 "country": a.get("sourcecountry") or "", "cat": categorize(t),
-                                 "published": None, "observed": a.get("seendate"), "collector": "gdelt"})
-            news = merge_news(reports, [])
-            if news:
-                state["news_fetched"] = time.time()
-                state["news_source"] = "gdelt"
-    if not news and (gdelt.blocked() or stale_age > 2 * 3600):
-        rss = []
-        for feed, domain in RSS_FEEDS:
-            try:
-                rss += parse_rss(fetch(feed, timeout=20), domain)
-            except Exception as e:
-                errors.append(f"RSS {domain}: {e}")
-        if rss:
-            news = merge_news(rss, stale if stale_age < 24 * 3600 else [])
-            state["news_source"] = "rss"
-            # RSS acabou de ser recolhido: sem isto, news_fetched ficava
-            # no último sucesso GDELT e a UI dizia "cache de há 1689 min"
-            # com manchetes frescas (19-12-2026).
-            state["news_fetched"] = time.time()
-    if not news and stale and stale_age < 24 * 3600:
-        news = [dict(n) for n in stale]
-        state["news_source"] = "cache"
-    if not news:
-        state["news_source"] = "unavailable"
+    # Keep mutable collection metadata private until the normal locked commit.
+    with lock:
+        previous = {key: state.get(key) for key in
+                    ("news", "news_source", "news_fetched", "news_conflict_30d")}
+        gdelt_meta = json.loads(json.dumps(state.get("gdelt_doc") or {}))
+        rss_meta = json.loads(json.dumps(state.get("rss_status") or {}))
+    news, news_source, news_fetched, nc30, gdelt_status = collect_headlines(
+        previous, gdelt_meta, rss_meta, fetch, time.time, errors)
     news = score_news(news[:60])
     try:
         xml = fetch("https://www.gdacs.org/xml/rss.xml", timeout=25)
@@ -153,27 +117,6 @@ def collect():
         kev = (state.get("cyber_kev") or {})
         cyber = kev.get("recent") or []
     cyber_panel = collect_cyber_panel(state, errors)
-    # Manchetes de conflito dos últimos 30 dias (GDELT timelinevolraw):
-    # quota de artigos de conflito no total monitorizado, não só o dia atual.
-    nc30 = state.get("news_conflict_30d") or {}
-    if time.time() - nc30.get("fetched", 0) > 24 * 3600 and not gdelt.blocked() and not gdelt_used:
-        try:
-            q30 = "(war OR conflict OR attack OR invasion OR ceasefire)"
-            d30 = gdelt.get("https://api.gdeltproject.org/api/v2/doc/doc?query="
-                            + urllib.request.quote(q30)
-                            + "&mode=timelinevolraw&timespan=30d&format=json") or {}
-            rows = (d30.get("timeline") or [{}])[0].get("data") or []
-            tot = sum(r.get("value") or 0 for r in rows)
-            norm = sum(r.get("norm") or 0 for r in rows)
-            last7 = rows[-7:]
-            tot7 = sum(r.get("value") or 0 for r in last7)
-            norm7 = sum(r.get("norm") or 0 for r in last7)
-            if norm and norm7:
-                nc30 = {"fetched": time.time(), "articles": tot, "days": len(rows),
-                        "share": round(tot / norm * 100, 2),
-                        "share7": round(tot7 / norm7 * 100, 2)}
-        except Exception:
-            pass  # stale de 30 dias serve; o breaker trata da pausa
     extra = collect_extra(errors)
     seismic = compare_catalogues(quakes if "quakes" in fetched_ok else None,
                                  extra.get("emsc"), datetime.now(timezone.utc))
@@ -298,7 +241,7 @@ def collect():
     except ValueError:
         war_age = None
     mh_age = _age((extra.get("market_history") or state.get("market_history") or {}).get("fetched"))
-    nc_age = _age(nc30.get("fetched")) if nc30.get("share") is not None else _age(state.get("news_fetched"))
+    nc_age = _age(nc30.get("fetched")) if nc30.get("share") is not None else _age(news_fetched) if news else None
     mil_age = _age(mil_stats.get("fetched"))
     fresh_s = {
         "war": war_age,
@@ -317,7 +260,7 @@ def collect():
         stale.append("war")
     if not state.get("composite") or "polymarket" not in extra:
         stale.append("cross")
-    if nc_age is None or nc_age > (30 * 3600 if nc30.get("share") is not None else 12 * 3600):
+    if nc_age is None or nc_age > (TIMELINE_MAX_AGE if nc30.get("share") is not None else NEWS_MAX_AGE):
         stale.append("news")
     if not {"quakes", "alerts", "events"} <= fetched_ok:
         stale.append("disasters")
@@ -384,7 +327,11 @@ def collect():
                 tracks[a["hex"]] = [pt for pt in pts if now_ts - pt[2] < 21600][-80:]
         state["mil_tracks"] = {k: v for k, v in tracks.items() if v and now_ts - v[-1][2] < 21600}
         state.pop("ukraine_front", None)
-        state["gdelt_status"] = gdelt.status()
+        state["gdelt_status"] = gdelt_status
+        state["gdelt_doc"] = gdelt_meta
+        state["rss_status"] = rss_meta
+        state["news_source"] = news_source
+        state["news_fetched"] = news_fetched
         state["errors"] = [friendly_error(e) for e in errors]
         # Histórico instrumentado: parts, inputs, frescura/stale por
         # componente e versão da fórmula (history.py). A API emagrece-o.
@@ -421,11 +368,15 @@ def collect():
 def loop():
     try:
         with open(CACHE_FILE) as f:
-            state.update(json.load(f))
+            cached_state = json.load(f)
+        with lock:
+            state.update(cached_state)
     except FileNotFoundError:
         pass
     except Exception:
         logger.exception("Falha ao carregar cache")
+    finally:
+        cache_ready.set()
     try:
         # Recover recent issuances and terminal results even after a crash
         # between the database commit and the compatibility-cache write.

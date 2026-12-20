@@ -92,7 +92,7 @@ def test_breaker_persiste_no_meta():
     assert outro.blocked() and outro.get("u") is None
 
 
-def test_json_malformado_nao_abre_breaker():
+def test_json_malformado_abre_breaker_sem_rotular_429():
     import json as _json
 
     def fetch(url, timeout=40):
@@ -100,17 +100,17 @@ def test_json_malformado_nao_abre_breaker():
 
     client, _ = make(fetch)
     assert client.get("u") is None
-    assert not client.blocked()  # malformado não é 429
-    assert client.meta.get("last_error") == "resposta inválida"
-    assert client.status()["state"] == "ok"
+    assert client.blocked()  # malformado espera, mas não é 429
+    assert client.meta.get("last_error") == "invalid_response"
+    assert client.status()["state"] == "indisponível"
 
 
-def test_pausa_legada_encurtada_para_teto_atual():
+def test_pausa_persistida_nao_encurtada():
     # Estado persistido da versão com teto 24 h: bloqueado +28 h.
     clock = Clock()
     meta = {"failures": 5, "blocked_until": clock.t + 28 * 3600}
     client = GdeltDoc(meta, fetch=lambda url, timeout=40: {"ok": 1},
                       clock=clock.time, sleep=clock.sleep,
                       jitter=lambda a, b: 0)
-    assert meta["blocked_until"] == clock.t + MAX_PAUSE
+    assert meta["blocked_until"] == clock.t + 28 * 3600
     assert client.blocked()

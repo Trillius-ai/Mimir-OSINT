@@ -34,6 +34,8 @@ def parse_rss(xml, domain, limit=20):
     """Itens de um feed RSS -> manchetes no formato do estado."""
     out = []
     root = ElementTree.fromstring(xml)
+    if root.tag != "rss" or root.find("channel") is None:
+        raise ValueError("invalid RSS document")
     now = datetime.now(timezone.utc)
     for item in root.findall(".//item")[:limit]:
         title = (item.findtext("title") or "").strip()
