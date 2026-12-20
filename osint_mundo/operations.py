@@ -209,4 +209,11 @@ def prometheus(report):
             if row[key] is not None:
                 metric = key.replace("_at", "_timestamp_seconds")
                 lines.append(f'mimir_operation_{metric}{{{label}}} {row[key]}')
+    if "circuit_breakers" in report:
+        lines.extend(["# TYPE mimir_source_circuit_open gauge",
+                      "# TYPE mimir_source_circuit_skipped_total counter"])
+        for row in report["circuit_breakers"]:
+            name = row["source"]
+            lines.append(f'mimir_source_circuit_open{{source="{name}"}} {int(row["state"] != "closed")}')
+            lines.append(f'mimir_source_circuit_skipped_total{{source="{name}"}} {row["skipped"]}')
     return "\n".join(lines) + "\n"

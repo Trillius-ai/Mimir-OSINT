@@ -19,6 +19,7 @@ from .source_health import (
     TIMELINE_MAX_AGE,
     TIMELINE_REFRESH,
     public_status,
+    ship_data_fresh,
 )
 from .weather import WEATHER_MAX_AGE
 
@@ -424,6 +425,9 @@ def domain_timestamps(state):
                 for pt in pts or []:
                     if isinstance(pt, (list, tuple)) and len(pt) >= 3 and _num(pt[2]):
                         last = pt[2] if last is None else max(last, pt[2])
+        if key == "ship_tracks" and isinstance(state.get("ship_source_status"), dict):
+            # A complete empty catalogue is fresh, even with no track points.
+            last = state["ship_source_status"].get("last_ok")
         out[key] = parse_ts(last)
     return out
 
@@ -516,6 +520,13 @@ def health_report(state, now=None):
             if weather["fresh"] and weather_meta.get("missing_regions"):
                 weather["status"] = "partial"
             sources["open_meteo_cities"] = weather
+        ship_meta = state.get("ship_source_status")
+        if isinstance(ship_meta, dict):
+            ships = public_status(ship_meta, stamp, FRESHNESS_LIMITS["ship_tracks"])
+            ships["fresh"] = ship_data_fresh(ship_meta, stamp)
+            if ship_meta.get("status") in ("partial", "unavailable"):
+                ships["status"] = ship_meta["status"]
+            sources["ships"] = ships
         for indicator, data in (state.get("socioeconomic") or {}).items():
             meta = dict(data.get("source_health") or {})
             if not meta.get("last_ok"):
@@ -533,6 +544,7 @@ def health_report(state, now=None):
         "sources": sources,
         "source_errors": n_errors,
         "data_quality": "degraded" if n_errors or any(d["fresh"] is False for d in domains.values())
+        or ("ships" in sources and not sources["ships"]["fresh"])
         or (isinstance(state, dict) and state.get("quality", {}).get("coverage", 100) < 100) else "ok",
         "validation": validation,
     }

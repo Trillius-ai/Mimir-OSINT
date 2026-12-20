@@ -22,6 +22,9 @@ class OperationsTests(unittest.TestCase):
         patcher = patch("osint_mundo.operations.registry", self.registry)
         patcher.start()
         self.addCleanup(patcher.stop)
+        bypass = patch("osint_mundo.resilience.breakers.enter", return_value=None)
+        bypass.start()
+        self.addCleanup(bypass.stop)
 
     def test_http_success_empty_error_and_no_double_count(self):
         url = "https://api.worldbank.org/private?token=SECRET"

@@ -95,3 +95,9 @@ def public_status(meta, now, max_age):
             "next_attempt", "duration_seconds", "count", "failures", "regions", "missing_regions")} | {
                 "age_seconds": age, "fresh": fresh,
                 "status": "fresh" if fresh else "stale" if age is not None else "unavailable"}
+
+
+def ship_data_fresh(meta, now, max_age=30 * 60):
+    """Last complete AIS snapshot is fresh only if no subsequent partial failure."""
+    return isinstance(meta, dict) and meta.get("status") == "ok" and (
+        number(meta.get("last_ok")) and 0 <= now - meta["last_ok"] <= max_age)
