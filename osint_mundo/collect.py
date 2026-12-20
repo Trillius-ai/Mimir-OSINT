@@ -9,8 +9,11 @@ from datetime import datetime, timedelta, timezone
 
 from .backfill import backfill
 from .config import CACHE_FILE, COLLECT_SECONDS
+from .context import prune_retired_context
 from .credibility import score_news
 from .cyber import collect_cyber_panel, cyber_points, kev_stats
+from .eonet import API as EONET_API
+from .eonet import disaster_points, parse_catalogue, shadow_score
 from .extra import collect_extra
 from .fetch import fetch, fetch_json, friendly_error
 from .forecast import update_forecasts
@@ -83,15 +86,12 @@ def collect():
         fetched_ok.add("alerts")
     except Exception as e:
         errors.append(f"GDACS: {e}")
+    eonet = None
     try:
-        d = fetch_json("https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=30", timeout=30)
-        for ev in d.get("events", []):
-            geo = (ev.get("geometry") or [{}])[-1]
-            coords = geo.get("coordinates") or [None, None]
-            if isinstance(coords[0], list):
-                coords = coords[0]
-            events.append({"title": ev["title"], "cat": ev["categories"][0]["title"],
-                           "lon": coords[0], "lat": coords[1], "url": ev.get("link", "")})
+        # The API's uncapped open-event response is counted independently from
+        # its first 30 display rows. The deployed v4 still uses that sample.
+        events, eonet = parse_catalogue(fetch_json(EONET_API, timeout=30))
+        eonet["fetched"] = time.time()
         fetched_ok.add("events")
     except Exception as e:
         errors.append(f"EONET: {e}")
@@ -124,7 +124,7 @@ def collect():
         # Persistir (ou manter) a quota de 30 dias no estado; sem isto,
         # cada recolha voltava a pedir ao GDELT e arriscava um 429.
         extra["news_conflict_30d"] = nc30
-    extra.update(collect_weather(errors))
+    extra.update(collect_weather(errors, state.get("weather_status"), state.get("weather")))
     extra.update(collect_war(errors))
     # Índice de tensão transparente, 0 a 100
     conflict = sum(1 for n in news if n["cat"] == "Conflito")
@@ -220,8 +220,7 @@ def collect():
                                                + min(1, max(0, (nc30.get("share7") or 0)
                                                             - (nc30.get("share") or 0)) * 0.5))
             if nc30.get("share") is not None else min(5, conflict * 0.8),
-        "Desastres e alertas": min(12, strong * 4 + orange_red * 2
-                                   + min(2.4, len(events) * 0.08) + min(1.6, fires * 0.24)),
+        "Desastres e alertas": disaster_points(strong, orange_red, len(events), fires),
         "Mercados em queda": markets_pts,
         "Movimentos militares": mil_pts,
         "Cibersegurança": cyber_pts,
@@ -281,6 +280,7 @@ def collect():
         stale.append("airsea")
     parts, quality = apply_quality(parts, stale, state.get("tension") or {}, state.get("quality"))
     index = round(sum(parts.values()))
+    shadow = shadow_score(parts, index, quality, eonet, strong, orange_red)
     level = "Baixo" if index < 30 else "Moderado" if index < 50 else "Elevado" if index < 70 else "Severo"
     inputs = {
         "war24": len(war24), "war_countries": war_countries,
@@ -304,6 +304,8 @@ def collect():
         invalidate_intelligence(state, news)
         state["seismic_comparison"] = seismic
         state["quality"] = quality
+        state["eonet_coverage"] = eonet
+        state["index_shadow"] = shadow
         state["tension"] = {"index": index, "level": level, "v": FORMULA_VERSION,
                             "parts": {k: round(v, 1) for k, v in parts.items()},
                             "detail": {"war24_events": len(war24), "war_countries": war_countries,
@@ -337,6 +339,7 @@ def collect():
         # componente e versão da fórmula (history.py). A API emagrece-o.
         entry = build_entry(datetime.now(timezone.utc), index, parts, inputs, fresh_s, stale)
         entry["coverage"] = quality["coverage"]
+        entry["shadow"] = shadow
         append_history(state, entry)
         update_signals(datetime.now(timezone.utc), index, news, markets)
         update_forecasts(datetime.now(timezone.utc), index, news, forecast_quakes, war24, quality=quality,
@@ -369,6 +372,7 @@ def loop():
     try:
         with open(CACHE_FILE) as f:
             cached_state = json.load(f)
+        prune_retired_context(cached_state)
         with lock:
             state.update(cached_state)
     except FileNotFoundError:

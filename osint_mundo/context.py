@@ -15,6 +15,13 @@ INDICATORS = {
 REGIONS = ("PRT", "EUU", "WLD")
 
 
+def prune_retired_context(snapshot):
+    """Remove only explicitly retired indicators from restored compatibility cache."""
+    context = snapshot.get("socioeconomic")
+    if isinstance(context, dict):
+        context.pop("SM.POP.REFG", None)
+
+
 def parse_indicator(payload, indicator):
     name, unit = INDICATORS[indicator]
     if not isinstance(payload, list) or len(payload) < 2 or not isinstance(payload[1], list):

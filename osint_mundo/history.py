@@ -69,5 +69,6 @@ def slim_history(history):
     """Histórico para a API: sem inputs/frescura (ficam só na cache)."""
     return [{"t": h.get("t"), "index": h.get("index"), "v": h.get("v"),
              **({"parts": h["parts"]} if h.get("parts") else {}),
-             **({"coverage": h["coverage"]} if "coverage" in h else {})}
+             **({"coverage": h["coverage"]} if "coverage" in h else {}),
+             **({"shadow": h["shadow"]} if "shadow" in h else {})}
             for h in history or [] if isinstance(h, dict)]
