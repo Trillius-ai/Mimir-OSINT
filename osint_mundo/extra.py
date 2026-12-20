@@ -6,6 +6,7 @@ import urllib.request
 
 from .fetch import fetch, fetch_json
 from .military import summarize_military
+from .operations import observe
 from .seismic import parse_catalog
 from .state import state
 
@@ -122,8 +123,11 @@ def collect_extra(errors):
     except Exception as e:
         errors.append(f"IPMA: {e}")
     try:
-        d = fetch_json("https://www.seismicportal.eu/fdsnws/event/1/query?format=json&limit=20&minmag=4.5&orderby=time", timeout=20)
-        out["emsc"] = parse_catalog(d, "EMSC", 20)
+        with observe("dataset", "emsc") as observation:
+            d = fetch_json("https://www.seismicportal.eu/fdsnws/event/1/query?format=json&limit=20&minmag=4.5&orderby=time", timeout=20)
+            out["emsc"] = parse_catalog(d, "EMSC", 20)
+            observation.count = len(out["emsc"])
+            observation.result = "empty" if not out["emsc"] else "ok"
     except Exception as e:
         errors.append(f"EMSC: {e}")
     try:

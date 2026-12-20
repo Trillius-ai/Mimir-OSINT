@@ -6,6 +6,8 @@ from datetime import timezone
 from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError
 
+from .operations import dataset_result
+
 HOUR = 3600
 NEWS_REFRESH = 2 * HOUR
 NEWS_MAX_AGE = 12 * HOUR
@@ -59,6 +61,7 @@ def record(meta, name, started, ended, error=None, count=None, retry_at=None):
         meta.update(last_ok=ended, count=count, failures=0)
     else:
         meta["failures"] = (meta.get("failures") or 0) + 1
+    dataset_result(name, error, count, meta["duration_seconds"])
     log.info("source=%s outcome=%s duration_s=%s count=%s next_attempt=%s",
              name, error or "ok", meta["duration_seconds"], count, meta["next_attempt"])
 

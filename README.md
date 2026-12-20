@@ -642,3 +642,46 @@ branch, registry multi-arch e deployment Compose de ambos os serviços.
   se posteriormente regressar à v2, executar o rebuild da v2 para incluir
   alterações feitas pela versão anterior. Nenhum rebuild elimina o arquivo
   canónico.
+
+### Fase 8B: observabilidade operacional
+
+- `GET /api/operations` (JSON) e `GET /metrics` (texto Prometheus) são
+  endpoints **só de leitura**, sem cache, sem rede adicional ou consultas à
+  base de dados. A configuração existente de acesso LAN/VPN continua a
+  aplicar-se; não expor estes endpoints publicamente.
+- `kind=http` mede chamadas às origens públicas configuradas (incluindo
+  downloads diretos), duração e resultado do transporte/descodificação;
+  não significa que o conteúdo seja válido ou completo. `empty` indica
+  payload vazio de topo, não ausência de eventos reais. Origens desconhecidas
+  agregam-se em `other` para não revelar hosts privados nem criar cardinalidade
+  arbitrária. Uma chamada JSON conta uma única vez.
+- `kind=dataset` acompanha resultados já validados das fontes com metadados
+  de saúde (GDELT, RSS, meteorologia e contexto) e catálogos USGS, EMSC e
+  EONET; inclui `last_observation_count` quando conhecido. Nos restantes
+  coletores, a semântica de dados continua a ser apresentada em `/health`
+  e `/api`; um sucesso HTTP não substitui validação dos dados. USGS `partial`
+  identifica uma recolha cuja completude/frescura não foi demonstrada.
+- `kind=collector` acompanha ciclos principal, contexto, trajetos, análise
+  local e migração de arranque. `partial` assinala erros tratados no ciclo,
+  `skipped` trabalho não devido, `empty` saída vazia e `unavailable` falha;
+  não altera a classificação de risco nem a política de retry. A ausência
+  de métricas de uma fonte pode significar que ainda não houve tentativa.
+- Tempos por operação incluem download/descodificação, ou ciclo completo
+  no caso de coletores. Contadores, histograma cumulativo, erros consecutivos,
+  in-flight e timestamps são em memória desde o arranque. p95 JSON usa os
+  últimos 128 resultados por fonte/tipo (incluindo falhas), não uma janela
+  temporal. Não são SLO de disponibilidade nem métricas de fiabilidade factual.
+  Para retenção e alertas, recolher externamente através de Prometheus/Grafana.
+- Não são guardados URLs, queries, coordenadas, endereços de clientes, títulos,
+  conteúdos, credenciais, hosts privados ou mensagens de erro. Sem mudanças
+  de esquema ou novas dependências. O proxy Tailscale read-only tem a sua
+  própria allowlist; esta fase não a alarga automaticamente.
+
+Exemplos PromQL (ajustar a janela à frequência da fonte):
+
+~~~promql
+sum by (source, result) (increase(mimir_operation_total{kind="http"}[24h]))
+histogram_quantile(0.95, sum by (source, le) (rate(mimir_operation_duration_seconds_bucket{kind="http"}[6h])))
+mimir_operation_consecutive_failures{kind="dataset"}
+time() - mimir_operation_last_success_timestamp_seconds{kind="collector",source="main"}
+~~~

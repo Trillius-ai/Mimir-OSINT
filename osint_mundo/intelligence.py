@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 from .news import safe_url
+from .operations import observe
 from .state import lock, state
 
 log = logging.getLogger(__name__)
@@ -143,7 +144,10 @@ def refresh_intelligence(base_url, model, last):
     if not items or not base_url or not model or (key == last and current.get("status") == "experimental"):
         return last
     try:
-        result = analyse(news, base_url, model)
+        with observe("collector", "local_ai") as operation:
+            result = analyse(news, base_url, model)
+            if result.get("status") != "experimental":
+                operation.result = "skipped"
     except Exception as exc:
         # Avoid logging untrusted model text or credentials in custom URLs.
         log.warning("Local model unavailable (%s)", type(exc).__name__)

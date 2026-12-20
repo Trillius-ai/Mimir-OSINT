@@ -18,6 +18,7 @@ import zipfile
 from datetime import datetime, timedelta, timezone
 
 from .config import USER_AGENT
+from .operations import observe, origin
 from .state import state
 
 ROOTS = {"15", "18", "19", "20"}  # postura militar, agressão, combate, violência em massa
@@ -31,8 +32,9 @@ def is_armed_event(actor_types, root):
 
 def _get(url, timeout=30):
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+    with observe("http", origin(url)) as operation:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return operation.payload(r.read())
 
 
 def _gdelt_events(errors):

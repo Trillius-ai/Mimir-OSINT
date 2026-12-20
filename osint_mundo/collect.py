@@ -23,6 +23,7 @@ from .history import FORMULA_VERSION, append_history, build_entry
 from .intelligence import invalidate_intelligence
 from .military import hot_baseline, military_points, stats_from_display
 from .notices import update_notices
+from .operations import observe
 from .quality import apply_quality
 from .seismic import compare_catalogues, parse_catalog
 from .signals import update_signals
@@ -47,18 +48,21 @@ def collect():
     quake_observed_at = None
     forecast_quakes = []
     try:
-        d = fetch_json("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson")
-        forecast_quakes = parse_catalog(d, "USGS", 1000)
-        quakes = parse_catalog(d, "USGS", 40) if len(d["features"]) > 40 else list(forecast_quakes)
-        fetched_at = datetime.now(timezone.utc)
-        try:
-            generated = datetime.fromtimestamp(d["metadata"]["generated"] / 1000, timezone.utc)
-            fresh_feed = timedelta(0) <= fetched_at - generated <= timedelta(hours=2)
-        except (KeyError, TypeError, ValueError, OverflowError, OSError):
-            generated, fresh_feed = fetched_at, False
-        quake_observed_at = (generated if fresh_feed else fetched_at).isoformat()
-        quake_complete = fresh_feed and len(d["features"]) == len(forecast_quakes)
-        fetched_ok.add("quakes")
+        with observe("dataset", "usgs") as observation:
+            d = fetch_json("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson")
+            forecast_quakes = parse_catalog(d, "USGS", 1000)
+            quakes = parse_catalog(d, "USGS", 40) if len(d["features"]) > 40 else list(forecast_quakes)
+            fetched_at = datetime.now(timezone.utc)
+            try:
+                generated = datetime.fromtimestamp(d["metadata"]["generated"] / 1000, timezone.utc)
+                fresh_feed = timedelta(0) <= fetched_at - generated <= timedelta(hours=2)
+            except (KeyError, TypeError, ValueError, OverflowError, OSError):
+                generated, fresh_feed = fetched_at, False
+            quake_observed_at = (generated if fresh_feed else fetched_at).isoformat()
+            quake_complete = fresh_feed and len(d["features"]) == len(forecast_quakes)
+            fetched_ok.add("quakes")
+            observation.count = len(forecast_quakes)
+            observation.result = "partial" if not quake_complete else "empty" if not forecast_quakes else "ok"
     except Exception as e:
         errors.append(f"USGS: {e}")
     # Keep mutable collection metadata private until the normal locked commit.
@@ -89,11 +93,14 @@ def collect():
         errors.append(f"GDACS: {e}")
     eonet = None
     try:
-        # The API's uncapped open-event response is counted independently from
-        # its first 30 display rows. The deployed v4 still uses that sample.
-        events, eonet = parse_catalogue(fetch_json(EONET_API, timeout=30))
-        eonet["fetched"] = time.time()
-        fetched_ok.add("events")
+        with observe("dataset", "eonet") as observation:
+            # The API's uncapped open-event response is counted independently from
+            # its first 30 display rows. The deployed v4 still uses that sample.
+            events, eonet = parse_catalogue(fetch_json(EONET_API, timeout=30))
+            eonet["fetched"] = time.time()
+            fetched_ok.add("events")
+            observation.count = eonet["unique_events"]
+            observation.result = "empty" if not observation.count else "ok"
     except Exception as e:
         errors.append(f"EONET: {e}")
     for symbol, name in [("^GSPC", "S&P 500"), ("^DJI", "Dow Jones"), ("^IXIC", "Nasdaq"),
@@ -361,16 +368,20 @@ def collect():
             state["errors"] = [friendly_error(e) for e in errors]
         # Snapshot while holding the state lock; disk work must not block readers.
         snapshot = copy.deepcopy(state)
+    persistence_failed = False
     try:
         snapshot["forecast_calibration"] = record_snapshot(CACHE_FILE, snapshot)
         with lock:
             state["forecast_calibration"] = snapshot["forecast_calibration"]
     except Exception:
+        persistence_failed = True
         logger.exception("Falha ao persistir histórico SQLite")
     try:
         save_cache(CACHE_FILE, snapshot)
     except Exception:
+        persistence_failed = True
         logger.exception("Falha ao persistir cache")
+    return "partial" if errors or persistence_failed else "ok"
 
 
 def loop():
@@ -399,7 +410,8 @@ def loop():
     except Exception:
         logger.exception("Falha ao recuperar previsões")
     try:
-        prepare_archive_search(CACHE_FILE)
+        with observe("collector", "archive_startup"):
+            prepare_archive_search(CACHE_FILE)
     except Exception:
         logger.exception("Falha ao preparar índice pesquisável")
     try:
@@ -409,7 +421,8 @@ def loop():
     while True:
         started = time.monotonic()
         try:
-            collect()
+            with observe("collector", "main") as operation:
+                operation.result = collect()
         except Exception:
             logger.exception("Falha na recolha principal")
         time.sleep(max(5, COLLECT_SECONDS - (time.monotonic() - started)))
