@@ -16,7 +16,10 @@ def timestamp(raw):
 
 
 def finite(value):
-    return type(value) in (float, int) and math.isfinite(value)
+    try:
+        return type(value) in (float, int) and math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def daily_index_prior(rows, now, formula_version):
@@ -25,7 +28,8 @@ def daily_index_prior(rows, now, formula_version):
     for row in rows:
         t = timestamp(row.get("t"))
         if (t is None or t >= now or t.date() >= now.date()
-                or row.get("v") != formula_version or not finite(row.get("index"))):
+                or row.get("v") != formula_version or not finite(row.get("index"))
+                or row.get("coverage", 100) != 100 or row.get("stale") or row.get("provisional")):
             continue
         if t.date() not in latest or t > latest[t.date()][0]:
             latest[t.date()] = (t, row["index"])
@@ -73,42 +77,172 @@ def seismic_outcome(forecast, observations):
     return None
 
 
-def calibration(forecasts):
-    """Score only terminal, comparable model versions; never mix legacy scores."""
-    groups = {}
+MIN_DESCRIPTIVE_WINDOWS = 30
+EVALUATION_VERSION = 3
+
+
+def _window(f):
+    """Use actual UTC timestamps; reject contradictory declared horizons."""
+    start, end = timestamp(f.get("created")), timestamp(f.get("resolve_at"))
+    if start is None or end is None or end <= start:
+        return None
+    seconds = (end - start).total_seconds()
+    declared = f.get("horizon_days")
+    if declared is not None and (not finite(declared) or abs(declared - seconds / 86400) > 1e-10):
+        return None
+    return start, end, seconds
+
+
+def _identity(f, window):
+    fid = f.get("id")
+    model, formula = f.get("model_version"), f.get("formula_version")
+    if (not isinstance(fid, str) or not fid or "-" not in fid
+            or type(model) is not int or model <= 0 or type(formula) is not int or formula <= 0):
+        return None
+    topic = fid.split("-", 1)[0]
+    # Country-selected questions describe different targets. Do not mix them.
+    target = f.get("country") if topic == "pais1" else ""
+    if not isinstance(target, str) or (topic == "pais1" and not target):
+        return None
+    if not topic:
+        return None
+    question = f.get("question", "")
+    if not isinstance(question, str):
+        return None
+    return model, formula, topic, target, question.strip(), window[2]
+
+
+def _outcome_status(f, window, as_of):
+    outcome = f.get("outcome")
+    if f.get("indeterminate"):
+        return "indeterminate" if outcome is None else "invalid"
+    if outcome is None:
+        return "overdue" if as_of > window[1] + timedelta(hours=2) else "open"
+    if type(outcome) is not int or outcome not in (0, 1):
+        return "invalid"
+    resolved = timestamp(f.get("resolved_at"))
+    if resolved is None:
+        return "unverified"
+    if not window[1] <= resolved <= min(as_of, window[1] + timedelta(hours=2)):
+        return "invalid"
+    return "resolved"
+
+
+def _wilson(positive, n):
+    """Illustrative binomial 95% interval; serial dependence may invalidate it."""
+    if not n:
+        return None
+    z = 1.959963984540054
+    p = positive / n
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return [round(max(0, centre - half), 4), round(min(1, centre + half), 4)]
+
+
+def _summarize(rows, as_of, nonoverlap=False):
+    counts = dict.fromkeys(("resolved", "open", "overdue", "indeterminate", "unverified", "invalid"), 0)
+    total, baseline = 0.0, 0.0
+    bins = [[0, 0.0, 0] for _ in range(5)]
+    for f, window in rows:
+        status = _outcome_status(f, window, as_of)
+        counts[status] += 1
+        if status != "resolved":
+            continue
+        p, base, outcome = f["prob"], f["baseline"], f["outcome"]
+        total += (p - outcome) ** 2
+        baseline += (base - outcome) ** 2
+        b = bins[min(4, int(p * 5))]
+        b[0] += 1
+        b[1] += p
+        b[2] += outcome
+    n = counts["resolved"]
+    return {**counts, "issued": len(rows),
+            "brier": round(total / n, 4) if n else None,
+            "baseline": round(baseline / n, 4) if n else None,
+            "brier_delta": round((total - baseline) / n, 4) if n else None,
+            "skill": round(1 - total / baseline, 4)
+            if nonoverlap and n >= MIN_DESCRIPTIVE_WINDOWS and baseline > 0 else None,
+            "sample": "descriptive" if nonoverlap and n >= MIN_DESCRIPTIVE_WINDOWS else "limited",
+            "bins": [{"range": [i / 5, (i + 1) / 5], "n": b[0],
+                      "mean_probability": round(b[1] / b[0], 4) if b[0] else None,
+                      "observed_rate": round(b[2] / b[0], 4) if b[0] else None,
+                      **({"observed_rate_wilson95": _wilson(b[2], b[0])} if nonoverlap else {})}
+                     for i, b in enumerate(bins)]}
+
+
+def _nonoverlapping(rows):
+    """Greedy chronological selection on issuance windows, never outcomes.
+
+    Open/indeterminate/unverified windows occupy their full interval too.
+    This avoids choosing a different forecast merely because it resolved.
+    Adjacent intervals are allowed; independence is still not established.
+    """
+    chosen = []
+    end = None
+    for f, window in sorted(rows, key=lambda row: (row[1][0], row[1][1], row[0]["id"])):
+        if end is None or window[0] >= end:
+            chosen.append((f, window))
+            end = window[1]
+    return chosen
+
+
+def calibration(forecasts, as_of=None):
+    """Prospective cohort review; never pool Brier across incompatible questions."""
+    as_of = as_of or datetime.now(timezone.utc)
+    by_id, conflicts = {}, set()
+    legacy_count, excluded = 0, 0
     for f in forecasts:
-        if f.get("model_version") != MODEL_VERSION:
+        if not isinstance(f, dict):
+            excluded += 1
             continue
-        key = str(f.get("id", "")).split("-", 1)[0]
-        if not key:
+        legacy_count += f.get("model_version") != MODEL_VERSION
+        fid = f.get("id")
+        if not isinstance(fid, str) or not fid:
+            excluded += 1
             continue
-        g = groups.setdefault(key, {"resolved": 0, "open": 0, "indeterminate": 0,
-                                    "sum": 0.0, "base": 0.0, "bins": [[0, 0.0, 0] for _ in range(5)]})
-        outcome, p, base = f.get("outcome"), f.get("prob"), f.get("baseline")
-        if f.get("indeterminate"):
-            g["indeterminate"] += 1
-        elif outcome is None:
-            g["open"] += 1
-        elif (outcome in (0, 1) and finite(p) and finite(base)
-              and 0 <= p <= 1 and 0 <= base <= 1):
-            g["resolved"] += 1
-            g["sum"] += (p - outcome) ** 2
-            g["base"] += (base - outcome) ** 2
-            b = g["bins"][min(4, int(p * 5))]
-            b[0] += 1
-            b[1] += p
-            b[2] += outcome
-    result = {}
-    for key, g in groups.items():
-        n = g["resolved"]
-        result[key] = {"resolved": n, "open": g["open"], "indeterminate": g["indeterminate"],
-                       "brier": round(g["sum"] / n, 4) if n else None,
-                       "baseline": round(g["base"] / n, 4) if n else None,
-                       "skill": round(1 - g["sum"] / g["base"], 4) if n and g["base"] > 0 else None,
-                       "sample": "limited" if n < 30 else "descriptive",
-                       "bins": [{"range": [i / 5, (i + 1) / 5], "n": b[0],
-                                 "mean_probability": round(b[1] / b[0], 4) if b[0] else None,
-                                 "observed_rate": round(b[2] / b[0], 4) if b[0] else None}
-                                for i, b in enumerate(g["bins"])]}
-    return {"model_version": MODEL_VERSION, "groups": result,
-            "legacy_count": sum(f.get("model_version") != MODEL_VERSION for f in forecasts)}
+        if fid in by_id and by_id[fid] != f:
+            conflicts.add(fid)
+        else:
+            by_id[fid] = f
+    cohorts = {}
+    for fid, f in by_id.items():
+        if fid in conflicts:
+            continue
+        window = _window(f)
+        key = _identity(f, window) if window else None
+        p, base = f.get("prob"), f.get("baseline")
+        if key is None or window[0] > as_of or not finite(p) or not finite(base) or not 0 <= p <= 1 or not 0 <= base <= 1:
+            excluded += 1
+            continue
+        cohorts.setdefault(key, []).append((f, window))
+    summaries, current_topics = [], {}
+    for (model, formula, topic, target, question, seconds), rows in sorted(cohorts.items()):
+        selected = _nonoverlapping(rows)
+        paired = _summarize(selected, as_of, nonoverlap=True)
+        paired["excluded_overlap"] = len(rows) - len(selected)
+        summary = {**_summarize(rows, as_of), "model_version": model, "formula_version": formula,
+                   "topic": topic, "target": target or None, "question": question or None,
+                   "horizon_days": seconds / 86400,
+                   "sample": paired["sample"], "non_overlapping": paired, "validated": False}
+        summaries.append(summary)
+        if model == MODEL_VERSION:
+            current_topics.setdefault(topic, []).append(summary)
+    # Backward-compatible topic view: retain counts, but do not pool unlike cohorts.
+    groups = {}
+    for topic, entries in current_topics.items():
+        if len(entries) == 1:
+            groups[topic] = entries[0]
+        else:
+            counts = {key: sum(entry[key] for entry in entries) for key in
+                      ("resolved", "open", "overdue", "indeterminate", "unverified", "invalid", "issued")}
+            groups[topic] = {**counts, "brier": None, "baseline": None, "skill": None,
+                             "bins": [], "sample": "limited", "mixed_cohorts": True,
+                             "cohort_count": len(entries), "validated": False}
+    return {"model_version": MODEL_VERSION, "evaluation_version": EVALUATION_VERSION,
+            "groups": groups, "cohorts": summaries, "legacy_count": legacy_count,
+            "as_of": as_of.isoformat(),
+            "excluded_records": excluded + len(conflicts), "conflicting_ids": len(conflicts),
+            "minimum_descriptive_windows": MIN_DESCRIPTIVE_WINDOWS,
+            "validated": False, "interval_assumption": "binomial independence not established",
+            "selection": "chronological_nonoverlap_including_unresolved"}

@@ -225,6 +225,7 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
     state["forecasts"] = forecasts[-400:]
     done = [f for f in forecasts if f["outcome"] is not None and finite(f.get("brier")) and finite(f.get("brier_baseline"))]
     state["forecast_score"] = {
+        "scope": "legacy_mixed_recent_registry",
         "resolved": len(done), "open": sum(f["outcome"] is None and not f.get("indeterminate") for f in forecasts),
         "indeterminate": sum(bool(f.get("indeterminate")) for f in forecasts),
         "brier": round(sum(f["brier"] for f in done) / len(done), 4) if done else None,

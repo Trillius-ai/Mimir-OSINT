@@ -530,3 +530,24 @@ def test_risco_local_sem_dupla_contagem_nem_avisos_de_outra_zona(page_factory):
     assert "Lisboa (LSB)" in texto, texto
     assert "menos de 750 km: 0" in texto, texto
     assert not errors, f"risco local: erros de consola/JS: {errors}"
+
+
+def test_forecast_review_uses_nonoverlap_and_uncertainty(page_factory):
+    page, errors = page_factory(VIEWPORTS["desktop"][0])
+    page.click('button[data-tab="previsoes"]')
+    page.evaluate("""() => renderForecastReview({
+        forecast_calibration: {model_version: 2, cohorts: [{
+          topic: 'sismo7', model_version: 2, formula_version: 4, horizon_days: 7,
+          resolved: 30, brier: .2, sample: 'limited', indeterminate: 0,
+          non_overlapping: {resolved: 5, brier: .09, baseline: .25, bins: [
+            {range: [.6,.8], n: 5, observed_rate_wilson95: [.43,.99]}
+          ]}
+        }]}
+    })""")
+    page.locator("#calibration-title").click()
+    text = page.locator("#calibration-groups").inner_text()
+    assert "5 / 30" in text
+    assert "Brier 0.09 / 0.25" in text
+    assert "amostra reduzida" in text
+    assert "independência não demonstrada" in text
+    assert not errors, errors

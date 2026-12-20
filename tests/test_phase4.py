@@ -87,7 +87,7 @@ class WindowTests(unittest.TestCase):
 
 class ArchiveTests(unittest.TestCase):
     def test_calibration_excludes_legacy_and_reports_bins(self):
-        f = issuance(outcome=1)
+        f = issuance(outcome=1, resolved_at=END.isoformat())
         old = issuance("old", model_version=1, outcome=1)
         c = calibration([f, old, issuance("sismo7", id="sismo7-other", indeterminate=True)])
         g = c["groups"]["sismo7"]
@@ -106,7 +106,7 @@ class ArchiveTests(unittest.TestCase):
             record_snapshot(cache, {"forecasts": [f]})
             record_snapshot(cache, {"forecasts": [{**f, "prob": .9, "outcome": 0}]})
             self.assertIsNone(read_forecast_archive(cache)[0]["outcome"])
-            result = record_snapshot(cache, {"forecasts": [{**f, "outcome": 1}]})
+            result = record_snapshot(cache, {"forecasts": [{**f, "outcome": 1, "resolved_at": END.isoformat()}]})
             record_snapshot(cache, {"forecasts": [{**f, "outcome": 0}]})
             saved = read_forecast_archive(cache)[0]
             self.assertEqual(saved["prob"], .7)
