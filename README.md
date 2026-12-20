@@ -551,10 +551,12 @@ branch, registry multi-arch e deployment Compose de ambos os serviços.
   ano e os indicadores estatísticos da fonte. Em caso de erro a recolha
   fica marcada indisponível e os dados anteriores continuam identificados
   como cache.
-- World Bank WDI: [SM.POP.REFG](https://data.worldbank.org/indicator/SM.POP.REFG),
-  população refugiada por país de asilo, indicador anual adicional. Stocks
-  e pedidos de asilo têm conceitos diferentes; não são somados, não medem
-  deslocações em tempo real e não alimentam o índice de risco.
+- World Bank WDI: stock migratório internacional, crescimento do PIB real e
+  inflação, anuais, Portugal/UE/mundo. O indicador de população refugiada
+  SM.POP.REFG foi arquivado pela fonte (revalidado a 2026-12-20) e deixou de
+  ser pedido; não foi substituído por outra fonte sem decisão do dono.
+  Estes stocks não medem deslocações em tempo real e não alimentam o índice
+  de risco.
 - Sem chaves de API, novas dependências ou migrações de base de dados.
   Validar os endpoints reais a partir do servidor antes de ativar em produção.
 

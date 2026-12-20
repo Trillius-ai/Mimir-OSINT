@@ -119,8 +119,14 @@ class HumanitarianTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_asylum(data)
 
-    def test_world_bank_refugee_stock(self):
-        rows = parse_indicator([{}, [{"countryiso3code": "PRT", "date": "2025", "value": 500}]],
-                               "SM.POP.REFG")
-        self.assertEqual(rows[0]["year"], "2025")
-        self.assertIn("stock", rows[0]["name"])
+    def test_world_bank_archived_indicator_not_requested(self):
+        # SM.POP.REFG was archived by the World Bank (API message id 175,
+        # revalidated 2026-12-20); it must not be requested again.
+        from osint_mundo.context import INDICATORS
+        self.assertNotIn("SM.POP.REFG", INDICATORS)
+
+    def test_world_bank_error_payload_rejected(self):
+        payload = [{"message": [{"id": "175", "key": "Invalid format",
+                                 "value": "The indicator was not found."}]}]
+        with self.assertRaises(ValueError):
+            parse_indicator(payload, "SM.POP.TOTL")
