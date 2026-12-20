@@ -11,7 +11,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
-from osint_mundo import fetch, operations, server
+from osint_mundo import fetch, server
 from osint_mundo.operations import RECENT, Registry, observe, origin, prometheus
 from osint_mundo.source_health import record
 
