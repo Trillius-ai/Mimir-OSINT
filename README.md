@@ -513,6 +513,19 @@ limitada; não assumir aceleração CUDA ou compatibilidade sem validar o hardwa
   exactidão semântica. A síntese anterior é descartada quando muda a evidência;
   sem modelo, erro ou resposta inválida, há resumo determinístico sem IA.
   Não é necessária para a recolha funcionar.
+- IA local verificável (Fase 10): cada síntese traz proveniência reproduzível
+  — modelo e digest Ollama (quando o endpoint o expõe), hashes SHA-256 da
+  evidência, do prompt e da resposta, contagens de avaliação e um relatório
+  de validação determinística (estrutura, citações existentes e únicas,
+  números das alegações presentes nas manchetes citadas, sem URLs no texto,
+  cobertura de citações). Alegação com número não fundamentado nas manchetes
+  citadas rejeita a síntese inteira e cai para o resumo determinístico, tal
+  como modelo ausente ou resposta inválida; o tipo de falha fica registado
+  sem texto do modelo. Isto verifica estrutura e fundamentação nas
+  manchetes, nunca a verdade das alegações. O Compose tem um perfil
+  opcional `ia-local` com Ollama sem portas publicadas (só o Mimir o
+  alcança na rede interna); o modelo é descarregado manualmente pelo
+  administrador e nada é enviado a serviços públicos.
 - PWA/offline (Fase 9): com HTTPS ou localhost, o painel é instalável e o
   service worker guarda apenas shell/manifest/ícones, o último `/api`
   agregado sanitizado, até 96 pontos de histórico e até 100 previsões.

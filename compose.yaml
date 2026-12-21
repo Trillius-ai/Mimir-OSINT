@@ -27,3 +27,19 @@ services:
       TZ: ${TZ:-Europe/Lisbon}
     ports:
       - "${MIMIR_BIND:-0.0.0.0}:8091:8091"
+
+  ollama:
+    # Opcional: só arranca com `docker compose --profile ia-local up -d`.
+    # Sem portas publicadas: só o Mimir o alcança na rede interna do Compose.
+    # Depois de arrancar, descarrega um modelo à tua escolha, ex.:
+    #   docker compose exec ollama ollama pull <modelo>
+    # e define MIMIR_OLLAMA_URL=http://ollama:11434 e MIMIR_OLLAMA_MODEL=<modelo>
+    # no .env. Sem isto, a síntese é determinística, sem IA.
+    profiles: ["ia-local"]
+    image: ollama/ollama:latest
+    container_name: mimir-ollama
+    restart: unless-stopped
+    volumes:
+      - ollama-data:/root/.ollama
+volumes:
+  ollama-data:
