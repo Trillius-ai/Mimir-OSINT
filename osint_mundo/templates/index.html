@@ -1354,6 +1354,7 @@ function renderMaturity(s){
  label.textContent+=' · '+s.groups+L(' grupos',' groups');
  if(age>8*3600000)label.textContent+=L(' · desatualizado',' · stale');
  add(box,'p',new Date(s.as_of).toISOString().slice(0,16).replace('T',' ')+' UTC · '+L('janela de até ','window up to ')+s.days+L(' dias',' days'),'small');
+ if(s.validation)add(box,'p',L('Validação automática pós-deploy: ','Automatic post-deploy validation: ')+(s.validation.status==='passed'?L('consistente','consistent'):L('inconsistente','inconsistent'))+' · '+s.validation.checks+L(' verificações.',' checks.'),'small');
  if(!s.groups)add(box,'p',L('Sem associações nesta janela.','No associations in this window.'));
  const c=s.coverage;
  if(c&&Number.isSafeInteger(c.collection_days)){
