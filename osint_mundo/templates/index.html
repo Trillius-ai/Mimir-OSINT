@@ -234,6 +234,17 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
  li{font-size:14.5px}
 }
 :focus-visible{outline:3px solid #00e5ff;outline-offset:2px}
+#impact-panel{margin:12px 0;border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--panel2);overflow-wrap:anywhere}
+#impact-panel summary{cursor:pointer;font-weight:bold}
+#impact-body{font-size:13px;line-height:1.55;font-variant-numeric:tabular-nums}
+#impact-body p{margin:8px 0}
+#impact-body .impact-row{display:grid;grid-template-columns:52px minmax(32px,1fr) auto;align-items:center;gap:8px;margin:6px 0}
+#impact-body .impact-track{display:flex;height:8px;background:#52645b;border-radius:4px;overflow:hidden}
+#impact-body .impact-track i{height:100%}
+#impact-body .impact-observed{background:#45e79c;color:#45e79c}
+#impact-body .impact-pending{background:#ffcc70;color:#ffcc70}
+#impact-body .impact-legend{font-size:12px;color:var(--txt)}
+#impact-body .impact-legend span{background:none}
 </style><link rel="manifest" href="/manifest.json">
 </head><body><div class="wrap">
 <header>
@@ -301,6 +312,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 </div>
 <input type="search" id="q" placeholder="> pesquisar manchetes…" oninput="renderNews()">
 <div class="filters" id="filters"></div>
+<details id="impact-panel"><summary id="impact-label">Evidência e mercados</summary><div id="impact-body"></div></details>
 <details><summary id="ai-label">Análise local experimental</summary><p class="small" id="ai-report"></p><ul id="ai-evidence"></ul></details>
 <details><summary id="context-label">Contexto socioeconómico</summary><ul id="context-data"></ul></details>
 <button class="refresh" id="export-report" onclick="exportReport()">Exportar relatório JSON</button>
@@ -1272,7 +1284,47 @@ function renderSeismic(d){
     ' <span class="small">Δ '+esc(x.km)+' km / '+esc(x.seconds)+' s / M'+esc(x.magnitude)+'</span></li>';}).join('')
   ||'<li>'+L('Sem correspondências disponíveis.','No matches available.')+'</li>';
 }
+function renderImpact(s){
+ const box=document.getElementById('impact-body'), label=document.getElementById('impact-label');
+ label.textContent=L('Evidência e mercados','Evidence and markets');
+ box.replaceChildren();
+ function add(parent,tag,text,cls){
+  const node=document.createElement(tag);node.textContent=text;
+  if(cls)node.className=cls;
+  parent.appendChild(node);return node;
+ }
+ const age=s?Date.now()-Date.parse(s.as_of):NaN;
+ if(!Number.isFinite(age)||age<0||!Array.isArray(s.coverage)){
+  add(box,'p',L('A aguardar a primeira recolha.','Waiting for the first collection.'));return;
+ }
+ const stamp=new Date(s.as_of).toISOString().slice(0,16).replace('T',' ')+' UTC';
+ label.textContent+=' · '+s.dossiers+' '+L('dossiers','dossiers');
+ if(age>7200000)label.textContent+=L(' · desatualizado',' · stale');
+ add(box,'p',stamp+' · '+s.hours+' h','small');
+ if(!s.dossiers){add(box,'p',L('Sem dossiers nesta janela.','No dossiers in this window.'));return;}
+ add(box,'p',s.with_candidates+L(' com fontes candidatas · ',' with candidate sources · ')+s.disagreements+
+  L(' com divergências possíveis',' with possible disagreements'));
+ add(box,'p',s.unassessed+L(' por avaliar · ',' unassessed · ')+s.hypotheses+L(' com hipóteses de mercado',' with market hypotheses'));
+ add(box,'b',L('Cobertura da comparação geral','General comparison coverage'));
+ const legend=add(box,'div','','impact-legend');
+ add(legend,'span',L('Observadas','Observed'),'impact-observed');
+ add(legend,'span',L(' / Pendentes',' / Pending'),'impact-pending');
+ add(legend,'span',L(' / Sem dados',' / Missing'));
+ for(const w of s.coverage){
+  const row=add(box,'div','','impact-row');
+  add(row,'span',w.minutes<60?w.minutes+' min':w.minutes/60+' h');
+  const track=add(row,'div','','impact-track');track.setAttribute('aria-hidden','true');
+  for(const key of ['observed','pending'])add(track,'i','','impact-'+key).style.width=(100*w[key]/s.dossiers)+'%';
+  add(row,'span',[w.observed,w.pending,w.missing].join(' / '));
+ }
+ add(box,'b',L('Portugal · setores a investigar','Portugal · sectors to review'));
+ const names={transport:L('Transportes','Transport'),power:L('Eletricidade','Power'),food:L('Alimentação','Food'),energy:L('Energia','Energy'),banking:L('Banca','Banking')};
+ const sectors=Object.keys(names).filter(k=>s.sectors?.[k]).map(k=>names[k]+' ('+s.sectors[k]+')');
+ add(box,'p',sectors.join(' · ')||L('Sem hipóteses identificadas.','No hypotheses identified.'));
+ add(box,'p',L('As contagens mostram cobertura. Os movimentos de mercado não confirmam as notícias.','Counts show coverage. Market moves do not verify news.'),'small');
+}
 function renderContext(d){
+ renderImpact(d.impact_summary);
  const ai=d.intelligence||{};
  const items=ai.evidence_key?(ai.headlines||[]):[];
  document.getElementById('ai-label').textContent=L('Evidência e análise local','Evidence and local analysis');
