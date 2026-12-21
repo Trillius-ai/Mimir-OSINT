@@ -3,6 +3,7 @@ from pathlib import Path
 
 from .corroboration import _groups
 from .forecast_eval import timestamp
+from .intelligence import _sha256
 from .review_queue import write_snapshot
 from .triage import UNCERTAIN
 
@@ -65,7 +66,7 @@ def refresh_assistant(cache, queue, reliability):
              for p, r in zip(packets, reports, strict=True)]
     # Stable sort keeps Phase 17 priorities within each action.
     items.sort(key=lambda item: ORDER.index(item["action"]))
-    result = dict(version=1, start=queue["start"], as_of=queue["as_of"], items=items,
+    result = dict(version=1, queue_sha256=_sha256(queue), start=queue["start"], as_of=queue["as_of"], items=items,
                   independent_confirmation=None, factual_verification=False, affects_risk=False)
     write_snapshot(Path(cache).with_name("mimir-assistant.json"), result)
     return result

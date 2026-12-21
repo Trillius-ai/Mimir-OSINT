@@ -3,6 +3,7 @@ import argparse
 import json
 import re
 import sqlite3
+from collections import Counter
 
 from .corroboration import assess
 from .evidence_history import history
@@ -81,6 +82,41 @@ def _packet(seed, index, features, differences, as_of):
                 review_draft=dict(claim=source["title"], reviewed_at=as_of, evidence=evidence))
 
 
+def _archive_leads(packet, index, features, frequency, start):
+    """Fill sparse packets with up to two leads, never votes for independence."""
+    seed = packet["seed"]
+    current = packet["candidates"]
+    if len(current) >= 10 or any(not c["shared_signals"] for c in current):
+        return
+    used = [index[r] for r in [seed, *(c["revision"] for c in current)]]
+    rare = {w for w in features[seed][1] if len(w) >= 5 and frequency[w] <= max(3, len(index) // 20)}
+    if len(rare) < 2:
+        return
+    matches = []
+    for rev, row in index.items():
+        words = rare & features[rev][1]
+        if len(words) < 2 or "present" not in row["batch_states"] or row["publication_after_cutoff"]:
+            continue
+        published = timestamp(row["published"])
+        if published and published < start:
+            continue
+        matches.append((-len(words), sum(frequency[w] for w in words), rev, sorted(words)[:10]))
+    remaining = min(2, 10 - len(current))
+    for _, _, rev, words in sorted(matches):
+        row = index[rev]
+        if any(any(row[k] == old[k] for k in ("host", "article", "wording"))
+               or set(row["agencies"]) & set(old["agencies"]) for old in used):
+            continue
+        used.append(row)
+        current.append(dict(revision=rev, kind="archive_lead", shared_signals=[], differences=[],
+                            topics=sorted(features[seed][0] & features[rev][0]), terms=words))
+        packet["review_draft"]["evidence"].append(dict(revision=rev, stance="unclear",
+                                                      independent=False, basis="archive_lead"))
+        remaining -= 1
+        if not remaining:
+            break
+
+
 def candidates(path, start, as_of, revision=None, *, prioritize=False):
     snapshot = history(path, start, as_of)
     index = assess(snapshot)["references"]
@@ -99,9 +135,11 @@ def candidates(path, start, as_of, revision=None, *, prioritize=False):
     seeds = [revision] if revision is not None else list(priorities) if prioritize else ordered[:20]
     packets = [_packet(seed, index, features, signals["possible_disagreements"], snapshot["as_of"])
                for seed in seeds]
+    frequency = Counter(w for _, terms in features.values() for w in terms) if prioritize else None
     used = set(seeds)
     for packet in packets:
         if prioritize:
+            _archive_leads(packet, index, features, frequency, timestamp(snapshot["start"]))
             packet["priority_reasons"] = priorities[packet["seed"]]
         used.update(c["revision"] for c in packet["candidates"])
     return dict(version=1, start=snapshot["start"], as_of=snapshot["as_of"], searched=len(index),
