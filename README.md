@@ -752,3 +752,21 @@ time() - mimir_operation_last_success_timestamp_seconds{kind="collector",source=
   APIs e `/health` vão com `Cache-Control: no-store`.
 - Não altera a fórmula do índice, limiares de alerta, esquema SQLite,
   dependências nem deployment.
+
+
+### Fase 11: cobertura e alertas em modo simulado
+
+- Avalia os limiares de alto impacto já aprovados (IPMA laranja/vermelho,
+  sismo M5+ perto de Portugal, GDACS laranja/vermelho na Ibéria,
+  S&P/Nasdaq ≤ −3%, VIX > 35 ou +40%, petróleo > 8% em módulo, tensão
+  > 75 com cobertura integral e manchetes de impacto sobre Portugal)
+  e regista episódios `would_fire`/`cleared` em `simulated_alerts`.
+- **Entrega desativada por construção** (`delivery_enabled: false`): sem
+  push, email, webhook ou mensagens externas, e nenhum canal novo é
+  ativado. Serve para medir frequência e cobertura antes de qualquer
+  decisão de ativação pelo dono.
+- Cada regra reporta `would_fire`, `clear` ou `unknown`; dados em falta
+  ou stale são `unknown`, nunca um negativo genuíno, e não resolvem
+  episódios. A cobertura conta regras avaliáveis sobre o total.
+- Sem alteração à fórmula do índice, limiares, esquema SQLite,
+  dependências ou portas. Rollback é reverter o commit.
