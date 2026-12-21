@@ -27,6 +27,7 @@ from .operations import observe
 from .quality import apply_quality
 from .seismic import compare_catalogues, parse_catalog
 from .signals import update_signals
+from .simulated_alerts import update_simulated_alerts
 from .source_health import NEWS_MAX_AGE, TIMELINE_MAX_AGE, ship_data_fresh
 from .state import cache_ready, lock, state
 from .storage import prepare_archive_search, read_forecast_archive, record_snapshot, save_cache
@@ -359,6 +360,7 @@ def collect():
         update_forecasts(datetime.now(timezone.utc), index, news, forecast_quakes, war24, quality=quality,
                          quake_complete=quake_complete, quake_observed_at=quake_observed_at)
         state["analytical_notices"] = update_notices(state["history"], state.get("analytical_notices"))
+        state["simulated_alerts"] = update_simulated_alerts(state, state.get("simulated_alerts"), datetime.now(timezone.utc).isoformat())
         state["updated"] = datetime.now(timezone.utc).isoformat()
         # Validação de precisão/atualidade, não-fatal: fica em
         # state["validation"] e os erros graves juntam-se a errors.

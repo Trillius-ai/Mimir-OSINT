@@ -368,7 +368,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <div class="card"><h2>Sinais físicos e anomalia composta</h2><p class="small" id="composite"></p><ul id="signals"></ul></div>
 <div class="card"><h2>Anomalia por país</h2><ul id="anomalies"></ul>
 <p class="small">Eventos de conflito ativo (War Map) por país nas últimas 24 h, face à linha de base de cada país (z robusto).</p></div>
-<div class="card"><h2 id="notices-title">Avisos analíticos</h2><p class="small" id="notices-status"></p><ul id="analytical-notices"></ul></div>
+<div class="card"><h2 id="notices-title">Avisos analíticos</h2><p class="small" id="notices-status"></p><ul id="analytical-notices"></ul><p class="small" id="simulated-alerts"></p></div>
 </div></section>
 
 <section class="panel" id="panel-espaco"><div class="grid" style="grid-template-columns:minmax(300px,1fr) minmax(300px,1fr) minmax(520px,1.8fr)">
@@ -1314,6 +1314,12 @@ function renderForecastReview(d){
   const title=e.kind==='coverage'?L('Cobertura de dados','Data coverage')+' '+esc(e.coverage)+'%':L('Variação do índice','Index change')+' '+esc(e.change)+' '+L('pontos','points');
   return '<li>'+title+' · '+(e.status==='active'?L('início','started'):L('fim','cleared'))+' · <span class="small">'+esc(e.time?rel(e.time):'—')+'</span></li>';
  }).join('')||'<li>'+L('Sem avisos registados.','No recorded notices.')+'</li>';
+ const sim=d.simulated_alerts||{},cov=sim.coverage||{};
+ const firing=Object.entries(sim.rules||{}).filter(([,r])=>r.status==='would_fire').map(([k])=>k);
+ document.getElementById('simulated-alerts').textContent=
+  L('Alertas simulados (sem entrega): ','Simulated alerts (no delivery): ')+
+  (firing.length?firing.join(', '):L('nenhum dispararia','none would fire'))+
+  ' · '+L('cobertura de regras ','rule coverage ')+esc(cov.evaluable??'—')+'/'+esc(cov.total??'—');
 }
 async function load(){
  let response;
