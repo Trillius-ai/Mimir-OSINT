@@ -118,7 +118,7 @@ def test_clima_com_previsao_mockada(page_factory):
     page, errors = page_factory(VIEWPORTS["desktop"][0])
     page.click('button[data-tab="portugal"]')
     page.wait_for_function(
-        "document.querySelectorAll('#forecast5 .day').length === 5")
+        "() => (document.querySelectorAll('#forecast5 .day').length === 5)")
     assert _canvas_painted(page, "#radar") > 200, "radar em branco"
     assert not errors, f"clima: erros de consola/JS: {errors}"
 
@@ -307,16 +307,16 @@ def test_opcoes_modal_funcional_e_screenshots(page_factory):
     assert page.locator("#options-title").text_content().strip() == "Opções // Mimir"
 
     page.fill("#focountry", "Espanha")
-    page.wait_for_function("localStorage.getItem('mimir-country') === 'Espanha'")
+    page.wait_for_function("() => (localStorage.getItem('mimir-country') === 'Espanha')")
     assert page.input_value("#focity") == "Madrid"
     page.fill("#focountry", "Portugal")
-    page.wait_for_function("localStorage.getItem('mimir-country') === 'Portugal'")
+    page.wait_for_function("() => (localStorage.getItem('mimir-country') === 'Portugal')")
 
     page.fill("#focity", "Porto")
     page.wait_for_function(
-        "document.querySelectorAll('#citylist option').length === 1")
+        "() => (document.querySelectorAll('#citylist option').length === 1)")
     page.locator("#focity").press("Tab")  # onchange -> pickCity
-    page.wait_for_function("localStorage.getItem('mimir-city') === 'Porto'")
+    page.wait_for_function("() => (localStorage.getItem('mimir-city') === 'Porto')")
     assert page.input_value("#focity") == "Porto"
 
     page.select_option("#unit", "f")
@@ -324,7 +324,7 @@ def test_opcoes_modal_funcional_e_screenshots(page_factory):
     page.keyboard.press("Escape")
     page.click('button[data-tab="portugal"]')
     page.wait_for_function(
-        "document.querySelectorAll('#forecast5 .day').length === 5")
+        "() => (document.querySelectorAll('#forecast5 .day').length === 5)")
     assert "°F" in page.locator("#forecast5").inner_text()
     assert not errors, f"opções desktop: erros de consola/JS: {errors}"
 
@@ -344,7 +344,7 @@ def test_clima_sem_cartao_opcoes_e_sem_buraco(page_factory):
     page, errors = page_factory(VIEWPORTS["desktop"][0])
     page.click('button[data-tab="portugal"]')
     page.wait_for_function(
-        "document.querySelectorAll('#forecast5 .day').length === 5")
+        "() => (document.querySelectorAll('#forecast5 .day').length === 5)")
     estado = page.evaluate("""() => {
         const panel = document.querySelector('#panel-portugal');
         const pr = panel.getBoundingClientRect();
@@ -380,7 +380,7 @@ def test_radar_enquadra_portugal_inteiro(page_factory, nome):
     viewport, touch = VIEWPORTS[nome]
     page, errors = page_factory(viewport, touch=touch)
     page.click('button[data-tab="portugal"]')
-    page.wait_for_function("window.__RADAR_VIEW && window.__RADAR_VIEW.country")
+    page.wait_for_function("() => (window.__RADAR_VIEW && window.__RADAR_VIEW.country)")
     page.wait_for_timeout(400)
     v = page.evaluate("window.__RADAR_VIEW")
     assert v["country"] == "Portugal", v
@@ -406,12 +406,12 @@ def test_radar_scaling_acompanha_elemento(page_factory):
     inteiro e a escala muda com o tamanho do elemento."""
     page, errors = page_factory(VIEWPORTS["desktop"][0])
     page.click('button[data-tab="portugal"]')
-    page.wait_for_function("window.__RADAR_VIEW")
+    page.wait_for_function("() => (window.__RADAR_VIEW)")
     page.wait_for_timeout(300)
     antes = page.evaluate("window.__RADAR_VIEW")
     page.set_viewport_size({"width": 1100, "height": 1400})
     page.wait_for_function(
-        f"window.__RADAR_VIEW && window.__RADAR_VIEW.width !== {antes['width']}")
+        f"() => (window.__RADAR_VIEW && window.__RADAR_VIEW.width !== {antes['width']})")
     page.wait_for_timeout(300)
     depois = page.evaluate("window.__RADAR_VIEW")
     assert depois["scale"] != antes["scale"], \
@@ -493,7 +493,7 @@ def test_archive_search_ui(page_factory):
     page.fill("#archive-q", "acao lisboa")
     page.select_option("#archive-kind", "headline")
     page.click("#archive-search-button")
-    page.wait_for_function("document.querySelector('#archive-results').textContent.includes('Lisboa')")
+    page.wait_for_function("() => (document.querySelector('#archive-results').textContent.includes('Lisboa'))")
     assert "q=acao%20lisboa" in page.evaluate("window.__archiveSearchUrl")
     assert "kind=headline" in page.evaluate("window.__archiveSearchUrl")
     assert "manchete não verificada" in page.locator("#archive-results").inner_text()
@@ -524,7 +524,7 @@ def test_risco_local_sem_dupla_contagem_nem_avisos_de_outra_zona(page_factory):
         renderClimate();
     }""")
     page.wait_for_function(
-        "document.getElementById('emergency').textContent.includes('COSTEIRO')")
+        "() => (document.getElementById('emergency').textContent.includes('COSTEIRO'))")
     texto = page.locator("#emergency").inner_text()
     assert "40" in texto and "RISCO COSTEIRO MODERADO" in texto, texto
     assert "Lisboa (LSB)" in texto, texto
