@@ -3,6 +3,7 @@ import logging
 import os
 from pathlib import Path
 
+from .asset_context import asset_context
 from .impact_brief import _from_graph
 from .knowledge_graph import graph
 from .review_queue import write_snapshot
@@ -30,6 +31,7 @@ def refresh_impacts(cache, queue):
                   asset=asset, benchmark=benchmark, comparison="general_context",
                   reports=reports, coverage=coverage, affects_risk=False, causal_attribution=False,
                   factual_verification=False)
+    result["asset_context"] = [asset_context(path, report) for report in reports]
     write_snapshot(path.with_name("mimir-impact-briefs.json"), result)
     logger.info("impact_queue as_of=%s reports=%d observed=%d pending=%d unavailable=%d",
                 cutoff, len(reports), coverage["observed"], coverage["pending"], coverage["unavailable"])
