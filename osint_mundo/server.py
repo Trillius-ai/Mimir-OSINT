@@ -32,13 +32,15 @@ from .validate import health_report
 PAGE = (Path(__file__).parent / "templates" / "index.html").read_text(encoding="utf-8")
 
 # A UI é um único HTML com script/style inline e imagens/tiles HTTPS das
-# fontes; o tradutor local pode ser HTTP na LAN (hostname:8091). A CSP
-# restringe tudo o resto: sem objetos, sem frames, sem forms externos.
+# fontes; o tradutor local pode ser HTTP na LAN (hostname:8091) e o
+# anti-suspensão usa um vídeo mudo data: em loop. A CSP restringe tudo o
+# resto: sem objetos, sem frames, sem forms externos.
 CSP = (
     "default-src 'self'; "
     "script-src 'self' 'unsafe-inline'; "
     "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: https:; "
+    "media-src 'self' data:; "
     "connect-src 'self' https: http:; "
     "worker-src 'self'; "
     "manifest-src 'self'; "

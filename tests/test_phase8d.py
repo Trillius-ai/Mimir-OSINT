@@ -58,6 +58,9 @@ def test_headers_seguranca_em_tudo(server):
         _, headers, _ = _request(server + path)
         csp = headers.get("Content-Security-Policy", "")
         assert "default-src 'self'" in csp
+        # Vídeo anti-suspensão da UI é data:; sem isto a CSP gera erro
+        # de consola em todas as páginas (testes UI falham).
+        assert "media-src 'self' data:" in csp
         assert "object-src 'none'" in csp
         assert "frame-ancestors 'none'" in csp
         assert headers.get("X-Content-Type-Options") == "nosniff"
