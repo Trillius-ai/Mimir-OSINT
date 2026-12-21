@@ -16,7 +16,7 @@ from tests.test_phase18b import refresh
     ("Bitcoin sobe", "BTC-USD"), ("Trigo recua", "ZW=F"), ("S&P 500", "^GSPC"),
     ("Dow Jones", "^DJI"), ("VIX", "^VIX"), ("Nasdaq Composite", "^IXIC")])
 def test_mapping(title, asset):
-    match, = select_assets(title)
+    match, = [item for item in select_assets(title) if not item.get("hypothesis")]
     assert match["asset"] == asset and match["matched"] in title
 
 

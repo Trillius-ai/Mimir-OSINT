@@ -2,6 +2,7 @@
 import re
 import unicodedata
 
+from .asset_hypotheses import hypotheses
 from .market_events import study
 
 # The matching order within a symbol favours explicit names over proxies.
@@ -33,8 +34,9 @@ def select_assets(title):
         match = pattern.search(OTHER_OIL.sub(lambda m: " " * len(m.group()), text) if rule == "oil_proxy" else text)
         if match and symbol not in matches:
             matches[symbol] = (rule.endswith("_proxy"), match.start(), rule, match.group())
-    return [dict(asset=symbol, rule=rule, matched=term, proxy=proxy)
-            for symbol, (proxy, _, rule, term) in sorted(matches.items(), key=lambda pair: pair[1])]
+    explicit = [dict(asset=symbol, rule=rule, matched=term, proxy=proxy)
+                for symbol, (proxy, _, rule, term) in sorted(matches.items(), key=lambda pair: pair[1])]
+    return explicit + hypotheses(text, matches)
 
 
 def asset_context(path, report):
