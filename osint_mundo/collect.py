@@ -15,6 +15,7 @@ from .credibility import score_news
 from .cyber import collect_cyber_panel, cyber_points, kev_stats
 from .eonet import API as EONET_API
 from .eonet import disaster_points, parse_catalogue, shadow_score
+from .evidence import archive_cycle
 from .extra import collect_extra
 from .fetch import fetch, fetch_json, friendly_error
 from .forecast import update_forecasts
@@ -104,15 +105,18 @@ def collect():
             observation.result = "empty" if not observation.count else "ok"
     except Exception as e:
         errors.append(f"EONET: {e}")
+    quotes = {}
     for symbol, name in [("^GSPC", "S&P 500"), ("^DJI", "Dow Jones"), ("^IXIC", "Nasdaq"),
                          ("CL=F", "Petróleo WTI"), ("GC=F", "Ouro"), ("EURUSD=X", "EUR/USD"),
                          ("BTC-USD", "Bitcoin"), ("^VIX", "VIX"), ("NG=F", "Gás natural"), ("ZW=F", "Trigo")]:
+        quotes[symbol] = None
         try:
             d = fetch_json("https://query1.finance.yahoo.com/v8/finance/chart/"
                            + urllib.request.quote(symbol) + "?range=1d&interval=1d", timeout=15)
             meta = d["chart"]["result"][0]["meta"]
             markets.append({"name": name, "close": meta["regularMarketPrice"],
                             "open": meta.get("chartPreviousClose") or meta.get("previousClose")})
+            quotes[symbol] = (time.time(), meta)
         except Exception as e:
             errors.append(f"Mercados {name}: {e}")
     kev = {}
@@ -389,6 +393,13 @@ def collect():
     except Exception:
         persistence_failed = True
         logger.exception("Falha ao persistir cache")
+    try:
+        if not archive_cycle(CACHE_FILE, snapshot["updated"], news, news_source, news_fetched,
+                             quotes, NEWS_MAX_AGE):
+            persistence_failed = True
+    except Exception:
+        persistence_failed = True
+        logger.warning("Arquivo de evidências indisponível")
     return "partial" if errors or persistence_failed else "ok"
 
 
