@@ -8,7 +8,7 @@ def test_private_summary(tmp_path):
     path = build(tmp_path)
     before = path.read_bytes()
     data = ms.summary(tmp_path / "cache", at(30))
-    assert set(data) == {"as_of", "days", "groups", "levels"}
+    assert set(data) == {"as_of", "days", "groups", "levels", "coverage"}
     assert data["groups"] == sum(data["levels"].values()) == 4
     assert data["levels"]["evaluating"] == 1
     assert data["levels"]["insufficient"] == 3
