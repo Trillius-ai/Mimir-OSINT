@@ -25,6 +25,7 @@ from .history import FORMULA_VERSION, append_history, build_entry
 from .impact_queue import refresh_impacts
 from .impact_summary import summarize
 from .intelligence import invalidate_intelligence
+from .maturity_summary import schedule as schedule_maturity
 from .military import hot_baseline, military_points, stats_from_display
 from .notices import update_notices
 from .operations import observe
@@ -465,4 +466,5 @@ def loop():
                     state["impact_summary"] = summary
             except Exception as exc:
                 logger.warning("impact_queue failed error=%s", type(exc).__name__)
+        schedule_maturity(CACHE_FILE)
         time.sleep(max(5, COLLECT_SECONDS - (time.monotonic() - started)))

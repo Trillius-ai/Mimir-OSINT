@@ -245,6 +245,13 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 #impact-body .impact-pending{background:#ffcc70;color:#ffcc70}
 #impact-body .impact-legend{font-size:12px;color:var(--txt)}
 #impact-body .impact-legend span{background:none}
+#maturity-panel{margin:12px 0;padding:12px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
+#maturity-panel summary{cursor:pointer;font-weight:bold}
+#maturity-body{font-size:13px;line-height:1.55}
+#maturity-body p{margin:8px 0}
+#maturity-body .m-level{padding:9px 0;border-top:1px solid var(--line)}
+#maturity-body .m-count{display:inline-block;min-width:3ch;text-align:center;margin-right:8px;border-radius:4px;background:#02120a}
+#maturity-body .m-note{display:block;color:var(--mut);margin-top:3px}
 </style><link rel="manifest" href="/manifest.json">
 </head><body><div class="wrap">
 <header>
@@ -313,6 +320,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <input type="search" id="q" placeholder="> pesquisar manchetes…" oninput="renderNews()">
 <div class="filters" id="filters"></div>
 <details id="impact-panel"><summary id="impact-label">Evidência e mercados</summary><div id="impact-body"></div></details>
+<details id="maturity-panel"><summary id="maturity-label">Maturidade histórica</summary><div id="maturity-body"></div></details>
 <details><summary id="ai-label">Análise local experimental</summary><p class="small" id="ai-report"></p><ul id="ai-evidence"></ul></details>
 <details><summary id="context-label">Contexto socioeconómico</summary><ul id="context-data"></ul></details>
 <button class="refresh" id="export-report" onclick="exportReport()">Exportar relatório JSON</button>
@@ -1323,7 +1331,41 @@ function renderImpact(s){
  add(box,'p',sectors.join(' · ')||L('Sem hipóteses identificadas.','No hypotheses identified.'));
  add(box,'p',L('As contagens mostram cobertura. Os movimentos de mercado não confirmam as notícias.','Counts show coverage. Market moves do not verify news.'),'small');
 }
+function renderMaturity(s){
+ const box=document.getElementById('maturity-body'),label=document.getElementById('maturity-label');
+ label.textContent=L('Maturidade histórica','Historical consistency');
+ box.replaceChildren();
+ function add(parent,tag,text,cls){
+  const node=document.createElement(tag);node.textContent=text;
+  if(cls)node.className=cls;
+  parent.appendChild(node);return node;
+ }
+ const rows=[
+  ['insufficient','#ff988d',L('Dados insuficientes','Insufficient data'),L('Sem pares de evento e controlo.','No matched events and controls.')],
+  ['evaluating','#ffb56b',L('Em avaliação','Under review'),L('Há pares, mas faltam critérios para evidência preliminar.','Some pairs available. Preliminary criteria not met.')],
+  ['preliminary','#ffe484',L('Evidência preliminar','Preliminary evidence'),L('Pelo menos 30 pares em 6 ou mais semanas, cobertura de 50% ou mais e maioria de semanas positivas.','At least 30 pairs across 6 or more weeks, at least 50% coverage and a majority of positive weeks.')],
+  ['historically_consistent','#45e79c',L('Consistência histórica','Historically consistent'),L('Além dos critérios anteriores, pelo menos 60 pares em 12 ou mais semanas, maioria positiva em cada metade e p ajustado ≤ 0,05.','Also requires at least 60 pairs across 12 or more weeks, a positive majority in each half and adjusted p ≤ 0.05.')]
+ ];
+ const age=Date.now()-Date.parse(s?.as_of);
+ if(!Number.isFinite(age)||age<0||!rows.every(([k])=>Number.isSafeInteger(s?.levels?.[k])&&s.levels[k]>=0)||
+    rows.reduce((sum,[k])=>sum+s.levels[k],0)!==s.groups){
+  add(box,'p',L('A aguardar o cálculo histórico.','Waiting for historical analysis.'));return;
+ }
+ label.textContent+=' · '+s.groups+L(' grupos',' groups');
+ if(age>8*3600000)label.textContent+=L(' · desatualizado',' · stale');
+ add(box,'p',new Date(s.as_of).toISOString().slice(0,16).replace('T',' ')+' UTC · '+L('janela de até ','window up to ')+s.days+L(' dias',' days'),'small');
+ if(!s.groups)add(box,'p',L('Sem associações nesta janela.','No associations in this window.'));
+ add(box,'p',L('Grupos por regra, ativo, referência e prazo. Uma semana positiva indica que a diferença absoluta face à referência foi maior, em mediana, após a notícia do que nos períodos de controlo.','Groups by rule, asset, benchmark and horizon. A positive week means the median change in absolute spread against the benchmark was greater after news than in control periods.'));
+ for(const [key,color,title,note] of rows){
+  const row=add(box,'div','','m-level');
+  add(row,'b',s.levels[key],'m-count').style.color=color;
+  add(row,'b',title);
+  add(row,'span',note,'m-note');
+ }
+ add(box,'p',L('Análise retrospetiva com ajuste de Bonferroni. Não prevê subidas ou descidas nem confirma a notícia.','Retrospective analysis with Bonferroni adjustment. It does not predict direction or verify news.'),'small');
+}
 function renderContext(d){
+ renderMaturity(d.maturity_summary);
  renderImpact(d.impact_summary);
  const ai=d.intelligence||{};
  const items=ai.evidence_key?(ai.headlines||[]):[];
