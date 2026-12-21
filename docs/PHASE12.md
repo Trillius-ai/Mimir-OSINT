@@ -31,3 +31,35 @@ Manter o volume privado. Copiar pela API SQLite backup e validar a cópia com
 PRAGMA integrity_check. Para validar após dois ciclos, verificar que o número
 de ciclos e cotações aumenta e que falhas não geram preços antigos.
 Rollback por reversão do commit, conservando a base auxiliar para auditoria.
+
+## 12B — consulta histórica local
+
+Exemplo de leitura do arquivo a partir da raiz do projeto, ajustando o
+caminho e o intervalo aos ciclos disponíveis.
+
+```sh
+python -m osint_mundo.evidence_history data/mimir-evidence.sqlite3 \
+  --start 2026-12-21T00:00:00Z --as-of 2026-12-21T12:00:00Z
+```
+
+O JSON inclui ciclos com estado do lote, artigos identificados pelo URL,
+versões com observações e grupos de títulos candidatos a análise. A consulta
+usa uma transação SQLite só de leitura. As duas datas exigem fuso horário.
+Os extremos são inclusivos para o instante do ciclo. A ingestão registada
+também tem de ser anterior ou igual ao corte, mesmo em recolhas atrasadas.
+Esse instante foi registado dentro da transação de escrita e não mede a
+hora exata de commit. Datas declaradas pelas fontes ficam como metadados.
+
+O agrupamento normaliza Unicode NFC e espaços. Conserva números, pontuação,
+maiúsculas e negações. Um título pode ser uma pergunta, reaparecer em
+eventos diferentes ou conter várias alegações. Cada grupo identifica apenas
+uma formulação. A independência das origens e a data do evento ficam
+desconhecidas. Uma nova versão do URL por si só não prova uma correção.
+Ciclos em falta não permitem concluir que não houve notícias.
+
+Limites iniciais de 72 horas, 192 ciclos e 10 000 observações por consulta.
+Em excesso, reduzir a janela. A consulta falha sem emitir resultados
+parciais quando excede limites ou deteta referências inconsistentes.
+O resultado contém URLs e títulos do arquivo privado. Não publicar os dados.
+Não há tarefa automática, endpoint público ou alteração ao esquema.
+Para reverter basta remover a ferramenta e os testes.
