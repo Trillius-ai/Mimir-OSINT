@@ -8,6 +8,7 @@ import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
+from .archive_feeds import collect_archive_feeds
 from .backfill import backfill
 from .config import CACHE_FILE, COLLECT_SECONDS
 from .context import prune_retired_context
@@ -437,6 +438,7 @@ def loop():
         backfill()
     except Exception:
         logger.exception("Falha no backfill")
+    archive_schedule = {}
     while True:
         started = time.monotonic()
         try:
@@ -444,4 +446,8 @@ def loop():
                 operation.result = collect()
         except Exception:
             logger.exception("Falha na recolha principal")
+        try:
+            collect_archive_feeds(CACHE_FILE, archive_schedule, fetch, time.time)
+        except Exception:
+            logger.exception("Falha na recolha RSS suplementar")
         time.sleep(max(5, COLLECT_SECONDS - (time.monotonic() - started)))
