@@ -27,6 +27,7 @@ from .military import hot_baseline, military_points, stats_from_display
 from .notices import update_notices
 from .operations import observe
 from .quality import apply_quality
+from .review_queue import refresh_queue
 from .seismic import compare_catalogues, parse_catalog
 from .signals import update_signals
 from .simulated_alerts import update_simulated_alerts
@@ -450,4 +451,8 @@ def loop():
             collect_archive_feeds(CACHE_FILE, archive_schedule, fetch, time.time)
         except Exception:
             logger.exception("Falha na recolha RSS suplementar")
+        try:
+            refresh_queue(CACHE_FILE)
+        except Exception as exc:
+            logger.warning("review_queue failed error=%s", type(exc).__name__)
         time.sleep(max(5, COLLECT_SECONDS - (time.monotonic() - started)))

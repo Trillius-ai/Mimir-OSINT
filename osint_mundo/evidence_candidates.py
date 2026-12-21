@@ -8,6 +8,7 @@ from .corroboration import assess
 from .evidence_history import history
 from .forecast_eval import timestamp
 from .knowledge_graph import PATTERNS
+from .review_priority import select
 from .triage import triage
 
 TOPICS = {
@@ -80,7 +81,7 @@ def _packet(seed, index, features, differences, as_of):
                 review_draft=dict(claim=source["title"], reviewed_at=as_of, evidence=evidence))
 
 
-def candidates(path, start, as_of, revision=None):
+def candidates(path, start, as_of, revision=None, *, prioritize=False):
     snapshot = history(path, start, as_of)
     index = assess(snapshot)["references"]
     if len(index) > 2000:
@@ -92,11 +93,16 @@ def candidates(path, start, as_of, revision=None):
         raise ValueError("revision unavailable at cutoff")
     features = {rev: _features(row) for rev, row in index.items()}
     ordered = sorted(index, key=lambda r: (timestamp(index[r]["available"]), r), reverse=True)
-    seeds = [revision] if revision is not None else ordered[:20]
+    if prioritize and revision is not None:
+        raise ValueError("priority selection requires batch mode")
+    priorities = select(index, signals["possible_disagreements"], snapshot) if prioritize else {}
+    seeds = [revision] if revision is not None else list(priorities) if prioritize else ordered[:20]
     packets = [_packet(seed, index, features, signals["possible_disagreements"], snapshot["as_of"])
                for seed in seeds]
     used = set(seeds)
     for packet in packets:
+        if prioritize:
+            packet["priority_reasons"] = priorities[packet["seed"]]
         used.update(c["revision"] for c in packet["candidates"])
     return dict(version=1, start=snapshot["start"], as_of=snapshot["as_of"], searched=len(index),
                 packets=packets, references={r: index[r] for r in sorted(used)},
