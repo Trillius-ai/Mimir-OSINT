@@ -513,9 +513,17 @@ limitada; não assumir aceleração CUDA ou compatibilidade sem validar o hardwa
   exactidão semântica. A síntese anterior é descartada quando muda a evidência;
   sem modelo, erro ou resposta inválida, há resumo determinístico sem IA.
   Não é necessária para a recolha funcionar.
-- A cache offline no navegador requer HTTPS ou localhost e não guarda os
-  detalhes de deslocações individuais. Os mapas externos continuam offline
-  limitados. Não utilizar dados em cache para decisões urgentes.
+- PWA/offline (Fase 9): com HTTPS ou localhost, o painel é instalável e o
+  service worker guarda apenas shell/manifest/ícones, o último `/api`
+  agregado sanitizado, até 96 pontos de histórico e até 100 previsões.
+  Remove detalhes de deslocações individuais (aeronaves, navios, trajetos,
+  voos, ISS/satélites e eventos de guerra individuais) e nunca guarda
+  pesquisas, health/métricas nem tiles externos. Offline ou com o servidor
+  em 503, mostra o snapshot explicitamente marcado com a data as-of e a
+  pesquisa do arquivo cai para uma pesquisa local limitada sobre esse
+  snapshot. Ao reconectar, recarrega e volta a marcar ONLINE. Mapas
+  externos continuam limitados offline; não utilizar dados em cache para
+  decisões urgentes.
 - Compose conserva o binding anterior por omissão; para restringir o acesso,
   definir `MIMIR_BIND` para o IP privado apropriado ou `127.0.0.1` com reverse proxy local.
   O CD legado preserva o binding do contentor atual, salvo configuração explícita

@@ -551,3 +551,118 @@ def test_forecast_review_uses_nonoverlap_and_uncertainty(page_factory):
     assert "amostra reduzida" in text
     assert "independência não demonstrada" in text
     assert not errors, errors
+
+
+def _wait_for_offline_snapshot(page):
+    for _ in range(50):
+        state = page.evaluate("""async () => {
+            const reg = await navigator.serviceWorker.getRegistration('/');
+            const keys = await caches.keys();
+            const data = await caches.open('mimir-data-v2');
+            const api = await data.match('/api');
+            const history = await data.match('/api/history');
+            const forecasts = await data.match('/api/forecasts');
+            let snapshot = null;
+            if (api) snapshot = await api.clone().json();
+            return {
+                active: !!(reg && reg.active),
+                keys,
+                api: !!api, history: !!history, forecasts: !!forecasts,
+                private: snapshot ? ['mil','ships','iss','satellites']
+                    .filter(k => k in snapshot) : ['missing'],
+                asOf: snapshot?.offline_snapshot?.as_of || null,
+            };
+        }""")
+        if state["active"] and state["api"] and state["history"] and state["forecasts"]:
+            return state
+        page.wait_for_timeout(200)
+    raise AssertionError(f"snapshot offline não ficou pronto: {state}")
+
+
+@pytest.mark.parametrize("nome", ["mobile", "desktop"])
+def test_pwa_online_offline_online_e_pesquisa_local(page_factory, nome):
+    viewport, touch = VIEWPORTS[nome]
+    page, errors = page_factory(viewport, touch=touch)
+    state = _wait_for_offline_snapshot(page)
+    assert state["private"] == []
+    assert state["asOf"]
+    assert "mimir-shell-v2" in state["keys"]
+    assert "mimir-data-v2" in state["keys"]
+    assert page.locator("#connection").get_attribute("data-state") == "online"
+
+    page.context.set_offline(True)
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_function(
+        "() => (document.getElementById('tindex').textContent.trim() === '54')")
+    page.wait_for_function(
+        "() => (document.getElementById('connection').dataset.state === 'offline')")
+    assert "OFFLINE" in page.locator("#connection").inner_text()
+    assert "snapshot" in page.locator("#sub").inner_text()
+
+    page.click('button[data-tab="noticias"]')
+    page.locator("#archive-search-label").click()
+    page.fill("#archive-q", "governo habitacao")
+    page.select_option("#archive-kind", "headline")
+    page.click("#archive-search-button")
+    page.wait_for_function(
+        "() => (document.querySelector('#archive-results')"
+        ".textContent.includes('habitação'))")
+    assert "snapshot local offline" in page.locator(
+        "#archive-search-status").inner_text()
+
+    page.context.set_offline(False)
+    page.wait_for_function(
+        "() => (document.getElementById('connection').dataset.state === 'online')",
+        timeout=15000)
+    assert "ONLINE" in page.locator("#connection").inner_text()
+    # Pedidos externos mockados podem falhar durante o período offline;
+    # erros JS reais continuam a falhar o teste.
+    js_errors = [e for e in errors if "Failed to load resource" not in e
+                 and "net::ERR_" not in e]
+    assert not js_errors, f"{nome}: erros JS offline/online: {js_errors}"
+
+
+def test_pwa_invalida_cache_antiga(page_factory):
+    page, errors = page_factory(VIEWPORTS["desktop"][0])
+    _wait_for_offline_snapshot(page)
+    keys = page.evaluate("""async () => {
+        const old = await caches.open('mimir-offline-v1');
+        await old.put('/api', new Response('{}'));
+        const reg = await navigator.serviceWorker.getRegistration('/');
+        await reg.unregister();
+        await navigator.serviceWorker.register('/sw.js?phase9-invalidation-test=1');
+        await navigator.serviceWorker.ready;
+        for (let i = 0; i < 50; i++) {
+            const names = await caches.keys();
+            if (!names.includes('mimir-offline-v1')) return names;
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        return caches.keys();
+    }""")
+    assert "mimir-offline-v1" not in keys
+    assert "mimir-shell-v2" in keys and "mimir-data-v2" in keys
+    assert not errors, errors
+
+
+def test_pwa_503_serve_snapshot_marcado(page_factory, ui_server):
+    page, errors = page_factory(VIEWPORTS["desktop"][0])
+    _wait_for_offline_snapshot(page)
+    # 503 do servidor com snapshot: serve cache explicitamente marcada.
+    page.context.route(
+        ui_server + "/api",
+        lambda route: route.fulfill(
+            status=503, content_type="application/json",
+            body='{"error":"temporarily unavailable"}'))
+    result = page.evaluate("""async () => {
+        const response = await fetch('/api');
+        const data = await response.json();
+        return {status: response.status, offline: !!data.offline,
+                header: response.headers.get('X-Mimir-Offline'),
+                index: data.tension?.index};
+    }""")
+    assert result["status"] == 200
+    assert result["index"] == 54
+    assert result["offline"] is True
+    assert result["header"] == "1"
+    js_errors = [e for e in errors if "Failed to load resource" not in e]
+    assert not js_errors, js_errors

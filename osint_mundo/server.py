@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, urlsplit
 from .config import CACHE_FILE, PORT, TRANSLATOR_URL
 from .history import slim_history
 from .operations import prometheus, registry
+from .pwa import png_icon
 from .resilience import breakers
 from .search import SearchUnavailable
 from .state import lock, state
@@ -192,13 +193,22 @@ class Handler(BaseHTTPRequestHandler):
             body = json.dumps(report).encode()
             self._respond(200 if report["status"] == "ok" else 503, body,
                           extra_headers=no_store, head=head)
-        elif self.path in ("/sw.js", "/manifest.json"):
-            resource = Path(__file__).parent / "templates" / self.path[1:]
+        elif urlsplit(self.path).path in ("/sw.js", "/manifest.json"):
+            resource = Path(__file__).parent / "templates" / urlsplit(self.path).path[1:]
             body = resource.read_bytes()
-            content_type = ("application/javascript" if self.path.endswith(".js")
+            content_type = ("application/javascript" if urlsplit(self.path).path.endswith(".js")
                             else "application/manifest+json")
+            headers = [("Cache-Control", "no-cache")]
+            if urlsplit(self.path).path == "/sw.js":
+                headers.append(("Service-Worker-Allowed", "/"))
             self._respond(200, body, content_type,
-                          extra_headers=(("Cache-Control", "no-cache"),), head=head)
+                          extra_headers=headers, head=head)
+        elif self.path in ("/icon-192.png", "/icon-512.png"):
+            size = int(self.path.removeprefix("/icon-").removesuffix(".png"))
+            self._respond(200, png_icon(size), "image/png",
+                          extra_headers=(("Cache-Control",
+                                          "public, max-age=86400, immutable"),),
+                          head=head)
         elif self.path == "/live":
             self._respond(200, b'{"status":"ok"}', extra_headers=no_store, head=head)
         elif self.path in ("/api/operations", "/metrics"):
@@ -211,12 +221,23 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.dumps(report, allow_nan=False).encode()
                 content_type = "application/json"
             self._respond(200, body, content_type, extra_headers=no_store, head=head)
-        elif self.path == "/api/forecasts":
+        elif urlsplit(self.path).path == "/api/forecasts":
+            params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
             try:
-                body = json.dumps(read_forecast_archive(CACHE_FILE, 5000)).encode()
-                status = 200
-            except Exception:
-                body, status = b'{"error":"forecast archive unavailable"}', 503
+                if set(params) - {"limit"} or any(len(v) != 1 for v in params.values()):
+                    raise ValueError("invalid parameter")
+                limit = int(params.get("limit", ["5000"])[0])
+                if not 1 <= limit <= 5000:
+                    raise ValueError("invalid limit")
+            except (TypeError, ValueError):
+                body, status = b'{"error":"invalid forecast parameters"}', 400
+            else:
+                try:
+                    body = json.dumps(
+                        read_forecast_archive(CACHE_FILE, limit)).encode()
+                    status = 200
+                except Exception:
+                    body, status = b'{"error":"forecast archive unavailable"}', 503
             self._respond(status, body, extra_headers=no_store, head=head)
         elif urlsplit(self.path).path == "/api/search":
             params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
