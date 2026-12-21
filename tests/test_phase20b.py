@@ -45,7 +45,8 @@ def test_scheduler(monkeypatch):
             tasks.append(self.task)
 
     monkeypatch.setattr(ms.threading, "Thread", Worker)
-    monkeypatch.setattr(ms, "summary", lambda *_: {"as_of": "test", "days": 120, "groups": 0})
+    monkeypatch.setattr(ms, "_validated_once", True)
+    monkeypatch.setattr(ms, "summary", lambda *_: {"as_of": "2026-12-21T00:00:00+00:00", "days": 120, "groups": 0, "levels": {k: 0 for k in ms.LEVELS}})
     ms.schedule("cache")
     ms.schedule("cache")
     assert len(tasks) == 1
@@ -60,4 +61,4 @@ def test_scheduler(monkeypatch):
     monkeypatch.setattr(ms, "summary", fail)
     ms.schedule("cache")
     tasks[1]()
-    assert state["maturity_summary"]["as_of"] == "test" and not ms._guard.locked()
+    assert state["maturity_summary"]["as_of"].startswith("2026-12-21") and not ms._guard.locked()

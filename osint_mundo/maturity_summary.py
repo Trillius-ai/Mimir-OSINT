@@ -10,12 +10,14 @@ from pathlib import Path
 
 from .association_controls import compare
 from .association_maturity import LEVELS
+from .deploy_validation import validate
 from .search import open_readonly
 from .state import lock, state
 
 logger = logging.getLogger(__name__)
 _guard = threading.Lock()
 _next = 0.0
+_validated_once = False
 
 
 def summary(cache, now):
@@ -80,13 +82,28 @@ def _coverage(path, result, asset, benchmark):
 
 
 def _refresh(cache):
-    global _next
+    global _next, _validated_once
     delay = 1800
     try:
-        data = summary(cache, datetime.now(timezone.utc))
+        now = datetime.now(timezone.utc)
+        data = summary(cache, now)
+        # First refresh after process start (a deploy) also recomputes at the
+        # same cut and requires an identical aggregate; later refreshes run
+        # the invariant checks only.  A failed validation keeps the previous
+        # published summary instead of replacing it with inconsistent data.
+        recomputed = summary(cache, now) if not _validated_once else None
+        result = validate(data, recomputed)
+        _validated_once = True
+        data = dict(data, validation=result)
+        if result["status"] != "passed":
+            logger.warning("maturity_summary validation failed failures=%s",
+                           ",".join(result["failures"]))
+            return
         with lock:
             state["maturity_summary"] = data
-        logger.info("maturity_summary as_of=%s days=%d groups=%d", data["as_of"], data["days"], data["groups"])
+        logger.info("maturity_summary as_of=%s days=%d groups=%d validation=%s checks=%d",
+                    data["as_of"], data["days"], data["groups"],
+                    result["status"], result["checks"])
         delay = 6 * 3600
     except Exception as exc:
         logger.warning("maturity_summary failed error=%s", type(exc).__name__)
