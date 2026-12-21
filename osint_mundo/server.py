@@ -264,20 +264,32 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 body, status = b'{"error":"history unavailable"}', 503
             self._respond(status, body, extra_headers=no_store, head=head)
-        elif self.path == "/api":
+        elif self.path in ("/api", "/api/mapa"):
             with lock:
                 slim = copy.deepcopy(state)
-            # trajetos: no máximo 25 pontos, coordenadas arredondadas,
-            # sem timestamps (a UI só desenha a linha)
-            for key in ("mil_tracks", "ship_tracks"):
-                tracks = slim.get(key) or {}
-                slim[key] = {k: [[round(pt[0], 3), round(pt[1], 3)]
-                                  for pt in (v[::max(1, math.ceil(len(v) / 25))] if len(v) > 25 else v)]
-                             for k, v in tracks.items()}
-            slim.pop("ukraine_front", None)
-            # Histórico instrumentado fica completo na cache; na API só
-            # t/index/v/parts, para não inchar a resposta a cada recolha.
-            slim["history"] = slim_history(slim.get("history"))
+            if self.path == "/api/mapa":
+                # Dados pesados do mapa, fora da resposta principal leve.
+                keep = ("war_events", "mil", "mil_tracks", "ships",
+                        "ship_tracks", "flights_lisbon", "iss", "satellites",
+                        "quakes", "alerts", "events")
+                slim = {k: slim.get(k) for k in keep}
+                for key in ("mil_tracks", "ship_tracks"):
+                    tracks = slim.get(key) or {}
+                    slim[key] = {k: [[round(pt[0], 3), round(pt[1], 3)]
+                                      for pt in (v[::max(1, math.ceil(len(v) / 25))] if len(v) > 25 else v)]
+                                 for k, v in tracks.items()}
+            else:
+                # /api leve para UI/PWA: mapa em /api/mapa, histórico
+                # instrumentado em /api/history e /api/forecasts; chaves
+                # internas/não usadas pela UI ficam fora.
+                for key in ("war_events", "mil", "mil_tracks", "ships",
+                            "ship_tracks", "flights_lisbon", "iss",
+                            "satellites", "forecast_observations", "series",
+                            "signal_series", "index_shadow", "eonet_coverage",
+                            "mil_stats", "rss_status", "weather_status",
+                            "ukraine_front"):
+                    slim.pop(key, None)
+                slim["history"] = slim_history(slim.get("history"))
             body = json.dumps(slim).encode()
             headers = list(no_store)
             if "gzip" in (self.headers.get("Accept-Encoding") or ""):

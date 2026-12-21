@@ -314,21 +314,21 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <p class="small" id="archive-search-status" aria-live="polite"></p>
 <ul id="archive-results"></ul>
 </details>
-<ul id="news"></ul></div>
+<p class="small" id="news-note"></p><ul id="news"></ul></div>
 </section>
 
 <section class="panel" id="panel-desastres">
 <div class="grid">
-<div class="card"><h2>Sismos M4.5+ // USGS</h2><ul id="quakes"></ul></div>
-<div class="card"><h2>Alertas // GDACS</h2><ul id="alerts"></ul></div>
+<div class="card"><h2>Sismos M4.5+ // fontes comparadas</h2><p class="small" id="quakes-note"></p><ul id="quakes"></ul></div>
+<div class="card"><h2>Alertas não sísmicos // GDACS</h2><ul id="alerts"></ul></div>
 <div class="card"><h2>Eventos naturais // NASA EONET</h2><ul id="events"></ul></div>
-<div class="card"><h2 id="seismic-title">Comparação de sismos // USGS e EMSC</h2><p class="small" id="seismic-status"></p><ul id="seismic-matches"></ul></div>
+<div class="card"><h2 id="seismic-title">Concordância entre fontes // USGS e EMSC</h2><p class="small" id="seismic-status"></p><ul id="seismic-matches"></ul></div>
 </div></section>
 
 <section class="panel" id="panel-mercados">
 <div class="grid"><div class="card"><h2>Mercados e energia</h2><table id="markets"></table></div>
 <div class="card"><h2>Bens essenciais // energia e alimentos</h2><ul id="ess-list"></ul>
-<p class="small">Eletricidade OMIE Portugal, índice de preços alimentares FAO e movimentos de petróleo, gás e trigo. Entra no índice global como Bens essenciais (máx. 10) e no risco local.</p></div>
+<p class="small">Eletricidade OMIE Portugal e índice de preços alimentares FAO. Petróleo, gás e trigo estão na tabela de mercados, uma só vez. Entra no índice global como Bens essenciais (máx. 10) e no risco local.</p></div>
 <div class="card"><h2>Eletricidade doméstica // ofertas mais baratas</h2><ul id="offers-list"></ul>
 <p class="small">API Poupa Energia (ADENE), ofertas ativas avaliadas para tarifa simples, 4,6 kVA e 2.500 kWh/ano, sem impostos nem taxas. Estimativa para comparar, não é a fatura final.</p></div>
 <div class="card span2"><h2>Bens essenciais e índices // passado e valor potencial a 120 dias</h2>
@@ -353,9 +353,9 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <p class="small">Alegações de grupos criminosos em setores críticos (ransomware.live), confiança baixa. Não são incidentes confirmados nem somam perdas.</p></div>
 <div class="card"><h2>Cortes de internet // IODA</h2><ul id="ioda"></ul>
 <p class="small">Disrupção observada nas últimas 24 h, com outlier limitado por log. Cortes nacionais são sinal clássico de crise ou repressão.</p></div>
-<div class="card"><h2>Fraude IA verificada // 90 dias</h2><ul id="cyber-ai"></ul>
+<div class="card"><details><summary>Fraude IA verificada // 90 dias</summary><ul id="cyber-ai"></ul></details>
 <p class="small">Incidentes confirmados de fraude/deepfake (Netarx, CC BY 4.0). Perdas só quando divulgadas; lançamentos de modelos não contam.</p></div>
-<div class="card"><h2>Quântico // prontidão, não alarme</h2><ul id="cyber-quantum"></ul>
+<div class="card"><details><summary>Quântico // prontidão, não alarme (referência)</summary><ul id="cyber-quantum"></ul></details>
 <p class="small" id="cyber-ai-criteria"></p></div>
 </div></section>
 
@@ -395,7 +395,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <div>
 <div class="card" style="max-height:240px;overflow-y:auto"><h2>Avisos meteorológicos // IPMA</h2><ul id="ipma"></ul></div>
 <div class="card" style="margin-top:14px"><h2 id="ptqtitle">Sismos perto de Portugal</h2><ul id="ptquakes"></ul>
-<p class="small">Da lista USGS M4.5+, a menos de cerca de 1500 km de Lisboa.</p></div>
+<p class="small">Da lista USGS M4.5+, a menos de 800 km de Lisboa, o mesmo raio do risco local.</p></div>
 <div class="card" style="margin-top:14px"><h2 id="armartitle">Ar e mar // Lisboa</h2><ul id="armar-list"></ul>
 <p class="small">AQI europeu e partículas, ondulação na costa e voos civis. Entra no índice global como Ar e mar (máx. 10) e no risco local.</p></div>
 </div>
@@ -476,8 +476,12 @@ async function renderClimate(){
  const loc=LANG==='en'?'en-GB':LANG==='pt'?'pt-PT':f.locale;
  document.getElementById('localdate').textContent=new Date().toLocaleString(loc,{timeZone:f.tz,weekday:'long',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})+' · '+tr(FCOUNTRY);
  const city=CITYCOORDS?[FCITY,CITYCOORDS[0],CITYCOORDS[1]]:(f.cities.find(c=>c[0]===FCITY)||f.cities[0]);
- // tempo da cidade escolhida, direto do Open-Meteo
- try{
+ // tempo da cidade escolhida: servidor primeiro (8 cidades PT recolhidas),
+ // browser só como fallback para cidades fora dessa recolha
+ const serverCity=(DATA?.weather||[]).find(w=>w.name===city[0]);
+ if(serverCity&&(serverCity.days||[]).length){
+  document.getElementById('forecast5').innerHTML='<div class="week">'+serverCity.days.slice(0,5).map(day=>`<div class="day" style="display:flex;gap:10px;text-align:left;align-items:center"><div style="text-align:center">${wicon(day.code,40)}<div class="dname">${new Date(day.date+'T12:00').toLocaleDateString(loc,{weekday:'short'})}</div><div class="dtemp">${temp(day.max)} <span class="small">${temp(day.min)}</span></div></div><div class="small">${L('chuva','rain')} ${day.rain_p??'—'}%${day.rain_mm?` · ${fmt(day.rain_mm,1)} mm`:''}<br>${L('vento','wind')} ${Math.round(day.wind_max)} km/h<br>UV ${Math.round(day.uv)}<br>${L('sol','sun')} ${day.sunrise}–${day.sunset}</div></div>`).join('')+'</div><p class="small">'+L('Previsão recolhida pelo servidor (Open-Meteo), sem pedido do browser.','Forecast collected by the server (Open-Meteo), no browser request.')+(serverCity.stale?' '+L('Dados podem estar desatualizados.','Data may be stale.'):'')+'</p>';
+ } else try{
   const u=`https://api.open-meteo.com/v1/forecast?latitude=${city[1]}&longitude=${city[2]}&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code,precipitation&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,weather_code,wind_speed_10m_max,uv_index_max,sunrise,sunset&timezone=${encodeURIComponent(f.tz)}&forecast_days=5`;
   const d=await (await fetch(u)).json();const c=d.current,dy=d.daily;
   const WMO=LANG==='en'?{0:'Clear sky',1:'Mostly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Fog',51:'Drizzle',53:'Drizzle',55:'Heavy drizzle',61:'Light rain',63:'Rain',65:'Heavy rain',71:'Light snow',73:'Snow',75:'Heavy snow',80:'Showers',81:'Showers',82:'Heavy showers',95:'Thunderstorm',96:'Thunderstorm with hail',99:'Thunderstorm with hail'}:{0:'Céu limpo',1:'Pouco nublado',2:'Parcialmente nublado',3:'Nublado',45:'Nevoeiro',48:'Nevoeiro',51:'Chuvisco',53:'Chuvisco',55:'Chuvisco forte',61:'Chuva fraca',63:'Chuva',65:'Chuva forte',71:'Neve fraca',73:'Neve',75:'Neve forte',80:'Aguaceiros',81:'Aguaceiros',82:'Aguaceiros fortes',95:'Trovoada',96:'Trovoada com granizo',99:'Trovoada com granizo'};
@@ -516,11 +520,11 @@ async function renderClimate(){
     <div style="color:${levelColor(score)};font-weight:700">${score<25?L('RISCO BAIXO','LOW RISK'):score<50?L('RISCO','RISK')+riskKind+' '+L('MODERADO','MODERATE'):score<75?L('RISCO','RISK')+riskKind+' '+L('ELEVADO','HIGH'):L('RISCO','RISK')+riskKind+' '+L('SEVERO','SEVERE')}${ipmaArea?' · '+esc(ipmaArea.name):''}</div>
     <div class="small">${esc(tr(city[0]))}, ${esc(tr(FCOUNTRY))} · ${city[1].toFixed(2)}, ${city[2].toFixed(2)}</div></div></div>
     <ul>
-    <li>${L('Sismos M4.5+ a menos de 800 km','M4.5+ earthquakes within 800 km')}: <b>${nearQ.length}</b>${nearQ.length?` · ${L('mais próximo','nearest')} M${nearQ[0].mag} a ${Math.round(nearQ[0].km)} km, ${esc(nearQ[0].place)}`:''}</li>
-    ${FCOUNTRY==='Portugal'?`<li>${L('Avisos IPMA na área de','IPMA warnings in the area of')} <b>${ipmaArea?esc(ipmaArea.name)+' ('+ipmaArea.code+')':'—'}</b>: <b>${ipma.length}</b>${ipma.length?' · '+ipma.map(w=>esc(w.level.toUpperCase())+' '+esc(tr(w.type))).join(', '):''} <span class="small">${L('(avisos de outras áreas não contam para este índice)','(warnings for other areas do not count towards this index)')}</span></li>`:''}
-    <li>${L('Alertas GDACS laranja/vermelho a menos de 750 km','Orange/red GDACS alerts within 750 km')}: <b>${gd.length}</b>${gd.length?' · '+L('mais próximo a','nearest at')+' '+Math.round(gd[0].km)+' km':''}</li>
-    <li class="small">${L('Componentes','Components')}: ${L('sismos','earthquakes')} ${Math.round(quakePts)} · IPMA ${Math.round(ipmaPts)} · ${L('mar (aviso ou ondulação, o maior)','sea (warning or swell, whichever is higher)')} ${Math.round(seaPts)} · GDACS ${Math.round(gdPts)} · ${L('ambiente/essenciais','environment/essentials')} ${Math.round(envPts)}</li>
-    <li>${L('Ar, mar e essenciais','Air, sea and essentials')}: AQI <b>${aq2.european_aqi??'—'}</b> · ${L('ondulação','swell')} <b>${mar2.wave_height??'—'} m</b> · ${L('eletricidade média','average electricity')} <b>${el2.pt_avg??'—'} €/MWh</b> · ${L('alimentos FAO','FAO food')} <b>${fd2.change_pct>0?'+':''}${fd2.change_pct??'—'}%</b> · Kp <b>${sw2.kp??'—'}</b></li>
+    ${nearQ.length?`<li>${L('Sismos M4.5+ a menos de 800 km','M4.5+ earthquakes within 800 km')}: <b>${nearQ.length}</b> · ${L('mais próximo','nearest')} M${fmt(nearQ[0].mag,1)} a ${fmt(nearQ[0].km,0)} km, ${esc(nearQ[0].place)}</li>`:''}
+    ${FCOUNTRY==='Portugal'&&ipma.length?`<li>${L('Avisos IPMA na área de','IPMA warnings in the area of')} <b>${ipmaArea?esc(ipmaArea.name)+' ('+ipmaArea.code+')':'—'}</b>: <b>${ipma.length}</b> · ${ipma.map(w=>esc(w.level.toUpperCase())+' '+esc(tr(w.type))).join(', ')}</li>`:''}
+    ${gd.length?`<li>${L('Alertas GDACS laranja/vermelho a menos de 750 km','Orange/red GDACS alerts within 750 km')}: <b>${gd.length}</b> · ${L('mais próximo a','nearest at')} ${fmt(gd[0].km,0)} km</li>`:''}
+    ${(!nearQ.length&&!ipma.length&&!gd.length)?'<li class="small">'+L('Sem sismos, avisos IPMA nem GDACS relevantes perto.','No relevant nearby earthquakes, IPMA warnings or GDACS alerts.')+'</li>':''}
+    <li class="small">${L('Componentes que contam','Components that count')}: ${[[quakePts,L('sismos','earthquakes')],[ipmaPts,'IPMA'],[seaPts,L('mar','sea')],[gdPts,'GDACS'],[envPts,L('ambiente','environment')]].filter(([v])=>Math.round(v)>0).map(([v,n])=>n+' '+Math.round(v)).join(' · ')||L('nenhuma acima de zero','none above zero')}</li>
     <li>${L('Proteção civil local','Local civil protection')}: <a href="${f.pc[1]}" target="_blank" rel="noopener">${esc(f.pc[0])}</a></li>
     </ul>
     <p class="small">${L('Índice simples a partir dos dados recolhidos. Em emergência real, liga 112.','Simple index from collected data. In a real emergency, call 112.')}</p>`;
@@ -548,6 +552,9 @@ function readStorageJSON(key,fallback){try{return JSON.parse(localStorage.getIte
 function safeHref(s){try{const u=new URL(s,location.href);return ['http:','https:'].includes(u.protocol)&&!u.username?esc(u.href):'#';}catch(e){return '#';}}
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let DATA=null,CAT='Todas',COUNTRY='',LANG=localStorage.getItem('osint-lang')||'pt';
+const fmt=(v,d=2)=>v==null||!Number.isFinite(Number(v))?'—':Number(v).toLocaleString(LANG==='en'?'en-GB':'pt-PT',{maximumFractionDigits:d});
+const groupBy=(rows,key)=>{const m=new Map();for(const r of rows||[]){const k=key(r);if(!m.has(k))m.set(k,[]);m.get(k).push(r);}return [...m.values()];};
+const decodeEnt=v=>{const t=document.createElement('textarea');t.innerHTML=String(v??'');return t.value;};
 const TRCACHE=readStorageJSON('osint-tr',{})||{};
 // UI bilingue completa: L(pt,en) para textos dinâmicos; I18N (abaixo) para
 // os estáticos. 'orig' mantém interface PT e manchetes no original.
@@ -681,7 +688,7 @@ const I18N={'Visão geral':'Overview','Manchetes':'Headlines','Desastres':'Disas
 'Radar de precipitação':'Precipitation radar',
 'Radar RainViewer, imagens de 10 em 10 minutos. Verde a vermelho: chuva fraca a intensa.':'RainViewer radar, images every 10 minutes. Green to red: light to heavy rain.',
 'Sismos perto de Portugal':'Earthquakes near Portugal',
-'Da lista USGS M4.5+, a menos de cerca de 1500 km de Lisboa.':'From the USGS M4.5+ list, within about 1500 km of Lisbon.',
+'Da lista USGS M4.5+, a menos de 800 km de Lisboa, o mesmo raio do risco local.':'From the USGS M4.5+ list, within 800 km of Lisbon, the same radius as local risk.',
 'Ar e mar // Lisboa':'Air and sea // Lisbon',
 'AQI europeu e partículas, ondulação na costa e voos civis. Entra no índice global como Ar e mar (máx. 10) e no risco local.':'European AQI and particulates, coastal swell and civil flights. Feeds the global index as Air and sea (max 10) and local risk.'};
 let STATIC_NODES=null;
@@ -850,13 +857,17 @@ function renderWar(){
  const byRoot={},byCountry={};
  for(const e of ev){byRoot[e.root]=(byRoot[e.root]||0)+1;byCountry[e.country]=(byCountry[e.country]||0)+1;}
  const top=Object.entries(byCountry).sort((a,b)=>b[1]-a[1]).slice(0,12);
+ const tsOf=e=>{const t=String(e.ts||'');return Date.UTC(+t.slice(0,4),+t.slice(4,6)-1,+t.slice(6,8),+t.slice(8,10),+t.slice(10,12),+t.slice(12,14));};
+ const nowMs=Date.now(),last24=ev.filter(e=>nowMs-tsOf(e)<864e5).length;
+ const prev6=ev.filter(e=>{const age=nowMs-tsOf(e);return age>=864e5&&age<7*864e5;}).length;
+ const avg7=prev6/6;
  const stat=(n,l,c)=>`<div><div style="font-size:30px;color:${c};text-shadow:0 0 10px ${c}">${n}</div><div class="small">${l}</div></div>`;
  document.getElementById('warstats').innerHTML=
-  stat(ev.length,L('eventos guardados','stored events'),'#ff3355')+stat(byRoot['19']||0,L('combates','combat'),'#ff3355')+
+  stat(last24,L('eventos/24 h','events/24 h')+(avg7?' · '+L('média 7 d','7-day avg')+' '+fmt(avg7,0):''),'#ff3355')+stat(byRoot['19']||0,L('combates','combat'),'#ff3355')+
   stat(byRoot['18']||0,L('agressões','aggression'),'#ff6a00')+stat(byRoot['20']||0,L('violência em massa','mass violence'),'#b478ff')+
   stat(byRoot['15']||0,L('postura militar','military posture'),'#00e5ff');
- document.getElementById('wartop').innerHTML=top.map(([c,n])=>`<li>${esc(c)} <b>${n}</b></li>`).join('')||'<li>'+L('Sem dados ainda.','No data yet.')+'</li>';
- const list=[...ev].sort((a,b)=>b.mentions-a.mentions||b.ts.localeCompare(a.ts)).slice(0,20);
+ document.getElementById('wartop').innerHTML=top.map(([c,n])=>`<li>${esc(c)} <b>${n}</b> <span class="small">${ev.length?fmt(n/ev.length*100,0):0}%</span></li>`).join('')||'<li>'+L('Sem dados ainda.','No data yet.')+'</li>';
+ const seen=new Set();const list=[...ev].sort((a,b)=>b.mentions-a.mentions||b.ts.localeCompare(a.ts)).filter(e=>{const k=[e.root,e.a1,e.a2,e.place,String(e.ts).slice(0,10)].join('|');if(seen.has(k))return false;seen.add(k);return true;}).slice(0,20);
  document.getElementById('warlist').innerHTML=list.map(e=>{
   const r=WARROOT[e.root]||['Evento','#fff'];
   const who=[e.a1,e.a2].filter(Boolean).join(' → ')||L('atores não identificados','unidentified actors');
@@ -916,7 +927,7 @@ function drawEssChart(){
  ctx.setLineDash([]);ctx.shadowBlur=0;
  const pct=v=>(v>=0?'+':'')+v.toFixed(1)+'%';
  const past=(last/closes[0]-1)*100,cent=(proj[HZ]/last-1)*100;
- info.innerHTML=`<b>${esc(tr(name))}</b> ${L('agora','now')} <b>${last.toLocaleString(LOC())}</b> · ${L('1 ano','1 year')} ${pct(past)} · ${L('a 120 dias: central','in 120 days: central')} <b>${proj[HZ].toLocaleString(LOC(),{maximumFractionDigits:2})}</b> (${pct(cent)}), ${L('provável entre','likely between')} ${dn[HZ].toLocaleString(LOC(),{maximumFractionDigits:2})} ${L('e','and')} ${up[HZ].toLocaleString(LOC(),{maximumFractionDigits:2})}`;
+ info.innerHTML=`<b>${esc(tr(name))}</b> ${L('último fecho diário','last daily close')} <b>${fmt(last)}</b> · ${L('1 ano','1 year')} ${pct(past)} · ${L('a 120 dias: central','in 120 days: central')} <b>${proj[HZ].toLocaleString(LOC(),{maximumFractionDigits:2})}</b> (${pct(cent)}), ${L('provável entre','likely between')} ${dn[HZ].toLocaleString(LOC(),{maximumFractionDigits:2})} ${L('e','and')} ${up[HZ].toLocaleString(LOC(),{maximumFractionDigits:2})}`;
 }
 
 // modo sentinela: roda separadores
@@ -1176,11 +1187,13 @@ function renderNews(skipTr){
  if(csel.options.length!==countries.length+1){csel.innerHTML='<option value="">'+L('Todos','All')+'</option>'+countries.map(c=>`<option ${c===COUNTRY?'selected':''}>${esc(c)}</option>`).join('');}
  document.getElementById('lang').value=LANG;
  const q=(document.getElementById('q').value||'').toLowerCase();
+ document.getElementById('news-note').textContent=L('Manchetes reportadas, não verificadas; fonte conhecida não é confirmação. Por linha só o que varia: categoria, corroboração e país quando existem.','Reported, unverified headlines; a known source is not confirmation. Each row shows only what varies: category, corroboration and country when present.');
  const list=DATA.news.filter(n=>(CAT==='Todas'||n.cat===CAT)&&(!COUNTRY||n.country===COUNTRY)&&(!q||n.title.toLowerCase().includes(q))).slice(0,40);
  document.getElementById('news').innerHTML=list.map(n=>{
   const reports=n.related_reports||[];
   const related=reports.length?'<details><summary class="small">'+esc(L('Ver títulos relacionados (não verificados)','View related headlines (unverified)'))+'</summary><ul>'+reports.map(r=>'<li><a href="'+safeHref(r.url)+'" target="_blank" rel="noopener">'+esc(r.title)+'</a> <span class="small">['+esc(r.publisher||r.domain||'')+' · '+esc(r.relation==='same_title'?L('mesmo título, possível republicação','same title, possible republication'):L('título semelhante','similar headline'))+(r.agency_attribution?' · '+esc(L('atribuição: ','attribution: ')+r.agency_attribution):'')+']</span></li>').join('')+'</ul></details>':'';
-  return `<li><a href="${safeHref(n.url)}" target="_blank" rel="noopener">${esc(LANG==='orig'?n.title:(n._shown||n.title))}</a> <span class="small">[${esc(tr(n.cat))} · ${esc(n.publisher||n.domain||'')} ${esc(n.country||'')}]</span> <span style="color:${n.trusted?'#00e5ff':'#ffb300'};font-size:12px">● ${esc(tr(n.credibility||''))}${n.corroboration?` (${esc(n.corroboration)} ${n.corroboration===1?L('editor relacionado','related publisher'):L('editores relacionados','related publishers')})`:''} · ${L('não verificada','unverified')}</span>${related}</li>`;
+  const meta=[n.cat&&n.cat!=='Geral'?tr(n.cat):'',n.publisher||n.domain||'',n.country||'',n.corroboration?esc(n.corroboration)+' '+L('editores relacionados','related publishers'):''].filter(Boolean).join(' · ');
+  return `<li><a href="${safeHref(n.url)}" target="_blank" rel="noopener">${esc(LANG==='orig'?n.title:(n._shown||n.title))}</a> <span class="small">[${esc(meta)}]</span>${related}</li>`;
  }).join('')||'<li>'+L('Sem manchetes para este filtro.','No headlines for this filter.')+'</li>';
  if(!skipTr&&LANG!=='orig')translateTitles(list);
 }
@@ -1242,18 +1255,22 @@ function exportReport(){
 }
 function renderSeismic(d){
  const c=d.seismic_comparison||{}, sources=c.sources||{}, counts=c.counts||{};
- document.getElementById('seismic-title').textContent=L('Comparação de sismos // USGS e EMSC','Earthquake comparison // USGS and EMSC');
+ document.getElementById('seismic-title').textContent=L('Concordância entre fontes // USGS e EMSC','Source agreement // USGS and EMSC');
  const age=c.observed?Date.now()-Date.parse(c.observed):Infinity;
  const cached=d.offline||!Number.isFinite(age)||age>3600000;
  const sourceStatus=name=>name+': '+(sources[name]==='ok'?((counts[name]??'—')+' '+L('registos','records')):L('indisponível','unavailable'));
  document.getElementById('seismic-status').textContent=sourceStatus('USGS')+' · '+sourceStatus('EMSC')+' · '+(c.observed?rel(c.observed):'—')+
   (cached?' · '+L('dados não atuais','not current'):'')+' · '+L('Correspondências possíveis, não confirmação independente.','Possible matches, not independent confirmation.')+
   ' '+L('Casos ambíguos excluídos: ','Ambiguous cases excluded: ')+(c.ambiguous??'—');
- document.getElementById('seismic-matches').innerHTML=(c.matches||[]).map(m=>{
-  const a=m.usgs,b=m.emsc,x=m.difference;
-  return '<li><a href="'+safeHref(a.url)+'" target="_blank" rel="noopener">USGS M'+esc(a.mag)+'</a> · <a href="'+safeHref(b.url)+'" target="_blank" rel="noopener">EMSC M'+esc(b.mag)+'</a> — '+esc(a.place)+
-   ' <span class="small">Δ '+esc(x.km)+' km / '+esc(x.seconds)+' s / M'+esc(x.magnitude)+'</span></li>';
- }).join('')||'<li>'+L('Sem correspondências disponíveis.','No matches available.')+'</li>';
+ const matches=c.matches||[];
+ const divergent=matches.filter(m=>Math.abs(m.difference?.magnitude||0)>0.3||(m.difference?.km||0)>100);
+ const agree=matches.length-divergent.length;
+ document.getElementById('seismic-matches').innerHTML=
+  (matches.length?'<li>'+L('2 fontes concordam em','2 sources agree on')+' <b>'+agree+'/'+matches.length+'</b> '+L('sismos comparados','compared earthquakes')+(divergent.length?' · '+L('divergências abaixo','divergences below'):' · '+L('sem divergências relevantes','no relevant divergences'))+'</li>':'')
+  +divergent.map(m=>{const a=m.usgs,b=m.emsc,x=m.difference;
+   return '<li><a href="'+safeHref(a.url)+'" target="_blank" rel="noopener">USGS M'+esc(a.mag)+'</a> · <a href="'+safeHref(b.url)+'" target="_blank" rel="noopener">EMSC M'+esc(b.mag)+'</a> — '+esc(a.place)+
+    ' <span class="small">Δ '+esc(x.km)+' km / '+esc(x.seconds)+' s / M'+esc(x.magnitude)+'</span></li>';}).join('')
+  ||'<li>'+L('Sem correspondências disponíveis.','No matches available.')+'</li>';
 }
 function renderContext(d){
  const ai=d.intelligence||{};
@@ -1310,12 +1327,13 @@ function renderForecastReview(d){
  document.getElementById('notices-status').textContent=L('Não são alertas oficiais.','Not official alerts.')+
   (!n.comparison_available?' '+L('Sem comparação válida de 24 h.','No valid 24 h comparison.'):'')+
   (d.offline||!Number.isFinite(age)||age>3600000?' '+L('Dados não atuais.','Data not current.'):'');
- document.getElementById('analytical-notices').innerHTML=(n.events||[]).slice(-12).reverse().map(e=>{
+ document.getElementById('analytical-notices').innerHTML=(n.events||[]).filter(e=>e.status==='active'||Date.now()-Date.parse(e.time||0)<6*3600000).slice(-12).reverse().map(e=>{
   const title=e.kind==='coverage'?L('Cobertura de dados','Data coverage')+' '+esc(e.coverage)+'%':L('Variação do índice','Index change')+' '+esc(e.change)+' '+L('pontos','points');
   return '<li>'+title+' · '+(e.status==='active'?L('início','started'):L('fim','cleared'))+' · <span class="small">'+esc(e.time?rel(e.time):'—')+'</span></li>';
  }).join('')||'<li>'+L('Sem avisos registados.','No recorded notices.')+'</li>';
  const sim=d.simulated_alerts||{},cov=sim.coverage||{};
- const firing=Object.entries(sim.rules||{}).filter(([,r])=>r.status==='would_fire').map(([k])=>k);
+ const ruleNames={ipma:L('IPMA laranja/vermelho','IPMA orange/red'),quake_pt:L('sismo M5+ perto de Portugal','M5+ quake near Portugal'),gdacs_iberia:L('GDACS laranja/vermelho na Ibéria','GDACS orange/red in Iberia'),markets_drop:L('bolsas −3%','markets −3%'),vix:L('VIX extremo','extreme VIX'),oil:L('petróleo ±8%','oil ±8%'),tension:L('tensão >75','tension >75'),portugal_headlines:L('manchetes de impacto em Portugal','Portugal-impact headlines')};
+ const firing=Object.entries(sim.rules||{}).filter(([,r])=>r.status==='would_fire').map(([k])=>ruleNames[k]||k);
  document.getElementById('simulated-alerts').textContent=
   L('Alertas simulados (sem entrega): ','Simulated alerts (no delivery): ')+
   (firing.length?firing.join(', '):L('nenhum dispararia','none would fire'))+
@@ -1327,6 +1345,8 @@ async function load(){
   response=await fetch('/api');
   const data=await response.json();
   if(!response.ok)throw new Error(data.error||response.status);
+  if(!data.offline){try{const mr=await fetch('/api/mapa');if(mr.ok)Object.assign(data,await mr.json());}catch(e){}}
+  data.war_events=data.war_events||[];data.mil=data.mil||[];data.ships=data.ships||[];
   DATA=data;
  }catch(e){
   setConnection(DATA?'offline':'error',DATA?.offline_snapshot?.as_of||DATA?.updated);
@@ -1353,46 +1373,73 @@ async function load(){
  const tl=document.getElementById('tlevel');tl.textContent=L('NÍVEL: ','LEVEL: ')+tr(t.level).toUpperCase()+' // 0-100';tl.style.color=tc;tl.style.fontWeight='700';
  const tb=document.getElementById('tbar');tb.style.width=t.index+'%';tb.style.background=`linear-gradient(90deg,${levelColor(0)},${levelColor(t.index/2)},${tc})`;tb.style.boxShadow=`0 0 14px ${tc}`;
  const caps={'Conflitos ativos (War Map)':28,'Sinais cruzados (anomalia + Polymarket)':2,'Manchetes de conflito (30 dias)':5,'Desastres e alertas':12,'Mercados em queda':15,'Movimentos militares':10,'Cibersegurança':10,'Espaço':5,'Bens essenciais':8,'Ar e mar':5};
- document.getElementById('tparts').innerHTML=Object.entries(t.parts).map(([k,v])=>{const pct=Math.round(v/(caps[k]||30)*100);return `<li>${esc(tr(k))}: <b style="color:${levelColor(pct)}">${v}</b> <span class="small">/ ${caps[k]||30}</span><div style="height:9px;background:#03240f;border:1px solid rgba(0,255,136,.4);border-radius:4px;overflow:hidden;margin:5px 0 10px"><div style="height:100%;width:${Math.max(pct,2)}%;background:${levelColor(pct)};box-shadow:0 0 10px ${levelColor(pct)}"></div></div></li>`}).join('');
+ document.getElementById('tparts').innerHTML=Object.entries(t.parts).map(([k,v])=>{const pct=Math.round(v/(caps[k]||30)*100);return `<li>${esc(tr(k))}: <b style="color:${levelColor(pct)}">${fmt(v,1)}</b> <span class="small">/ ${caps[k]||30}</span><div style="height:9px;background:#03240f;border:1px solid rgba(0,255,136,.4);border-radius:4px;overflow:hidden;margin:5px 0 10px"><div style="height:100%;width:${Math.max(pct,2)}%;background:${levelColor(pct)};box-shadow:0 0 10px ${levelColor(pct)}"></div></div></li>`}).join('');
  const td=t.detail||{};
  document.getElementById('tdetail').textContent=td.war24_events!=null?
   L(`Conflitos ativos: ${td.war24_events} eventos com ator armado em ${td.war_countries} países nas últimas 24 h · escalada 6 h ×${td.war_escalation} · ${td.mil_total} aviões militares (${td.mil_hot} em zonas quentes${td.mil_regions?`, Médio Oriente ${td.mil_regions['Médio Oriente']||0} · Ásia-Pacífico ${td.mil_regions['Ásia-Pacífico']||0}`:''}${td.mil_esc_z!=null?` · escalada militar z=${td.mil_esc_z}`:''}) · ${td.ships_mil} navios militares · VIX ${td.vix} · índices ${td.markets_drawdown}% abaixo do pico de 6 meses, ${td.markets_ret3m}% em 3 meses. O índice pesa sobretudo conflitos ativos e movimentos militares em zonas quentes (o total bruto de aviões, que segue o ciclo diurno, já não conta); manchetes de conflito são ${td.news_share30}% dos artigos dos últimos 30 dias (${td.news_articles30} artigos) e valem no máximo 5 pontos.`,
     `Active conflicts: ${td.war24_events} armed-actor events in ${td.war_countries} countries in the last 24 h · 6 h escalation ×${td.war_escalation} · ${td.mil_total} military aircraft (${td.mil_hot} in hot zones${td.mil_regions?`, Middle East ${td.mil_regions['Médio Oriente']||0} · Asia-Pacific ${td.mil_regions['Ásia-Pacífico']||0}`:''}${td.mil_esc_z!=null?` · military escalation z=${td.mil_esc_z}`:''}) · ${td.ships_mil} military ships · VIX ${td.vix} · indices ${td.markets_drawdown}% below the 6-month peak, ${td.markets_ret3m}% in 3 months. The index weighs mainly active conflicts and military movements in hot zones (the raw aircraft total, which follows the diurnal cycle, no longer counts); conflict headlines are ${td.news_share30}% of articles in the last 30 days (${td.news_articles30} articles) and are worth at most 5 points.`):'';
  drawSpark(d.history);drawMap(d);renderWar();drawEssChart();renderNews();renderClimate(); if(document.getElementById('panel-espaco').classList.contains('on'))drawGlobe();
- document.getElementById('quakes').innerHTML=d.quakes.slice(0,25).map(q=>`<li><span class="mag ${q.mag>=6?'m6':q.mag>=5?'m5':''}">M${q.mag}</span> <a href="${safeHref(q.url)}" target="_blank" rel="noopener">${esc(q.place)}</a>${q.tsunami?' <b class="m6">TSUNAMI</b>':''} <span class="small">${rel(q.time)}</span></li>`).join('')||'<li>'+L('Sem sismos registados.','No earthquakes recorded.')+'</li>';
- document.getElementById('alerts').innerHTML=d.alerts.slice(0,25).map(a=>`<li><span class="${(a.level||'').toLowerCase()==='red'?'m6':'m5'}"><b>${esc((a.level||'').toUpperCase())}</b></span> <a href="${safeHref(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a></li>`).join('')||'<li>'+L('Sem alertas.','No alerts.')+'</li>';
- document.getElementById('events').innerHTML=d.events.slice(0,25).map(e=>`<li><a href="${safeHref(e.url)}" target="_blank" rel="noopener">${esc(e.title)}</a> <span class="small">[${esc(e.cat)}]</span></li>`).join('')||'<li>'+L('Sem eventos.','No events.')+'</li>';
- document.getElementById('markets').innerHTML=d.markets.map(m=>{const ch=m.open?((m.close-m.open)/m.open*100):null;return `<tr><td>${esc(tr(m.name))}</td><td style="text-align:right">${m.close.toLocaleString(LOC())}</td><td style="text-align:right" class="${ch>=0?'up':'down'}">${ch===null?'':(ch>=0?'▲ +':'▼ ')+ch.toFixed(2)+'%'}</td></tr>`}).join('')||'<tr><td>'+L('Sem dados.','No data.')+'</td></tr>';
- document.getElementById('cyber').innerHTML=(d.cyber||[]).map(c=>`<li><b>${esc(c.cve)}</b> ${esc(c.vendor)}: ${esc(c.name)}${c.ransomware?' <span class="m6">[RANSOMWARE]</span>':''} <span class="small">${esc(c.added)}</span></li>`).join('')||'<li>'+L('Sem dados.','No data.')+'</li>';
+ const matchByPlace=new Map((d.seismic_comparison?.matches||[]).map(m=>[m.usgs.place+'|'+m.usgs.mag,m]));
+ const gdQuakes=(d.alerts||[]).filter(a=>/earthquake|sismo/i.test(a.title||''));
+ const gdHot=gdQuakes.filter(a=>['orange','red'].includes((a.level||'').toLowerCase()));
+ document.getElementById('quakes-note').textContent=L('Uma lista fundida: USGS, concordância EMSC e GDACS sísmico laranja/vermelho. GDACS verde é só contagem.','One merged list: USGS, EMSC agreement and orange/red GDACS earthquakes. Green GDACS is count only.');
+ document.getElementById('quakes').innerHTML=d.quakes.slice(0,25).map(q=>{const m=matchByPlace.get(q.place+'|'+q.mag);
+  const badge=m?' <span class="small">✓ '+L('2 fontes concordam','2 sources agree')+' (ΔM'+fmt(Math.abs(m.difference?.magnitude||0),1)+')</span>':'';
+  return `<li><span class="mag ${q.mag>=6?'m6':q.mag>=5?'m5':''}">M${fmt(q.mag,1)}</span> <a href="${safeHref(q.url)}" target="_blank" rel="noopener">${esc(q.place)}</a>${q.tsunami?' <b class="m6">TSUNAMI</b>':''}${badge} <span class="small">${rel(q.time)}</span></li>`;}).join('')
+  +gdHot.map(a=>`<li><span class="${(a.level||'').toLowerCase()==='red'?'m6':'m5'}"><b>GDACS ${esc((a.level||'').toUpperCase())}</b></span> <a href="${safeHref(a.url)}" target="_blank" rel="noopener">${esc(decodeEnt(a.title))}</a></li>`).join('')
+  +'<li class="small">GDACS '+L('verde (sem impacto esperado)','green (no expected impact)')+': '+gdQuakes.filter(a=>(a.level||'').toLowerCase()==='green').length+'</li>';
+ const gdOther=(d.alerts||[]).filter(a=>!/earthquake|sismo/i.test(a.title||''));
+ const gdOtherHot=gdOther.filter(a=>['orange','red'].includes((a.level||'').toLowerCase()));
+ document.getElementById('alerts').innerHTML=groupBy(gdOtherHot,a=>(a.level||'')+'|'+decodeEnt(a.title)).map(g=>{const a=g[0];
+  return `<li><span class="${(a.level||'').toLowerCase()==='red'?'m6':'m5'}"><b>${esc((a.level||'').toUpperCase())}</b></span> <a href="${safeHref(a.url)}" target="_blank" rel="noopener">${esc(decodeEnt(a.title))}</a>${g.length>1?' <span class="small">×'+g.length+'</span>':''}</li>`;}).join('')
+  +'<li class="small">GDACS '+L('verde (sem impacto esperado)','green (no expected impact)')+': '+gdOther.filter(a=>(a.level||'').toLowerCase()==='green').length+'</li>';
+ const prescribed=(d.events||[]).filter(e=>/prescribed/i.test(e.title||''));
+ const eonet=(d.events||[]).filter(e=>!/prescribed/i.test(e.title||''));
+ document.getElementById('events').innerHTML=eonet.slice(0,25).map(e=>`<li><a href="${safeHref(e.url)}" target="_blank" rel="noopener">${esc(e.title)}</a> <span class="small">[${esc(e.cat)}]</span></li>`).join('')
+  +(prescribed.length?'<li class="small">'+prescribed.length+' '+L('queimas prescritas omitidas da lista','prescribed fires omitted from the list')+'</li>':'')
+  ||'<li>'+L('Sem eventos.','No events.')+'</li>';
+ document.getElementById('markets').innerHTML=d.markets.map(m=>{const ch=m.open?((m.close-m.open)/m.open*100):null;return `<tr><td>${esc(tr(m.name))}</td><td style="text-align:right">${m.close.toLocaleString(LOC())}</td><td style="text-align:right" class="${ch>=0?'up':'down'}">${ch===null?'':(ch>=0?'▲ +':'▼ ')+fmt(ch)+'%'}</td></tr>`}).join('')||'<tr><td>'+L('Sem dados.','No data.')+'</td></tr>';
+ document.getElementById('cyber').innerHTML=groupBy(d.cyber||[],c=>c.vendor||'—').map(g=>{const c=g[0];
+  return `<li><b>${esc(c.vendor||'—')}</b>${g.length>1?' ×'+g.length:''}: ${esc(c.name)}${g.some(x=>x.ransomware)?' <span class="m6">[RANSOMWARE]</span>':''} <span class="small">${g.map(x=>esc(x.cve)).join(', ')} · ${esc(c.added)}</span></li>`;}).join('')||'<li>'+L('Sem dados.','No data.')+'</li>';
  const cp=d.cyber_panel||{},ck=d.cyber_kev||{},cd=(t.detail||{}).cyber||{};
- document.getElementById('cyber-detail').textContent=`${L('Verificados SEC','SEC verified')} ${cd.sec_pts??'—'}/3 · KEV ${cd.kev_pts??'—'}/2 (${ck.new7??'—'} ${L('novos/7d vs mediana','new/7d vs median')} ${ck.baseline_week??'—'}/${L('semana','week')}, ratio ${ck.ratio??'—'}) · ${L('alegações','claims')} ${cd.ransom_pts??'—'}/2 · IODA ${cd.ioda_pts??'—'}/1,5 · ${L('fraude IA','AI fraud')} ${cd.ai_pts??'—'}/1,5`;
- document.getElementById('cyber-sec').innerHTML=(cp.sec||[]).map(r=>`<li><b>${esc(r.company)}</b> <span class="small">${esc(r.date||'')} · ${esc(tr(r.status))} · ${esc(r.source)} · ${L('confiança','confidence')} ${esc(tr(r.confidence))}${r.critical?' · '+L('setor crítico','critical sector'):''}</span></li>`).join('')||'<li>'+L('Sem declarações Item 1.05 nos últimos 30 dias.','No Item 1.05 filings in the last 30 days.')+'</li>';
+ document.getElementById('cyber-detail').textContent=`${L('Verificados SEC','SEC verified')} ${cd.sec_pts??'—'}/3 · KEV ${cd.kev_pts??'—'}/2 (${ck.new7??'—'} ${L('novos/7d vs mediana','new/7d vs median')} ${ck.baseline_week??'—'}/${L('semana','week')}, ratio ${fmt(ck.ratio)}) · ${L('alegações','claims')} ${cd.ransom_pts??'—'}/2 · IODA ${cd.ioda_pts??'—'}/1,5${cd.ai_pts?' · '+L('fraude IA','AI fraud')+' '+fmt(cd.ai_pts,1)+'/1,5':''}`;
+ document.getElementById('cyber-sec').innerHTML=(cp.sec||[]).map(r=>`<li><b>${esc(r.company)}</b> <span class="small">${esc(r.date||'')} · ${esc(tr(r.status))} · ${esc(r.source)}${r.confidence&&!/alta|high/i.test(r.confidence)?' · '+L('confiança','confidence')+' '+esc(tr(r.confidence)):''}${r.critical?' · '+L('setor crítico','critical sector'):''}</span></li>`).join('')||'<li>'+L('Sem declarações Item 1.05 nos últimos 30 dias.','No Item 1.05 filings in the last 30 days.')+'</li>';
  const rn=cp.ransomware||{};
- document.getElementById('cyber-ransom').innerHTML=`<li class="small">${L('Setores críticos','Critical sectors')}: ${rn.critical7??'—'} ${L('alegações/7d','claims/7d')} (baseline ${rn.baseline7??'—'}, ratio ${rn.ratio??'—'}) · ${L('financeiro','financial')} ${rn.financial30??'—'}/30d</li>`+(rn.recent||[]).map(r=>`<li><b>${esc(r.victim)}</b> <span class="small">${esc(r.date)} · ${esc(r.activity)} · ${esc(r.country||'')} · ${esc(tr(r.status))} · ${L('confiança','confidence')} ${esc(tr(r.confidence))}</span></li>`).join('');
+ document.getElementById('cyber-ransom').innerHTML=`<li class="small">${L('Setores críticos','Critical sectors')}: ${rn.critical7??'—'} ${L('alegações/7d','claims/7d')} (${L('linha de base','baseline')} ${rn.baseline7??'—'}, ${L('razão','ratio')} ${fmt(rn.ratio)}) · ${L('financeiro','financial')} ${rn.financial30??'—'}/30d</li>`+(rn.recent||[]).map(r=>`<li><b>${esc(r.victim)}</b> <span class="small">${esc(r.date)} · ${esc(r.activity)} · ${esc(r.country||'')} · ${esc(tr(r.status))}${r.confidence&&!/alta|high/i.test(r.confidence)?' · '+L('confiança','confidence')+' '+esc(tr(r.confidence)):''}</span></li>`).join('');
  const ai=cp.ai||{};
- document.getElementById('cyber-ai').innerHTML=`<li class="small">${ai.confirmed90??'—'} ${L('confirmados nos últimos 90 dias','confirmed in the last 90 days')}</li>`+(ai.recent||[]).map(r=>`<li><b>${esc(r.title)}</b> <span class="small">${esc(r.date||'')} · ${esc(tr(r.sector||''))} · ${esc(tr(r.status))}${r.loss_usd?' · '+L('perda divulgada','disclosed loss')+' $'+Number(r.loss_usd).toLocaleString(LOC()):''}</span></li>`).join('');
+ document.getElementById('cyber-ai').innerHTML=ai.confirmed90?`<li class="small">${ai.confirmed90} ${L('confirmados nos últimos 90 dias','confirmed in the last 90 days')}</li>`:'<li class="small">'+L('Sem casos confirmados nos últimos 90 dias.','No confirmed cases in the last 90 days.')+'</li>'+(ai.recent||[]).map(r=>`<li><b>${esc(r.title)}</b> <span class="small">${esc(r.date||'')} · ${esc(tr(r.sector||''))} · ${esc(tr(r.status))}${r.loss_usd?' · '+L('perda divulgada','disclosed loss')+' $'+Number(r.loss_usd).toLocaleString(LOC()):''}</span></li>`).join('');
  const aqp=cp.ai_quantum||{};
- document.getElementById('cyber-quantum').innerHTML=(aqp.quantum||[]).map(r=>`<li><b>${esc(trQuantum(r.item))}:</b> ${esc(trQuantum(r.value))} <span class="small">${esc(trQuantum(r.source))} · ${L('confiança','confidence')} ${esc(tr(r.confidence))}</span></li>`).join('')||'<li>'+L('Sem dados.','No data.')+'</li>';
- document.getElementById('cyber-ai-criteria').textContent=(LANG==='en'?'Only confirmed fraud/deepfake incidents with a source; losses only when disclosed and comparable; model launches do not count as impact.':(aqp.ai_criteria||''))+(aqp.reviewed?' '+L('Painel revisto','Panel reviewed')+' '+aqp.reviewed+'.':'');
+ document.getElementById('cyber-quantum').innerHTML=(aqp.quantum||[]).map(r=>`<li><b>${esc(trQuantum(r.item))}:</b> ${esc(trQuantum(r.value))} <span class="small">${esc(trQuantum(r.source))}${r.confidence&&!/alta|high/i.test(r.confidence)?' · '+L('confiança','confidence')+' '+esc(tr(r.confidence)):''}</span></li>`).join('')||'<li>'+L('Sem dados.','No data.')+'</li>';
+ document.getElementById('cyber-ai-criteria').textContent=L('Referência de prontidão pós-quântica; não é alarme nem entra como evento.','Post-quantum readiness reference; not an alarm or an event.')+(aqp.reviewed?' '+L('Painel revisto','Panel reviewed')+' '+aqp.reviewed+'.':'');
  const fs=d.forecast_score||{};
  const bf=d.backfill; document.getElementById('fscore').textContent=''; if(bf)document.getElementById('fscore').textContent=`${L('Base histórica retroativa','Retroactive historical baseline')}: ${bf.days} ${L('dias','days')} (${bf.from} ${L('a','to')} ${bf.to}), ${bf.m6_total} ${L('sismos','earthquakes')} M6+ (${bf.m6_per_day}/${L('dia','day')}). `;
  document.getElementById('fscore').textContent+=fs.resolved?`${L('Resolvidas','Resolved')}: ${fs.resolved} · ${L('em aberto','open')}: ${fs.open} · ${L('Consultar Brier por grupo abaixo.','See Brier by cohort below.')}`:`${L('Em aberto','Open')}: ${fs.open||0} · ${L('ainda sem previsões resolvidas para pontuar.','no resolved forecasts to score yet.')}`;
  if(fs.indeterminate)document.getElementById('fscore').textContent+=' · '+L('Indeterminadas','Indeterminate')+': '+fs.indeterminate;
  if(d.forecast_calibration)document.getElementById('fscore').textContent+=' · '+L('Registo recente (inclui versões anteriores).','Recent registry (includes older versions).');
- document.getElementById('forecasts').innerHTML=(d.forecasts||[]).slice(-15).reverse().map(f=>`<li><b>${Math.round(f.prob*100)}%</b> ${esc(trForecast(f.question))} <span class="small">${L('base','baseline')} ${Math.round(f.baseline*100)}% · ${L('criada','created')} ${new Date(f.created).toLocaleDateString(LOC())} · ${L('resolve','resolves')} ${new Date(f.resolve_at).toLocaleDateString(LOC())}${f.indeterminate?' · '+L('INDETERMINADA','INDETERMINATE'):f.outcome===null?'':f.outcome?' · <span class="up">ACONTECEU</span>':' · <span class="down">NÃO ACONTECEU</span>'}</span></li>`).join('')||'<li>'+L('Sem previsões ainda.','No forecasts yet.')+'</li>';
- document.getElementById('anomalies').innerHTML=(d.anomalies||[]).map(a=>`<li><b>${esc(a.country)}</b>: ${a.today} ${L('manchetes de conflito','conflict headlines')}${a.z===null?' <span class="small">('+L('linha de base a formar','baseline forming')+')</span>':` <span class="${a.z>=2?'m6':a.z>=1?'m5':''}">z=${a.z}</span>`}</li>`).join('')||'<li>'+L('Sem eventos de conflito ativo registados.','No active conflict events recorded.')+'</li>';
+ document.getElementById('forecasts').innerHTML=groupBy([...(d.forecasts||[])].sort((a,b)=>String(a.created).localeCompare(String(b.created))),f=>f.question).map(g=>{const f=g[g.length-1],prev=g[g.length-2];
+  const trend=prev?' · '+L('tendência','trend')+' '+(f.prob>prev.prob?'▲':f.prob<prev.prob?'▼':'=')+' '+fmt(Math.abs(f.prob-prev.prob)*100,0)+' pp':'';
+  return `<li><b>${Math.round(f.prob*100)}%</b> ${esc(trForecast(f.question))} <span class="small">${L('base','baseline')} ${Math.round(f.baseline*100)}%${trend} · ${g.length} ${L('emissões, última','issues, latest')} ${new Date(f.created).toLocaleDateString(LOC())} · ${L('resolve','resolves')} ${new Date(f.resolve_at).toLocaleDateString(LOC())}${f.indeterminate?' · '+L('INDETERMINADA','INDETERMINATE'):f.outcome===null?'':f.outcome?' · <span class="up">ACONTECEU</span>':' · <span class="down">NÃO ACONTECEU</span>'}</span></li>`;}).slice(-15).reverse().join('')||'<li>'+L('Sem previsões ainda.','No forecasts yet.')+'</li>';
+ const anom=d.anomalies||[],anomHot=anom.filter(a=>a.z!=null&&Math.abs(a.z)>=1.5);
+ document.getElementById('anomalies').innerHTML=anomHot.map(a=>`<li><b>${esc(a.country)}</b>: ${a.today} ${L('eventos War Map/24 h','War Map events/24 h')} <span class="${a.z>=2?'m6':'m5'}">z=${fmt(a.z)}</span>${a.today<10?' <span class="small">('+L('amostra pequena, ler com cautela','small sample, read with caution')+')</span>':''}</li>`).join('')
+  +'<li class="small">'+(anom.length-anomHot.length)+' '+L('países dentro do normal ou com linha de base a formar','countries within normal range or with baseline forming')+'</li>';
  if(d.tension_percentile!=null)document.getElementById('tlevel').textContent+=' · '+L('percentil','percentile')+' '+d.tension_percentile+' '+L('do histórico','of history');
 
- document.getElementById('polymarket').innerHTML=(d.polymarket||[]).map(m=>`<li><b>${Math.round(m.prob*100)}%</b> <a href="${safeHref(m.url)}" target="_blank" rel="noopener">${esc(m.title)}</a> <span class="small">vol 24h $${m.vol24.toLocaleString(LOC())} · ${L('até','until')} ${esc(m.end)}</span></li>`).join('')||'<li>'+L('Sem dados.','No data.')+'</li>';
- document.getElementById('ipma').innerHTML=(d.ipma||[]).map(w=>`<li><span class="${w.level==='red'?'m6':w.level==='orange'?'m5':''}"><b>${esc(w.level.toUpperCase())}</b></span> ${esc(tr(w.type))} <span class="small">${esc(w.area)} · ${L('até','until')} ${esc((w.end||'').replace('T',' '))}</span>${w.text?`<br><span class="small">${esc(w.text)}</span>`:''}</li>`).join('')||'<li>'+L('Sem avisos ativos.','No active warnings.')+'</li>';
- document.getElementById('ptquakes').innerHTML=d.quakes.filter(q=>Math.abs(q.lat-38.7)<13&&Math.abs(q.lon+9.1)<16).map(q=>`<li><span class="mag ${q.mag>=6?'m6':q.mag>=5?'m5':''}">M${q.mag}</span> ${esc(q.place)} <span class="small">${rel(q.time)}</span></li>`).join('')||'<li>'+L('Sem sismos M4.5+ perto de Portugal.','No M4.5+ earthquakes near Portugal.')+'</li>';
+ document.getElementById('polymarket').innerHTML=groupBy(d.polymarket||[],m=>String(m.title||'').toLowerCase().replace(/\b(19|20)\d{2}\b/g,'').replace(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/g,'').replace(/\s+/g,' ').trim()).map(g=>{const m=g[0];
+  const horizons=g.map(x=>Math.round(x.prob*100)+'% '+L('até','until')+' '+esc(x.end||'')).join(' · ');
+  return `<li><b>${Math.round(m.prob*100)}%</b> <a href="${safeHref(m.url)}" target="_blank" rel="noopener">${esc(m.title)}</a> <span class="small">${g.length>1?L('horizontes','horizons')+': '+horizons+' · ':''}vol 24h $${fmt(m.vol24,0)}</span></li>`;}).join('')||'<li>'+L('Sem dados.','No data.')+'</li>';
+ document.getElementById('ipma').innerHTML=groupBy(d.ipma||[],w=>[w.level,w.type,w.text||''].join('|')).map(g=>{const w=g[0];
+  const areas=[...new Set(g.map(x=>x.area))].join(', '),end=g.map(x=>x.end||'').sort().pop();
+  return `<li><span class="${w.level==='red'?'m6':w.level==='orange'?'m5':''}"><b>${esc(w.level.toUpperCase())}</b></span> ${esc(tr(w.type))} <span class="small">${esc(areas)} · ${L('até','until')} ${esc(String(end).replace('T',' '))}</span>${w.text?`<br><span class="small">${esc(w.text)}</span>`:''}</li>`;}).join('')||'<li>'+L('Sem avisos ativos.','No active warnings.')+'</li>';
+ document.getElementById('ptquakes').innerHTML=d.quakes.map(q=>({...q,km:distKm(38.72,-9.14,q.lat,q.lon)})).filter(q=>q.km<800).sort((a,b)=>a.km-b.km).map(q=>`<li><span class="mag ${q.mag>=6?'m6':q.mag>=5?'m5':''}">M${fmt(q.mag,1)}</span> ${esc(q.place)} <span class="small">${fmt(q.km,0)} km · ${rel(q.time)}</span></li>`).join('')||'<li class="small">'+L('Sem sismos M4.5+ a menos de 800 km de Lisboa.','No M4.5+ earthquakes within 800 km of Lisbon.')+'</li>';
 
  RADAR_I=((d.radar||{}).frames||[]).length-1;drawRadar();
 
  const comp=d.composite||{};
  document.getElementById('composite').textContent=comp.hot?`⚠ ${comp.hot} ${L('domínios em anomalia simultânea','domains in simultaneous anomaly')}: ${(comp.domains||[]).map(trSignal).join(' · ')}`:L('Sem anomalias simultâneas. Linhas de base a formar com as recolhas.','No simultaneous anomalies. Baselines forming with collections.');
- document.getElementById('signals').innerHTML=(d.signals||[]).map(sg=>`<li>${esc(trSignal(sg.name))}: <b>${sg.value}</b>${sg.extra?' <span class="small">'+esc(trSignal(sg.extra))+'</span>':''}${sg.z===null?' <span class="small">('+L('base a formar','baseline forming')+')</span>':` <span class="${Math.abs(sg.z)>=2?'m6':Math.abs(sg.z)>=1?'m5':''}">z=${sg.z}</span>`}</li>`).join('')||'<li>'+L('Sem sinais ainda.','No signals yet.')+'</li>';
-  document.getElementById('ioda').innerHTML=(d.ioda||[]).map(r=>`<li>${esc(r.country||'')} <span class="small">${L('pontuação','score')} ${Math.round(r.score||0).toLocaleString(LOC())}</span></li>`).join('')||'<li>'+L('Sem cortes relevantes registados.','No relevant outages recorded.')+'</li>';
+ const sig=d.signals||[],sigHot=sig.filter(sg=>sg.z!=null&&Math.abs(sg.z)>=1.5);
+ document.getElementById('signals').innerHTML=sigHot.map(sg=>`<li>${esc(trSignal(sg.name))}: <b>${fmt(sg.value)}</b>${sg.extra?' <span class="small">'+esc(trSignal(sg.extra))+'</span>':''} <span class="${Math.abs(sg.z)>=2?'m6':'m5'}">z=${fmt(sg.z)}</span></li>`).join('')
+  +'<li class="small">'+(sig.length-sigHot.length)+' '+L('restantes sinais dentro do normal ou com base a formar','remaining signals within normal range or with baseline forming')+'</li>';
+ document.getElementById('ioda').innerHTML=(d.ioda||[]).filter(r=>(r.score||0)>50000).map(r=>`<li>${esc(r.country||'')} <span class="small">${fmt((r.score||0)/50000,1)}× ${L('o limiar de disrupção relevante','the relevant-disruption threshold')} (IODA, escala log)</span></li>`).join('')||'<li class="small">'+L('Sem cortes relevantes registados.','No relevant outages recorded.')+'</li>';
  const sw=d.space_weather||{},aq=d.air_quality||{},mar=d.marine||{},el=d.electricity||{},fd=d.food||{},fl=d.flights_lisbon||{},iss=d.iss||{},fx=d.fx||{};
  const kp=sw.kp??0,kpc=levelColor(kp/9*100);
  const ki=document.getElementById('kpindex');ki.textContent=sw.kp??'—';ki.style.color=kpc;ki.style.textShadow=`0 0 24px ${kpc}`;
@@ -1400,22 +1447,25 @@ async function load(){
  const kb=document.getElementById('kpbar');kb.style.width=(kp/9*100)+'%';kb.style.background=`linear-gradient(90deg,${levelColor(0)},${levelColor(kp/9*50)},${kpc})`;kb.style.boxShadow=`0 0 14px ${kpc}`;
  document.getElementById('solar-list').innerHTML=
   `<li>${L('Atualizado','Updated')} <span class="small">${esc(sw.time||'')} · NOAA</span></li>`
-  +((d.space_alerts||[]).map(a=>`<li>${L('Alerta NOAA','NOAA alert')} <b>${esc(a.code||'')}</b> <span class="small">${esc(a.issued||'')} UTC</span></li>`).join('')||'<li>'+L('Sem alertas NOAA recentes.','No recent NOAA alerts.')+'</li>');
+  +(groupBy(d.space_alerts||[],a=>a.code||'').map(g=>{const a=g[g.length-1];
+    const explain=/WARK/i.test(a.code||'')?' · '+L('alerta de índice K geomagnético','geomagnetic K-index alert'):'';
+    return `<li>${L('Alerta NOAA','NOAA alert')} <b>${esc(a.code||'')}</b>${g.length>1?' ×'+g.length:''} <span class="small">${L('último','latest')} ${esc(String(a.issued||'').replace(/\.\d+/,'').replace('T',' '))} UTC${explain}</span></li>`;}).join('')||'<li class="small">'+L('Sem alertas NOAA recentes.','No recent NOAA alerts.')+'</li>');
+  `<li>${L('Atualizado','Updated')} <span class="small">${esc(sw.time||'')} · NOAA</span></li>`
  document.getElementById('space-list').innerHTML=
-  (iss.lat!=null?`<li>${L('ISS agora','ISS now')}: <b>${iss.lat}, ${iss.lon}</b> <span class="small">${L('altitude','altitude')} ${iss.alt} km · ${iss.vel} km/h · ${esc(iss.visibility||'')}</span></li>`:'')
-  +((d.asteroids||[]).map(a=>`<li>${L('Asteroide','Asteroid')} ${esc(a.des)}: <b>${a.lunar}×</b> ${L('a distância da Lua','the Moon distance')} <span class="small">${esc(a.date)} UTC · ${a.v} km/s · H ${a.h} · NASA/JPL</span></li>`).join('')||'<li>'+L('Sem asteroides próximos registados.','No near asteroids recorded.')+'</li>');
+  (iss.lat!=null?`<li>${L('ISS agora','ISS now')}: <b>${iss.lat}, ${iss.lon}</b> <span class="small">${L('altitude','altitude')} ${iss.alt} km · ${esc(iss.visibility||'')}</span></li>`:'')
+  +((d.asteroids||[]).map(a=>`<li>${L('Asteroide','Asteroid')} ${esc(a.des)}: <b>${a.lunar}×</b> ${L('a distância da Lua','the Moon distance')} <span class="small">${esc(a.date?new Date(a.date).toLocaleDateString(LOC()):'—')} · ${a.v} km/s · H ${fmt(a.h,1)} (${L('brilho absoluto; menor = maior','absolute magnitude; lower = larger')}) · NASA/JPL</span></li>`).join('')||'<li>'+L('Sem asteroides próximos registados.','No near asteroids recorded.')+'</li>');
+ const eurMarket=(d.markets||[]).find(m=>/EUR\/USD|Euro/i.test(m.name||''));
  document.getElementById('ess-list').innerHTML=
-  `<li>${L('Eletricidade mercado diário PT','PT daily electricity market')}: <b>${el.pt_now??'—'} €/MWh</b> <span class="small">${L('hoje mín','today min')} ${el.pt_min??'—'} · ${L('média','average')} ${el.pt_avg??'—'} · ${L('máx','max')} ${el.pt_max??'—'} · OMIE</span></li>
-   <li>${L('Preços dos alimentos FAO','FAO food prices')}: <b>${fd.index??'—'}</b> <span class="small">${fd.date||''} · ${fd.change_pct>0?'+':''}${fd.change_pct??'—'}% ${L('no mês','in the month')} · ${L('cereais','cereals')} ${fd.cereals??'—'}</span></li>`
-  +(fx.USD?`<li>${L('Câmbio','FX')}: EUR/USD <b>${fx.USD}</b> · EUR/GBP <b>${fx.GBP}</b> <span class="small">${esc(fx.date||'')} · ${L('BCE via Frankfurter','ECB via Frankfurter')}</span></li>`:'')
-  +d.markets.filter(m=>['Petróleo WTI','Gás natural','Trigo'].includes(m.name)).map(m=>{const ch=m.open?((m.close-m.open)/m.open*100):0;return `<li>${esc(m.name)}: <b>${m.close.toLocaleString(LOC())}</b> <span class="${ch>=0?'up':'down'}">${ch>=0?'▲ +':'▼ '}${ch.toFixed(2)}%</span></li>`}).join('');
+  `<li>${L('Eletricidade PT, hora atual','PT electricity, current hour')}: <b>${fmt(el.pt_now)} €/MWh</b> <span class="small">${L('hoje mín','today min')} ${fmt(el.pt_min)} · ${L('média do dia','daily average')} ${fmt(el.pt_avg)} · ${L('máx','max')} ${fmt(el.pt_max)} · OMIE</span></li>
+   <li>${L('Preços dos alimentos FAO','FAO food prices')}: <b>${fmt(fd.index,1)}</b> <span class="small">${fd.date||''} · ${fd.change_pct>0?'+':''}${fmt(fd.change_pct)}% ${L('no mês','in the month')} · ${L('cereais','cereals')} ${fmt(fd.cereals,1)}</span></li>`
+  +(fx.USD?`<li>${L('Câmbio de referência BCE','ECB reference FX')}: EUR/USD <b>${fmt(fx.USD,4)}</b> · EUR/GBP <b>${fmt(fx.GBP,4)}</b> <span class="small">${esc(fx.date||'')} · BCE via Frankfurter${eurMarket?' · '+L('mercado','market')+' EUR/USD '+fmt(eurMarket.close,4)+' ('+L('fonte e hora diferentes','different source and time')+')':''}</span></li>`:'');
  document.getElementById('armar-list').innerHTML=
-  `<li>${L('Qualidade do ar em Lisboa','Air quality in Lisbon')}: ${L('AQI europeu','European AQI')} <b>${aq.european_aqi??'—'}</b> <span class="small">PM2.5 ${aq.pm2_5??'—'} µg/m³ · PM10 ${aq.pm10??'—'} · ${L('ozono','ozone')} ${aq.ozone??'—'} · NO₂ ${aq.nitrogen_dioxide??'—'} · UV ${aq.uv_index??'—'}</span></li>
+  `<li>${L('Qualidade do ar em Lisboa','Air quality in Lisbon')}: ${L('AQI europeu','European AQI')} <b>${aq.european_aqi??'—'}</b> <span class="small">PM2.5 ${aq.pm2_5??'—'} µg/m³ · PM10 ${aq.pm10??'—'} · ${L('ozono','ozone')} ${aq.ozone??'—'} · NO₂ ${aq.nitrogen_dioxide??'—'}${aq.uv_index?' · UV '+fmt(aq.uv_index,1):''}</span></li>
    <li>${L('Ondulação na costa de Lisboa','Swell on the Lisbon coast')}: <b>${mar.wave_height??'—'} m</b> <span class="small">${L('período','period')} ${mar.wave_period??'—'} s · ${L('água','water')} ${mar.sea_surface_temperature??'—'} °C · ${L('máx. 48 h','48 h max')} ${mar.wave_max_48h??'—'} m</span></li>
-   <li>${L('Voos civis perto de Lisboa','Civil flights near Lisbon')}: <b>${fl.count??'—'}</b> <span class="small">${fl.airborne??'—'} ${L('no ar','airborne')} · adsb.lol</span></li>`;
+   ${fl.airborne?`<li>${L('Voos civis perto de Lisboa','Civil flights near Lisbon')}: <b>${fl.airborne}</b> ${L('no ar','airborne')} <span class="small">adsb.lol</span></li>`:''}`;
 
  const off=d.electricity_offers||{};
- document.getElementById('offers-list').innerHTML=(off.top||[]).map((o,i)=>
+ document.getElementById('offers-list').innerHTML=groupBy(off.top||[],o=>o.entity+'|'+o.annual).map(g=>g[0]).slice(0,3).map((o,i)=>
   `<li>${i+1}. <b>${esc(o.entity)}</b> ${esc(o.offer)}<br><span class="small">${o.kwh.toLocaleString(LOC())} €/kWh · ${L('potência','power')} ${o.pot_day.toLocaleString(LOC())} €/${L('dia','day')} · ${L('estimativa','estimate')} <b>${o.annual.toLocaleString(LOC())} €/${L('ano','year')}</b>${o.extra_services?' · '+L('com serviços extra','with extra services'):''}</span></li>`).join('')
   +(off.count?`<li class="small">${off.count} ${L('ofertas avaliadas','offers assessed')} · ${L('mediana','median')} ${off.median_annual.toLocaleString(LOC())} €/${L('ano','year')} · ${L('perfil','profile')} ${esc(LANG==='en'?String(off.profile||'').replace('simples','simple').replace('kWh/ano','kWh/year'):off.profile)}</li>`:'<li>'+L('A recolher ofertas…','Collecting offers…')+'</li>');
  const gs=d.gdelt_status||{};const gnote=gs.state==='limitado'?L('> GDELT em pausa (429): manchetes '+(d.news_source==='rss'?'via RSS':('em cache'+(d.news_fetched?(' de há '+Math.max(1,Math.round((Date.now()/1000-d.news_fetched)/60))+' min'):'')))+', nova tentativa '+new Date(gs.retry_at*1000).toLocaleString('pt-PT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}),

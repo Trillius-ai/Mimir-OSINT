@@ -263,6 +263,19 @@ subida do índice é auditável depois do facto. Na API (`/api`) o
 histórico vai emagrecido — só `t`/`index`/`v`/`parts` — para a resposta
 não inchar; inputs e frescura ficam na cache.
 
+## Vistoria UI (2026-12-21)
+
+- Fontes comparadas em vez de listadas em duplicado: sismos fundidos
+  USGS/EMSC/GDACS com selo de concordância, IPMA agrupado por fenómeno,
+  manchetes com nota única de credibilidade, um valor por instrumento.
+- Zeros discretos: sem eventos é linha ou contagem, nunca cartão; sinais só
+  com |z| ≥ 1,5; GDACS verde e queimas prescritas só como contagem.
+- Leitura com escala: conflitos/24 h vs média de 7 dias, IODA como múltiplo
+  do limiar, previsões agrupadas por pergunta com tendência.
+- `/api` leve para UI/PWA; dados pesados do mapa em `/api/mapa`. Previsão de
+  5 dias das cidades recolhidas vem do servidor, sem pedido do browser.
+- Sem alteração à fórmula do índice nem aos limiares de alerta.
+
 ## Notas
 
 - O índice de tensão é um resumo simples dos dados, não uma previsão.

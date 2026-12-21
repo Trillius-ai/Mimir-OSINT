@@ -60,7 +60,9 @@ def test_api_slim_e_gzip(server):
     assert status == 200
     assert headers.get("Content-Encoding") == "gzip"
     data = json.loads(gzip.decompress(body))
-    pts = data["mil_tracks"]["abc"]
+    assert "mil_tracks" not in data and "war_events" not in data
+    _, _, map_body = _get(server + "/api/mapa", {"Accept-Encoding": "gzip"})
+    pts = json.loads(gzip.decompress(map_body))["mil_tracks"]["abc"]
     assert 0 < len(pts) <= 26  # downsample de 100 para ~25
     assert all(len(pt) == 2 for pt in pts)  # timestamps removidos
     assert "ukraine_front" not in data
@@ -115,7 +117,7 @@ def test_pagina_textos_atualizados(server):
     html = body.decode()
     assert "recolha 30/30 min no Pi" not in html
     assert "sem ligação ao Pi" not in html
-    assert "corroboration===1?L('editor relacionado','related publisher'):L('editores relacionados','related publishers')" in html
+    assert "editores relacionados" in html and "news-note" in html
 
 
 def test_pagina_i18n_ingles(server):

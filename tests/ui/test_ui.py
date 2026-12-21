@@ -443,8 +443,8 @@ def test_comparacao_sismica_responsiva(page_factory, nome):
     assert grid.locator(".card").count() == 4
     cols = grid.evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")
     assert cols == (1 if nome == "mobile" else 2)
-    assert page.locator("#seismic-matches a").count() == 2
-    assert "8 km" in page.locator("#seismic-matches").inner_text()
+    assert "1/1" in page.locator("#seismic-matches").inner_text()
+    assert "sem divergências relevantes" in page.locator("#seismic-matches").inner_text()
     assert "não confirmação independente" in page.locator("#seismic-status").inner_text()
     assert _overflow_x(page) <= 1
     assert not errors, errors
@@ -528,7 +528,7 @@ def test_risco_local_sem_dupla_contagem_nem_avisos_de_outra_zona(page_factory):
     texto = page.locator("#emergency").inner_text()
     assert "40" in texto and "RISCO COSTEIRO MODERADO" in texto, texto
     assert "Lisboa (LSB)" in texto, texto
-    assert "menos de 750 km: 0" in texto, texto
+    assert "GDACS" not in texto.split("Componentes que contam")[0], texto
     assert not errors, f"risco local: erros de consola/JS: {errors}"
 
 
