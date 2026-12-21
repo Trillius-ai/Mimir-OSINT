@@ -1,8 +1,21 @@
-"""Servidor HTTP: página e API JSON."""
+"""Servidor HTTP: página e API JSON (só leitura).
+
+Fase 8D — segurança operacional da superfície HTTP:
+- apenas GET/HEAD nas rotas conhecidas; outros métodos recebem 405;
+- limites de tamanho do alvo/cabeçalhos, corpo recusado, timeout de socket;
+- rate limit por IP e teto de pedidos concorrentes, generosos para LAN/TV,
+  Grafana e validação read-only, mas suficientes para travar abuso;
+- CSP e headers de segurança em todas as respostas, erros JSON genéricos
+  sem detalhes internos e sem revelar versão do Python/servidor.
+Não altera a fórmula do índice nem limiares de alerta.
+"""
 import copy
 import gzip
 import json
 import math
+import threading
+import time
+from collections import defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -18,6 +31,61 @@ from .validate import health_report
 
 PAGE = (Path(__file__).parent / "templates" / "index.html").read_text(encoding="utf-8")
 
+# A UI é um único HTML com script/style inline e imagens/tiles HTTPS das
+# fontes; o tradutor local pode ser HTTP na LAN (hostname:8091). A CSP
+# restringe tudo o resto: sem objetos, sem frames, sem forms externos.
+CSP = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: https:; "
+    "connect-src 'self' https: http:; "
+    "worker-src 'self'; "
+    "manifest-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'"
+)
+
+MAX_TARGET_BYTES = 4096
+MAX_HEADERS = 64
+RATE_LIMIT_REQUESTS = 600
+RATE_LIMIT_WINDOW_SECONDS = 60.0
+MAX_CONCURRENT_REQUESTS = 32
+
+
+class RateLimiter:
+    """Janela deslizante por IP; memória limitada por poda periódica."""
+
+    def __init__(self, limit=RATE_LIMIT_REQUESTS, window=RATE_LIMIT_WINDOW_SECONDS):
+        self.limit = limit
+        self.window = window
+        self._hits = defaultdict(deque)
+        self._lock = threading.Lock()
+        self._last_prune = 0.0
+
+    def allow(self, client, now=None):
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            if now - self._last_prune > self.window:
+                self._last_prune = now
+                stale = [ip for ip, hits in self._hits.items()
+                         if not hits or hits[-1] <= now - self.window]
+                for ip in stale:
+                    del self._hits[ip]
+            hits = self._hits[client]
+            while hits and hits[0] <= now - self.window:
+                hits.popleft()
+            if len(hits) >= self.limit:
+                return False
+            hits.append(now)
+            return True
+
+
+rate_limiter = RateLimiter()
+_request_slots = threading.BoundedSemaphore(MAX_CONCURRENT_REQUESTS)
+
 
 def render_page(translator_url=None):
     """Injeta a URL do tradutor configurada (OSINT_TRANSLATOR_URL).
@@ -29,25 +97,108 @@ def render_page(translator_url=None):
     encoded = json.dumps(url).replace("<", "\\u003c")
     return PAGE.replace("__OSINT_TRANSLATOR_URL_JSON__", encoded)
 
+
 class Handler(BaseHTTPRequestHandler):
+    server_version = "Mimir"
+    sys_version = ""
+    timeout = 10
+    protocol_version = "HTTP/1.1"
+
+    # -- respostas ------------------------------------------------------
+    def _respond(self, status, body, content_type="application/json",
+                 extra_headers=(), head=False):
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            for name, value in extra_headers:
+                self.send_header(name, value)
+            self.send_header("Content-Security-Policy", CSP)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Permissions-Policy",
+                             "camera=(), microphone=(), geolocation=(), payment=()")
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if not head:
+                self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _error(self, status, message, extra_headers=(), head=False):
+        body = json.dumps({"error": message}).encode()
+        self._respond(status, body, extra_headers=extra_headers, head=head)
+
+    # -- métodos --------------------------------------------------------
     def do_GET(self):
+        self._handle(head=False)
+
+    def do_HEAD(self):
+        self._handle(head=True)
+
+    def _method_not_allowed(self):
+        self.close_connection = True
+        self._error(405, "method not allowed",
+                    extra_headers=(("Allow", "GET, HEAD"),))
+
+    do_POST = _method_not_allowed
+    do_PUT = _method_not_allowed
+    do_DELETE = _method_not_allowed
+    do_PATCH = _method_not_allowed
+    do_OPTIONS = _method_not_allowed
+    do_TRACE = _method_not_allowed
+    do_CONNECT = _method_not_allowed
+
+    def _handle(self, head):
+        # Limites antes de qualquer trabalho: alvo, cabeçalhos e corpo.
+        if len(self.path.encode("utf-8", "ignore")) > MAX_TARGET_BYTES:
+            self.close_connection = True
+            return self._error(414, "request target too long", head=head)
+        if len(self.headers) > MAX_HEADERS:
+            self.close_connection = True
+            return self._error(431, "too many headers", head=head)
+        if self.headers.get("Transfer-Encoding") is not None:
+            self.close_connection = True
+            return self._error(400, "unsupported transfer encoding", head=head)
+        try:
+            content_length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            self.close_connection = True
+            return self._error(400, "invalid content length", head=head)
+        if content_length != 0:
+            # API só de leitura: nenhum pedido legítimo traz corpo.
+            self.close_connection = True
+            return self._error(413, "request body not accepted", head=head)
+        if not rate_limiter.allow(self.client_address[0]):
+            return self._error(429, "too many requests",
+                               extra_headers=(("Retry-After", "60"),), head=head)
+        if not _request_slots.acquire(blocking=False):
+            return self._error(503, "server busy",
+                               extra_headers=(("Retry-After", "5"),), head=head)
+        try:
+            self._route(head)
+        finally:
+            _request_slots.release()
+
+    def _route(self, head):
+        no_store = (("Cache-Control", "no-store"),)
         if self.path == "/health":
             with lock:
                 snapshot = copy.deepcopy(state)
             report = health_report(snapshot)
             body = json.dumps(report).encode()
-            self.send_response(200 if report["status"] == "ok" else 503)
-            self.send_header("Content-Type", "application/json")
+            self._respond(200 if report["status"] == "ok" else 503, body,
+                          extra_headers=no_store, head=head)
         elif self.path in ("/sw.js", "/manifest.json"):
             resource = Path(__file__).parent / "templates" / self.path[1:]
             body = resource.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/javascript" if self.path.endswith(".js") else "application/manifest+json")
-            self.send_header("Cache-Control", "no-cache")
+            content_type = ("application/javascript" if self.path.endswith(".js")
+                            else "application/manifest+json")
+            self._respond(200, body, content_type,
+                          extra_headers=(("Cache-Control", "no-cache"),), head=head)
         elif self.path == "/live":
-            body = b'{"status":"ok"}'
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
+            self._respond(200, b'{"status":"ok"}', extra_headers=no_store, head=head)
         elif self.path in ("/api/operations", "/metrics"):
             report = registry.snapshot()
             report["circuit_breakers"] = breakers.snapshot()
@@ -57,17 +208,14 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 body = json.dumps(report, allow_nan=False).encode()
                 content_type = "application/json"
-            self.send_response(200)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Cache-Control", "no-store")
+            self._respond(200, body, content_type, extra_headers=no_store, head=head)
         elif self.path == "/api/forecasts":
             try:
                 body = json.dumps(read_forecast_archive(CACHE_FILE, 5000)).encode()
-                self.send_response(200)
+                status = 200
             except Exception:
-                body = b'{"error":"forecast archive unavailable"}'
-                self.send_response(503)
-            self.send_header("Content-Type", "application/json")
+                body, status = b'{"error":"forecast archive unavailable"}', 503
+            self._respond(status, body, extra_headers=no_store, head=head)
         elif urlsplit(self.path).path == "/api/search":
             params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
             try:
@@ -78,26 +226,21 @@ class Handler(BaseHTTPRequestHandler):
                 result = search_history(
                     CACHE_FILE, params.get("q", [""])[0], limit=limit,
                     offset=offset, kind=params.get("kind", ["all"])[0])
-                body = json.dumps(result, ensure_ascii=False).encode()
-                self.send_response(200)
+                body, status = json.dumps(result, ensure_ascii=False).encode(), 200
             except (TypeError, ValueError):
-                body = b'{"error":"invalid search parameters"}'
-                self.send_response(400)
+                body, status = b'{"error":"invalid search parameters"}', 400
             except SearchUnavailable:
-                body = b'{"error":"search unavailable"}'
-                self.send_response(503)
+                body, status = b'{"error":"search unavailable"}', 503
             except Exception:
-                body = b'{"error":"search unavailable"}'
-                self.send_response(503)
-            self.send_header("Content-Type", "application/json")
+                body, status = b'{"error":"search unavailable"}', 503
+            self._respond(status, body, extra_headers=no_store, head=head)
         elif self.path == "/api/history":
             try:
                 body = json.dumps(slim_history(read_history(CACHE_FILE))).encode()
-                self.send_response(200)
+                status = 200
             except Exception:
-                body = b'{"error":"history unavailable"}'
-                self.send_response(503)
-            self.send_header("Content-Type", "application/json")
+                body, status = b'{"error":"history unavailable"}', 503
+            self._respond(status, body, extra_headers=no_store, head=head)
         elif self.path == "/api":
             with lock:
                 slim = copy.deepcopy(state)
@@ -113,28 +256,28 @@ class Handler(BaseHTTPRequestHandler):
             # t/index/v/parts, para não inchar a resposta a cada recolha.
             slim["history"] = slim_history(slim.get("history"))
             body = json.dumps(slim).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
+            headers = list(no_store)
             if "gzip" in (self.headers.get("Accept-Encoding") or ""):
                 body = gzip.compress(body, 6)
-                self.send_header("Content-Encoding", "gzip")
+                headers.append(("Content-Encoding", "gzip"))
+                headers.append(("Vary", "Accept-Encoding"))
+            self._respond(200, body, extra_headers=headers, head=head)
         elif self.path in ("/", "/index.html"):
             body = render_page().encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self._respond(200, body, "text/html; charset=utf-8",
+                          extra_headers=(("Cache-Control", "no-cache"),), head=head)
         else:
-            self.send_response(404)
-            body = b"not found"
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+            self._error(404, "not found", head=head)
 
     def log_message(self, *args):
         pass
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 64
+    allow_reuse_address = True
+
+
 def serve():
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    Server(("0.0.0.0", PORT), Handler).serve_forever()
