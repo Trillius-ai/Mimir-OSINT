@@ -3,6 +3,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import time
 import urllib.request
 from datetime import datetime, timezone
@@ -27,6 +28,42 @@ SCHEMA = {"type": "object", "properties": {
     "uncertainties": {"type": "array", "items": ITEM_SCHEMA}},
     "required": ["claims", "uncertainties"], "additionalProperties": False}
 MAX_RESPONSE = 65536
+PROVENANCE_VERSION = 1
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)?%?")
+_URL_LIKE = re.compile(r"https?://|www\.|\]\(", re.IGNORECASE)
+
+
+def _sha256(value):
+    if not isinstance(value, (str, bytes)):
+        value = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(value.encode() if isinstance(value, str) else value).hexdigest()
+
+
+def _numbers(text):
+    """Canonical numeric tokens, so 1,5 / 1.5 / 1.50 compare equal."""
+    out = set()
+    for token in _NUMBER.findall(str(text)):
+        token = token.rstrip("%").replace(",", ".")
+        out.add(("%f" % float(token)).rstrip("0").rstrip(".") or "0")
+    return out
+
+
+def validation_report(data, items):
+    """Deterministic, reproducible checks over a model synthesis.
+
+    This verifies structure, citations and numeric grounding in the cited
+    headlines only; it never claims the reported claims are true.
+    """
+    cited = {ref for key in ("claims", "uncertainties") for e in data[key] for ref in e["refs"]}
+    return {
+        "version": PROVENANCE_VERSION,
+        "checks": ["schema", "citations_exist", "citations_unique",
+                   "numbers_grounded_in_cited_headlines", "no_urls_in_text"],
+        "claims": len(data["claims"]), "uncertainties": len(data["uncertainties"]),
+        "cited_headlines": len(cited), "evidence_headlines": len(items),
+        "citation_coverage": round(len(cited) / len(items), 3) if items else 0,
+        "factual_verification": False,
+    }
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -73,7 +110,12 @@ def fallback(items, status="deterministic"):
                         if items else "Nenhuma manchete com ligação disponível."),
             "headlines": items, "claims": [], "uncertainties": [], "model": None,
             "created": datetime.now(timezone.utc).isoformat(), "status": status,
-            "evidence_key": evidence_key(items), "verification": "não verificada"}
+            "evidence_key": evidence_key(items), "verification": "não verificada",
+            "provenance": {"version": PROVENANCE_VERSION, "provider": "deterministic",
+                           "model": None, "model_digest": None,
+                           "evidence_sha256": evidence_key(items),
+                           "prompt_sha256": None, "response_sha256": None,
+                           "validation": None}}
 
 
 def invalidate_intelligence(snapshot, news):
@@ -90,6 +132,7 @@ def _validate(raw, items):
     if not isinstance(data, dict) or set(data) != {"claims", "uncertainties"}:
         raise ValueError("invalid analysis fields")
     ids = {n["id"] for n in items}
+    titles = {n["id"]: n.get("title", "") for n in items}
     for key in ("claims", "uncertainties"):
         entries = data[key]
         if not isinstance(entries, list) or not 1 <= len(entries) <= 5:
@@ -103,7 +146,29 @@ def _validate(raw, items):
                     or any(type(i) is not int or i not in ids for i in refs)
                     or len(refs) != len(set(refs))):
                 raise ValueError("invalid analysis citation or text")
+            if _URL_LIKE.search(text):
+                raise ValueError("url in analysis text")
+            grounded = set().union(*(_numbers(titles[ref]) for ref in refs))
+            if not _numbers(text) <= grounded:
+                raise ValueError("number not grounded in cited headlines")
     return data
+
+
+def _model_digest(opener, base_url, model):
+    """Best-effort Ollama model digest; absence never blocks synthesis."""
+    try:
+        request = urllib.request.Request(base_url.rstrip("/") + "/api/tags")
+        with opener.open(request, timeout=10) as response:
+            raw = response.read(MAX_RESPONSE + 1)
+        if len(raw) > MAX_RESPONSE:
+            return None
+        for entry in json.loads(raw).get("models") or []:
+            if model in (entry.get("name"), entry.get("model")):
+                digest = entry.get("digest")
+                return digest if isinstance(digest, str) and re.fullmatch(r"[a-f0-9]{64}", digest) else None
+    except Exception:
+        return None
+    return None
 
 
 def analyse(headlines, base_url, model):
@@ -115,13 +180,15 @@ def analyse(headlines, base_url, model):
     if not items:
         return fallback(items)
     prompt = [{k: n[k] for k in ("id", "title", "domain", "relation")} for n in items]
+    body = {"model": model, "system": SYSTEM, "prompt": json.dumps(prompt, ensure_ascii=False),
+            "stream": False, "format": SCHEMA, "options": {"temperature": 0.1, "num_predict": 650}}
     request = urllib.request.Request(
         base_url.rstrip("/") + "/api/generate",
-        data=json.dumps({"model": model, "system": SYSTEM, "prompt": json.dumps(prompt, ensure_ascii=False),
-                         "stream": False, "format": SCHEMA, "options": {"temperature": 0.1, "num_predict": 650}}).encode(),
+        data=json.dumps(body).encode(),
         headers={"Content-Type": "application/json"})
     # No redirect to another host; administrator controls the private endpoint.
     opener = urllib.request.build_opener(NoRedirect(), urllib.request.ProxyHandler({}))
+    digest = _model_digest(opener, base_url, model)
     with opener.open(request, timeout=180) as response:
         raw = response.read(MAX_RESPONSE + 1)
     if len(raw) > MAX_RESPONSE:
@@ -130,8 +197,19 @@ def analyse(headlines, base_url, model):
     if not isinstance(payload.get("response"), str) or payload.get("done") is not True:
         raise ValueError("incomplete model output")
     data = _validate(payload["response"], items)
-    return {**fallback(items, "experimental"), **data, "model": model,
-            "summary": "Síntese experimental de alegações em manchetes, não verificação factual."}
+    result = {**fallback(items, "experimental"), **data, "model": model,
+              "summary": "Síntese experimental de alegações em manchetes, não verificação factual."}
+    result["provenance"] = {
+        "version": PROVENANCE_VERSION, "provider": "ollama", "model": model,
+        "model_digest": digest, "evidence_sha256": evidence_key(items),
+        "prompt_sha256": _sha256({k: body[k] for k in ("model", "system", "prompt", "format", "options")}),
+        "response_sha256": _sha256(payload["response"]),
+        "eval_count": payload.get("eval_count") if type(payload.get("eval_count")) is int else None,
+        "prompt_eval_count": (payload.get("prompt_eval_count")
+                              if type(payload.get("prompt_eval_count")) is int else None),
+        "validation": validation_report(data, items),
+    }
+    return result
 
 
 def refresh_intelligence(base_url, model, last):
@@ -152,6 +230,7 @@ def refresh_intelligence(base_url, model, last):
         # Avoid logging untrusted model text or credentials in custom URLs.
         log.warning("Local model unavailable (%s)", type(exc).__name__)
         result = fallback(items, "unavailable")
+        result["provenance"]["failure_type"] = type(exc).__name__
     with lock:
         # Discard late responses from the previous collection.
         current_items = evidence_items(state.get("news") or [])

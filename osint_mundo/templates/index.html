@@ -1261,7 +1261,12 @@ function renderContext(d){
  document.getElementById('ai-label').textContent=L('Evidência e análise local','Evidence and local analysis');
  const status=ai.status==='unavailable'?L('Modelo indisponível · resumo determinístico. ','Model unavailable · deterministic summary. '):
   ai.status==='experimental'?L('Síntese experimental de IA. ','Experimental AI synthesis. '):L('Análise determinística, sem IA. ','Deterministic analysis, no AI. ');
- document.getElementById('ai-report').textContent=ai.evidence_key?status+L('Alegações reportadas, não verificadas. ','Reported claims, not verified. ')+(ai.created||'')+' — '+(ai.summary||''):
+ const prov=ai.provenance||{}, val=prov.validation||{};
+ const provLine=prov.provider==='ollama'?L(' Proveniência: modelo ',' Provenance: model ')+(prov.model||'—')+
+  (prov.model_digest?' · digest '+String(prov.model_digest).slice(0,12)+'…':' · '+L('digest indisponível','digest unavailable'))+
+  ' · '+L('evidência ','evidence ')+String(prov.evidence_sha256||'').slice(0,12)+'…'+
+  (val.checks?' · '+L('validação determinística: ','deterministic validation: ')+val.checks.length+' '+L('verificações, cobertura de citações ','checks, citation coverage ')+Math.round((val.citation_coverage||0)*100)+'%':'')+'.':'';
+ document.getElementById('ai-report').textContent=ai.evidence_key?status+L('Alegações reportadas, não verificadas. ','Reported claims, not verified. ')+(ai.created||'')+' — '+(ai.summary||'')+provLine:
   L('A aguardar evidência atualizada.','Waiting for updated evidence.');
  const refs=entries=>(entries||[]).map(entry=>'<li>'+esc(entry.text)+' '+(entry.refs||[]).map(id=>{
   const n=items.find(r=>r.id===id);return n?'<a href="'+safeHref(n.url)+'" target="_blank" rel="noopener">['+esc(id)+']</a>':'';
