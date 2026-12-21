@@ -23,6 +23,7 @@ from .forecast import update_forecasts
 from .headline_sources import collect_headlines
 from .history import FORMULA_VERSION, append_history, build_entry
 from .impact_queue import refresh_impacts
+from .impact_summary import summarize
 from .intelligence import invalidate_intelligence
 from .military import hot_baseline, military_points, stats_from_display
 from .notices import update_notices
@@ -458,7 +459,10 @@ def loop():
             logger.warning("review_queue failed error=%s", type(exc).__name__)
         else:
             try:
-                refresh_impacts(CACHE_FILE, queue)
+                impacts = refresh_impacts(CACHE_FILE, queue)
+                summary = summarize(queue, impacts)
+                with lock:
+                    state["impact_summary"] = summary
             except Exception as exc:
                 logger.warning("impact_queue failed error=%s", type(exc).__name__)
         time.sleep(max(5, COLLECT_SECONDS - (time.monotonic() - started)))

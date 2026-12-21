@@ -35,3 +35,4 @@ def refresh_impacts(cache, queue):
     write_snapshot(path.with_name("mimir-impact-briefs.json"), result)
     logger.info("impact_queue as_of=%s reports=%d observed=%d pending=%d unavailable=%d",
                 cutoff, len(reports), coverage["observed"], coverage["pending"], coverage["unavailable"])
+    return result
