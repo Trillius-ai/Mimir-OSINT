@@ -230,7 +230,7 @@ def page_factory(browser, ui_server):
         page.goto(ui_server + "/")
         # dados carregados e índice renderizado
         page.wait_for_function(
-            "document.getElementById('tindex').textContent.trim() === '54'")
+            "() => (document.getElementById('tindex').textContent.trim() === '54')")
         page.wait_for_timeout(400)  # traduções/clima mockados assentam
         return page, errors
 

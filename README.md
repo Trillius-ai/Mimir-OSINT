@@ -711,3 +711,23 @@ time() - mimir_operation_last_success_timestamp_seconds{kind="collector",source=
   externa do processo.
 - Não altera o esquema SQLite, não acrescenta dependências nem modifica o
   deployment ou as permissões do proxy.
+
+### Fase 8D: segurança operacional HTTP
+
+- Superfície só de leitura: apenas `GET`/`HEAD` nas rotas conhecidas;
+  qualquer outro método recebe `405` com `Allow: GET, HEAD`. Corpos em
+  pedidos são recusados (`413`), alvos demasiado longos `414` e excesso
+  de cabeçalhos `431`. Erros são JSON genérico, sem detalhes internos nem
+  versão do Python/servidor.
+- Limites generosos para LAN/TV, Grafana e validação read-only: 600
+  pedidos/minuto por IP (`429` com `Retry-After`) e 32 pedidos
+  concorrentes (`503` com `Retry-After`), com timeout de socket de 10 s.
+  Não substitui manter a porta fora da internet.
+- Todas as respostas levam CSP (sem objetos, frames ou forms externos;
+  script/style inline da UI e imagens HTTPS das fontes continuam a
+  funcionar, tal como o tradutor local HTTP na LAN), `nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+  `Permissions-Policy` restritiva e `Cross-Origin-Opener-Policy`.
+  APIs e `/health` vão com `Cache-Control: no-store`.
+- Não altera a fórmula do índice, limiares de alerta, esquema SQLite,
+  dependências nem deployment.
