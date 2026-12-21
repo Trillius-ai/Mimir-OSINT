@@ -1,6 +1,12 @@
 <!doctype html><html lang="pt"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#020806">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mimir">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png">
 <title>MIMIR // OSINT</title>
 <style>
 :root{--bg:#020806;--panel:#04120c;--panel2:#061a10;--line:#0f3d26;--txt:#c8f7d8;--mut:#5f9c78;--acc:#00ff88;--cyan:#00e5ff;--warn:#ffb300;--bad:#ff3355}
@@ -12,7 +18,14 @@ header{position:sticky;top:0;z-index:9;background:rgba(2,8,6,.92);backdrop-filte
 h1{font-size:22px;margin:0;letter-spacing:2px;color:var(--acc);text-shadow:0 0 12px rgba(0,255,136,.65)}
 h1 .cur{animation:blink 1.1s steps(1) infinite}
 @keyframes blink{50%{opacity:0}}
-.sub{color:var(--mut);font-size:12px;margin:5px 0 12px}
+.sub{color:var(--mut);font-size:12px;margin:4px 0 5px}
+.connection{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:999px;padding:3px 9px;margin:0 0 6px;color:var(--mut);font-size:11px;letter-spacing:.4px}
+.connection::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--acc);box-shadow:0 0 8px currentColor}
+.connection[data-state="offline"],.connection[data-state="error"]{color:var(--warn);border-color:rgba(255,179,0,.55)}
+.connection[data-state="offline"]::before,.connection[data-state="error"]::before{background:var(--warn)}
+.connection[data-state="reconnecting"]{color:var(--cyan)}
+.connection[data-state="reconnecting"]::before{background:var(--cyan)}
+#sw-update{margin:0 0 6px 8px;min-height:32px;padding:5px 10px}
 .headrow{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
 .refresh{background:transparent;color:var(--acc);border:1px solid var(--acc);border-radius:4px;padding:10px 16px;font:inherit;font-size:13px;cursor:pointer;min-height:44px;box-shadow:0 0 10px rgba(0,255,136,.25) inset}
 .refresh:hover{background:rgba(0,255,136,.12)}
@@ -224,7 +237,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 </style><link rel="manifest" href="/manifest.json">
 </head><body><div class="wrap">
 <header>
-<div class="headrow"><div><h1>&gt; MIMIR // OSINT<span class="cur">_</span></h1><div class="sub" id="sub">A ligar às fontes…</div></div>
+<div class="headrow"><div><h1>&gt; MIMIR // OSINT<span class="cur">_</span></h1><div class="sub" id="sub">A ligar às fontes…</div><span class="connection" id="connection" data-state="reconnecting" role="status" aria-live="polite">A ligar…</span><button class="refresh" id="sw-update" type="button" hidden onclick="location.reload()">[ NOVA VERSÃO — ATUALIZAR ]</button></div>
 <div class="headactions"><button class="refresh" id="sentinel" onclick="toggleSentinel()">[ SENTINELA ]</button> <span class="small" id="wakestate" title="Anti-suspensão do ecrã"></span> <button class="refresh" onclick="load()">[ ATUALIZAR ]</button>
 <button class="refresh cogbtn" id="options-open" type="button" aria-label="Opções" title="Opções" aria-haspopup="dialog" aria-controls="options-modal" aria-expanded="false" onclick="openOptions()"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="currentColor"><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(45 12 12)"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(90 12 12)"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(135 12 12)"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(180 12 12)"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(225 12 12)"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(270 12 12)"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(315 12 12)"/><circle cx="12" cy="12" r="6.1" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="12" cy="12" r="2.1"/></g></svg></button></div></div>
 <div class="tabs" id="tabs">
@@ -540,6 +553,27 @@ const TRCACHE=readStorageJSON('osint-tr',{})||{};
 // os estáticos. 'orig' mantém interface PT e manchetes no original.
 const L=(pt,en)=>LANG==='en'?en:pt;
 const LOC=()=>LANG==='en'?'en-GB':'pt-PT';
+let CONNECTION='reconnecting',LAST_SNAPSHOT_WARM=0,RECONNECT_TIMER=null;
+function setConnection(state,asOf){
+ CONNECTION=state;
+ const el=document.getElementById('connection');if(!el)return;
+ el.dataset.state=state;
+ const when=asOf?new Date(asOf).toLocaleString(LOC()):'—';
+ el.textContent=state==='online'?L('ONLINE — dados atuais','ONLINE — current data')
+  :state==='offline'?L('OFFLINE — snapshot de ','OFFLINE — snapshot from ')+when
+  :state==='error'?L('ERRO DE LIGAÇÃO — sem snapshot utilizável','CONNECTION ERROR — no usable snapshot')
+  :L('A RECONECTAR…','RECONNECTING…');
+}
+function scheduleReconnect(){
+ if(!RECONNECT_TIMER)RECONNECT_TIMER=setTimeout(()=>{RECONNECT_TIMER=null;load();},5000);
+}
+async function warmOfflineSnapshots(){
+ if(!navigator.onLine||Date.now()-LAST_SNAPSHOT_WARM<1800000)return;
+ LAST_SNAPSHOT_WARM=Date.now();
+ // Snapshots agregados e limitados pelo service worker; falhas não
+ // afetam o painel online nem geram erros de consola.
+ await Promise.allSettled([fetch('/api/history'),fetch('/api/forecasts?limit=100')]);
+}
 const TRMAP={
  'Baixo':'Low','Moderado':'Moderate','Elevado':'High','Severo':'Severe',
  'Conflitos ativos (War Map)':'Active conflicts (War Map)',
@@ -661,7 +695,7 @@ function applyLang(){
   while(node=walker.nextNode()){
    const parent=node.parentElement;
    if(!parent||['SCRIPT','STYLE'].includes(parent.tagName))continue;
-   if(parent.closest('#news,#archive-results,#archive-search-status,#tparts,#tdetail,#sub,#errors,#forecast5,#emergency,#armar-list,#warstats,#wartop,#warlist,#mapinfo'))continue;
+   if(parent.closest('#news,#archive-results,#archive-search-status,#tparts,#tdetail,#sub,#connection,#sw-update,#errors,#forecast5,#emergency,#armar-list,#warstats,#wartop,#warlist,#mapinfo'))continue;
    if(node.nodeValue.trim())STATIC_NODES.push([node,node.nodeValue]);
   }
  }
@@ -1150,25 +1184,52 @@ function renderNews(skipTr){
  }).join('')||'<li>'+L('Sem manchetes para este filtro.','No headlines for this filter.')+'</li>';
  if(!skipTr&&LANG!=='orig')translateTitles(list);
 }
+function normalizeSearch(v){return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();}
+function localArchiveSearch(q,kind){
+ const terms=normalizeSearch(q).split(/\s+/).filter(Boolean);
+ const matches=text=>terms.every(term=>normalizeSearch(text).includes(term));
+ const headlines=kind==='forecast'?[]:(DATA?.news||[]).filter(n=>matches(
+  [n.title,n.publisher,n.domain,n.country,n.cat].join(' '))).slice(0,20).map(n=>({
+   kind:'headline',title:n.title,url:n.url,source:n.publisher||n.domain||'',
+   timestamp:DATA.updated,snippet:L('Snapshot local offline; manchete não verificada.','Offline local snapshot; unverified headline.')}));
+ const forecasts=kind==='headline'?[]:(DATA?.forecasts||[]).filter(f=>matches(
+  [f.id,f.question].join(' '))).slice(0,20).map(f=>({
+   kind:'forecast',title:f.question||f.id,source:'Mimir',timestamp:f.created,
+   snippet:L('Snapshot local offline.','Offline local snapshot.')}));
+ return [...headlines,...forecasts].slice(0,20);
+}
+function renderArchiveResults(data,local=false){
+ const status=document.getElementById('archive-search-status'),list=document.getElementById('archive-results');
+ const asOf=DATA?.offline_snapshot?.as_of||DATA?.updated;
+ status.textContent=data.count+' '+(local
+  ?L('resultado(s) no snapshot local offline de ','result(s) in the offline local snapshot from ')+(asOf?new Date(asOf).toLocaleString(LOC()):'—')
+  :L('resultado(s) no arquivo','archive result(s)'));
+ list.innerHTML=(data.results||[]).map(item=>{
+  const date=item.timestamp?new Date(item.timestamp).toLocaleString(LOC()):L('sem data','no date');
+  const type=item.kind==='forecast'?L('previsão','forecast'):L('manchete não verificada','unverified headline');
+  const title=item.url?'<a href="'+safeHref(item.url)+'" target="_blank" rel="noopener">'+esc(item.title)+'</a>':esc(item.title);
+  return '<li>'+title+' <span class="small">['+esc(type)+' · '+esc(item.source||'')+' · '+esc(date)+']</span>'+(item.snippet?'<br><span class="small">'+esc(item.snippet)+'</span>':'')+'</li>';
+ }).join('')||'<li>'+L('Sem resultados.','No results.')+'</li>';
+}
 async function searchArchive(){
  const input=document.getElementById('archive-q'),status=document.getElementById('archive-search-status'),list=document.getElementById('archive-results');
  const q=(input.value||'').trim(),kind=document.getElementById('archive-kind').value;
  if(!q){status.textContent=L('Escreve um termo de pesquisa.','Enter a search term.');list.innerHTML='';return;}
+ if(!navigator.onLine||DATA?.offline){
+  const results=localArchiveSearch(q,kind);
+  renderArchiveResults({count:results.length,results},true);
+  return;
+ }
  status.textContent=L('A pesquisar arquivo…','Searching archive…');list.innerHTML='';
  try{
   const r=await fetch('/api/search?q='+encodeURIComponent(q)+'&kind='+encodeURIComponent(kind)+'&limit=20');
   const data=await r.json();
   if(!r.ok)throw new Error(data.error||r.status);
-  status.textContent=data.count+' '+L('resultado(s) no arquivo','archive result(s)');
-  list.innerHTML=(data.results||[]).map(item=>{
-   const date=item.timestamp?new Date(item.timestamp).toLocaleString(LOC()):L('sem data','no date');
-   const type=item.kind==='forecast'?L('previsão','forecast'):L('manchete não verificada','unverified headline');
-   const title=item.url?'<a href="'+safeHref(item.url)+'" target="_blank" rel="noopener">'+esc(item.title)+'</a>':esc(item.title);
-   return '<li>'+title+' <span class="small">['+esc(type)+' · '+esc(item.source||'')+' · '+esc(date)+']</span>'+(item.snippet?'<br><span class="small">'+esc(item.snippet)+'</span>':'')+'</li>';
-  }).join('')||'<li>'+L('Sem resultados no arquivo.','No archive results.')+'</li>';
+  renderArchiveResults(data);
  }catch(e){
-  status.textContent=L('Pesquisa no arquivo indisponível.','Archive search unavailable.');
-  list.innerHTML='';
+  const results=localArchiveSearch(q,kind);
+  if(DATA)renderArchiveResults({count:results.length,results},true);
+  else{status.textContent=L('Pesquisa no arquivo indisponível.','Archive search unavailable.');list.innerHTML='';}
  }
 }
 
@@ -1250,12 +1311,28 @@ function renderForecastReview(d){
  }).join('')||'<li>'+L('Sem avisos registados.','No recorded notices.')+'</li>';
 }
 async function load(){
- try{DATA=await (await fetch('/api')).json();}catch(e){document.getElementById('sub').textContent=L('> sem ligação ao servidor. A tentar outra vez…','> no connection to the server. Retrying…');return;}
+ let response;
+ try{
+  response=await fetch('/api');
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||response.status);
+  DATA=data;
+ }catch(e){
+  setConnection(DATA?'offline':'error',DATA?.offline_snapshot?.as_of||DATA?.updated);
+  document.getElementById('sub').textContent=DATA
+   ?L('> sem ligação ao servidor — a mostrar o último snapshot. A tentar outra vez…','> no server connection — showing the last snapshot. Retrying…')
+   :L('> sem ligação ao servidor e sem snapshot offline. A tentar outra vez…','> no server connection and no offline snapshot. Retrying…');
+  scheduleReconnect();
+  return;
+ }
+ if(RECONNECT_TIMER){clearTimeout(RECONNECT_TIMER);RECONNECT_TIMER=null;}
  const d=DATA;
+ setConnection(d.offline?'offline':'online',d.offline_snapshot?.as_of||d.updated);
+ if(d.offline)scheduleReconnect();else warmOfflineSnapshots();
  renderContext(d);renderSeismic(d);renderForecastReview(d);
  document.getElementById('sub').textContent=`> ${L('atualizado','updated')} ${rel(d.updated)} · ${d.updated?new Date(d.updated).toLocaleString(LOC()):'—'} · ${L('fontes públicas · recolha de 30 em 30 min','public sources · collected every 30 min')}`;
  if(d.quality){document.getElementById('sub').textContent+=' · '+L('Cobertura de dados','Data coverage')+' '+d.quality.coverage+'%'+(d.quality.provisional?' · '+L('Índice provisório','Provisional index'):'');}
- if(d.offline)document.getElementById("sub").textContent+=" · "+L("OFFLINE — dados em cache","OFFLINE — cached data");
+ if(d.offline)document.getElementById("sub").textContent+=" · "+L("OFFLINE — snapshot limitado de ","OFFLINE — limited snapshot from ")+(d.offline_snapshot?.as_of?new Date(d.offline_snapshot.as_of).toLocaleString(LOC()):'—');
  const strong=d.quakes.filter(q=>q.mag>=6).length;
  const red=d.alerts.filter(a=>['orange','red'].includes((a.level||'').toLowerCase())).length;
  const conflict=d.news.filter(n=>n.cat==='Conflito').length;
@@ -1382,6 +1459,25 @@ document.getElementById('radarplay').onclick=()=>{
  if(RADAR_TIMER){clearInterval(RADAR_TIMER);RADAR_TIMER=null;return;}
  RADAR_I=0;drawRadar();
  RADAR_TIMER=setInterval(()=>{RADAR_I++;if(RADAR_I>=((DATA.radar||{}).frames||[]).length){clearInterval(RADAR_TIMER);RADAR_TIMER=null;RADAR_I--;return;}drawRadar();},700);};
+window.addEventListener('offline',()=>setConnection('offline',DATA?.offline_snapshot?.as_of||DATA?.updated));
+window.addEventListener('online',()=>{setConnection('reconnecting');load();});
 load();setInterval(load,300000);
-if("serviceWorker" in navigator && window.isSecureContext && !navigator.webdriver){navigator.serviceWorker.register("/sw.js").catch(()=>{});}
+if("serviceWorker" in navigator && window.isSecureContext){
+ navigator.serviceWorker.register("/sw.js").then(reg=>{
+  // Na primeira visita o /api inicial ainda não passa pelo SW. Quando ele
+  // assume controlo, recarregar uma vez para criar o snapshot offline.
+  if(navigator.serviceWorker.controller){LAST_SNAPSHOT_WARM=0;warmOfflineSnapshots();}
+  else navigator.serviceWorker.addEventListener('controllerchange',()=>{
+   LAST_SNAPSHOT_WARM=0;load();
+  },{once:true});
+  const showUpdate=()=>{const b=document.getElementById('sw-update');if(b){b.hidden=false;b.textContent=L('[ NOVA VERSÃO — ATUALIZAR ]','[ NEW VERSION — REFRESH ]');}};
+  if(reg.waiting&&navigator.serviceWorker.controller)showUpdate();
+  reg.addEventListener('updatefound',()=>{
+   const worker=reg.installing;if(!worker)return;
+   worker.addEventListener('statechange',()=>{
+    if(worker.state==='installed'&&navigator.serviceWorker.controller)showUpdate();
+   });
+  });
+ }).catch(()=>{});
+}
 </script></body></html>
