@@ -10,6 +10,7 @@ from statistics import median
 
 from .asset_context import select_assets
 from .association_history import MIN_SAMPLE, replay
+from .association_maturity import annotate
 from .evidence_history import _reference
 from .forecast_eval import timestamp
 from .market_coverage import SYMBOLS, session
@@ -121,7 +122,7 @@ def compare(path, start, as_of, asset="^IXIC", benchmark="^GSPC"):
         if any(g["used"] for g in events["groups"]):
             fresh, hits = _coverage(db, timestamp(start) - timedelta(weeks=WEEKS, days=1), timestamp(as_of))
         groups = [_match(db, g, fresh, hits) for g in events["groups"]]
-    return dict(version=1, start=events["start"], as_of=events["as_of"], groups=groups,
+    return dict(version=1, start=events["start"], as_of=events["as_of"], groups=groups, maturity=annotate(groups),
                 weeks=WEEKS, minimum=MIN_SAMPLE, retrospective=True, causal_attribution=False,
                 predictive_validation=False, affects_risk=False)
 
