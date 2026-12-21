@@ -50,3 +50,39 @@ unassessed_revisions conta as outras versões da janela, mesmo sem relação
 com a alegação. Nenhum estado confirma verdade factual. Sem ficheiro,
 o resultado fica unreviewed. Sem escrita, migração, HTTP ou efeito no
 índice. Reverter o commit remove a ferramenta.
+
+## 13B — triagem automática local
+
+```sh
+python -m osint_mundo.corroboration data/mimir-evidence.sqlite3 \
+  --start 2026-12-21T00:00:00Z --as-of 2026-12-21T12:00:00Z --triage
+```
+
+Ajustar as datas aos ciclos locais. Após verificar a proveniência de uma
+fonte primária para a alegação, repetir com `--primary ID_DA_REVISAO`,
+usando a chave de references. A opção é repetível. Uma referência fora
+da janela ou ingerida após o corte provoca erro. Sem designação, a lista
+designated_primary fica vazia. A seleção é feita pelo revisor no momento
+da consulta. Não se presume que a seleção era conhecida à data de corte.
+
+- shared_signals agrupa host, artigo, redação ou agência em comum. Um
+  host ou agência pode cobrir assuntos distintos. Estes indícios não
+  demonstram que os relatos derivam do mesmo acontecimento.
+- possible_disagreements agrupa variantes com a mesma redação restante
+  depois de normalizar espaços, maiúsculas e marcas de agência. Compara
+  uma só alteração de número, negação ou par de verbos PT/EN. Exige três
+  palavras e exclui perguntas explícitas e alguns termos de incerteza.
+  Formatos numéricos, datas, correções e mudanças no tempo podem produzir
+  falsos positivos. Paráfrases, traduções e múltiplas diferenças podem escapar.
+- Cada variante lista revisões e as primárias designadas presentes. Consultar
+  references para URL, disponibilidade, publicação e estados dos lotes.
+  unmatched_primary indica ausência de texto idêntico ou variação detetada.
+  Não se consultam documentos externos nem se compara o corpo dos artigos.
+- review_required indica diferenças para inspeção. inconclusive também
+  cobre arquivo vazio ou incompleto. O estado geral permanece unreviewed.
+  Confirmar a atualidade, os documentos e o contexto antes de usar --review
+  numa invocação separada. A triagem não altera a classificação da fase 13A.
+
+Teste de aceitação numa cópia privada do arquivo: registar apenas número
+de ciclos, referências, grupos por motivo e falsos positivos revistos.
+Não publicar o JSON. Reverter o commit remove as opções sem mudar a base.

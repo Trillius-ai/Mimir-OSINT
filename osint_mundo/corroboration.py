@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 from .evidence_history import history
 from .forecast_eval import timestamp
+from .triage import triage
 
 WIRE = re.compile(r"^(Reuters|AFP|AP|Lusa|EFE)\s*[:–—-]|\((Reuters|AFP|AP|Lusa|EFE)\)", re.I)
 DOMAINS = {"reuters.com": "reuters", "afp.com": "afp", "apnews.com": "ap",
@@ -115,8 +116,14 @@ def main():
     parser.add_argument("database")
     parser.add_argument("--start", required=True)
     parser.add_argument("--as-of", required=True)
-    parser.add_argument("--review", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--review", type=Path)
+    mode.add_argument("--triage", action="store_true", help="compare headlines for manual review")
+    parser.add_argument("--primary", action="append", default=[], metavar="REVISION",
+                        help="archived revision designated as primary by the reviewer")
     args = parser.parse_args()
+    if args.primary and not args.triage:
+        parser.error("--primary requires --triage")
     try:
         snapshot = history(args.database, args.start, args.as_of)
         review = None
@@ -128,7 +135,10 @@ def main():
             review = json.loads(data)
             if not isinstance(review, dict):
                 raise ValueError("expected review object")
-        print(json.dumps(assess(snapshot, review), ensure_ascii=False))
+        result = assess(snapshot, review)
+        if args.triage:
+            result["triage"] = triage(snapshot, result["references"], args.primary)
+        print(json.dumps(result, ensure_ascii=False))
     except (sqlite3.Error, ValueError, OSError) as exc:
         parser.error(str(exc))
 
