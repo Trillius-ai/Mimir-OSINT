@@ -13,7 +13,11 @@ from .market_events import study
 def brief(path, start, as_of, revision, asset, benchmark, review=None):
     if review is not None and not isinstance(review, dict):
         raise ValueError("expected phase 13 review")
-    network = graph(path, start, as_of)
+    return _from_graph(path, graph(path, start, as_of), revision, asset, benchmark, review)
+
+
+def _from_graph(path, network, revision, asset, benchmark, review=None):
+    start, as_of = network["start"], network["as_of"]
     node = "revision:" + revision
     if node not in network["nodes"]:
         raise ValueError("revision outside window")
