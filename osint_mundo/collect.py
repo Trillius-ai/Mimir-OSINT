@@ -30,6 +30,7 @@ from .military import hot_baseline, military_points, stats_from_display
 from .notices import update_notices
 from .operations import observe
 from .quality import apply_quality
+from .reliability import refresh_reliability
 from .review_queue import refresh_queue
 from .seismic import compare_catalogues, parse_catalog
 from .signals import update_signals
@@ -371,6 +372,7 @@ def collect():
         state["analytical_notices"] = update_notices(state["history"], state.get("analytical_notices"))
         state["simulated_alerts"] = update_simulated_alerts(state, state.get("simulated_alerts"), datetime.now(timezone.utc).isoformat())
         state["updated"] = datetime.now(timezone.utc).isoformat()
+        entry["cycle"] = state["updated"]  # Exact private join to the evidence archive.
         # Validação de precisão/atualidade, não-fatal: fica em
         # state["validation"] e os erros graves juntam-se a errors.
         try:
@@ -464,7 +466,13 @@ def loop():
                 summary = summarize(queue, impacts)
                 with lock:
                     state["impact_summary"] = summary
+                    risk_history = list(state.get("history") or [])
             except Exception as exc:
                 logger.warning("impact_queue failed error=%s", type(exc).__name__)
+            else:
+                try:
+                    refresh_reliability(CACHE_FILE, impacts, risk_history)
+                except Exception as exc:
+                    logger.warning("reliability failed error=%s", type(exc).__name__)
         schedule_maturity(CACHE_FILE)
         time.sleep(max(5, COLLECT_SECONDS - (time.monotonic() - started)))
