@@ -31,6 +31,7 @@ from .notices import update_notices
 from .operations import observe
 from .quality import apply_quality
 from .reliability import refresh_reliability
+from .review_assistant import refresh_assistant
 from .review_queue import refresh_queue
 from .seismic import compare_catalogues, parse_catalog
 from .signals import update_signals
@@ -470,9 +471,18 @@ def loop():
             except Exception as exc:
                 logger.warning("impact_queue failed error=%s", type(exc).__name__)
             else:
-                try:
-                    refresh_reliability(CACHE_FILE, impacts, risk_history)
-                except Exception as exc:
-                    logger.warning("reliability failed error=%s", type(exc).__name__)
+                _refresh_reviews(queue, impacts, risk_history)
         schedule_maturity(CACHE_FILE)
         time.sleep(max(5, COLLECT_SECONDS - (time.monotonic() - started)))
+
+
+def _refresh_reviews(queue, impacts, risk_history):
+    try:
+        reliability = refresh_reliability(CACHE_FILE, impacts, risk_history)
+    except Exception as exc:
+        logger.warning("reliability failed error=%s", type(exc).__name__)
+        return
+    try:
+        refresh_assistant(CACHE_FILE, queue, reliability)
+    except Exception as exc:
+        logger.warning("review_assistant failed error=%s", type(exc).__name__)
