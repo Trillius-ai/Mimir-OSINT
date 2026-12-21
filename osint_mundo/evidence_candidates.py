@@ -1,0 +1,121 @@
+"""Prepare bounded, unverified review packets from archived headlines."""
+import argparse
+import json
+import re
+import sqlite3
+
+from .corroboration import assess
+from .evidence_history import history
+from .forecast_eval import timestamp
+from .knowledge_graph import PATTERNS
+from .triage import triage
+
+TOPICS = {
+    **PATTERNS,
+    "institution:ECB": re.compile(r"\b(?:bce|ecb|banco central europeu|european central bank)\b"),
+    "topic:rates": re.compile(r"\b(?:interest rates?|taxas? de juro[s]?|policy rates?)\b"),
+    "topic:inflation": re.compile(r"\b(?:inflation|inflação)\b"),
+    "topic:policy": re.compile(r"\b(?:monetary policy|política monetária)\b"),
+}
+ECB = {"ecb.europa.eu"}
+STOP = set("para como mais entre sobre após with from after this that their says what have news live".split())
+
+
+def _features(row):
+    text = row["wording"]
+    topics = {key for key, pattern in TOPICS.items() if pattern.search(text)}
+    if row["host"] in ECB:
+        topics.add("institution:ECB")
+    terms = set(re.findall(r"\b[^\W\d_]{4,}\b", text)) - STOP
+    return topics, terms
+
+
+def _packet(seed, index, features, differences, as_of):
+    source = index[seed]
+    topics, terms = features[seed]
+    flags = {}
+    for group in differences:
+        for alt in group["alternatives"]:
+            if seed in alt["revisions"]:
+                for other in group["alternatives"]:
+                    if other is not alt:
+                        for rev in other["revisions"]:
+                            flags.setdefault(rev, set()).add(group["reason"])
+                break
+    matches = []
+    for rev, row in index.items():
+        if rev == seed:
+            continue
+        overlap = topics & features[rev][0]
+        words = terms & features[rev][1]
+        same = source["wording"] == row["wording"]
+        related = (len(overlap) >= 2 and any(not t.startswith("country:") for t in overlap))
+        lexical = len(words) >= 3 and 2 * len(words) >= len(terms | features[rev][1])
+        if not (same or related or lexical or rev in flags):
+            continue
+        shared = [k for k in ("host", "article", "wording") if source[k] == row[k]]
+        if set(source["agencies"]) & set(row["agencies"]):
+            shared.append("agency")
+        kind = ("disagreement" if rev in flags else "possible_copy" if same else
+                "ecb_context" if row["host"] in ECB else "related")
+        priority = {"disagreement": 0, "ecb_context": 1, "related": 2, "possible_copy": 3}[kind]
+        rank = (priority, bool(shared), -len(overlap), -len(words), rev)
+        matches.append((rank, dict(revision=rev, kind=kind, shared_signals=shared,
+                                   differences=sorted(flags.get(rev, ())), topics=sorted(overlap),
+                                   terms=sorted(words)[:10])))
+    # Surface distinct leads before repeated deliveries, without claiming independence.
+    seen = set()
+    leads, repeats = [], []
+    for _, match in sorted(matches):
+        row = index[match["revision"]]
+        keys = {("host", row["host"]), ("wording", row["wording"])}
+        keys.update(("agency", name) for name in row["agencies"])
+        (repeats if keys & seen else leads).append(match)
+        seen.update(keys)
+    selected = (leads + repeats)[:10]
+    evidence = [dict(revision=seed, stance="unclear", independent=False, basis="seed")]
+    evidence.extend(dict(revision=m["revision"], stance="unclear", independent=False,
+                         basis=m["kind"]) for m in selected)
+    return dict(seed=seed, candidates=selected, omitted=len(matches) - len(selected),
+                review_draft=dict(claim=source["title"], reviewed_at=as_of, evidence=evidence))
+
+
+def candidates(path, start, as_of, revision=None):
+    snapshot = history(path, start, as_of)
+    index = assess(snapshot)["references"]
+    if len(index) > 2000:
+        raise ValueError("too many revisions, narrow the window")
+    signals = triage(snapshot, index)
+    for rev, row in index.items():
+        row["collector"] = snapshot["articles"][row["article"]][rev]["reference"].get("collector")
+    if revision is not None and revision not in index:
+        raise ValueError("revision unavailable at cutoff")
+    features = {rev: _features(row) for rev, row in index.items()}
+    ordered = sorted(index, key=lambda r: (timestamp(index[r]["available"]), r), reverse=True)
+    seeds = [revision] if revision is not None else ordered[:20]
+    packets = [_packet(seed, index, features, signals["possible_disagreements"], snapshot["as_of"])
+               for seed in seeds]
+    used = set(seeds)
+    for packet in packets:
+        used.update(c["revision"] for c in packet["candidates"])
+    return dict(version=1, start=snapshot["start"], as_of=snapshot["as_of"], searched=len(index),
+                packets=packets, references={r: index[r] for r in sorted(used)},
+                factual_verification=False, independent_confirmation=None, affects_risk=False)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("database")
+    parser.add_argument("--start", required=True)
+    parser.add_argument("--as-of", required=True)
+    parser.add_argument("--revision")
+    args = parser.parse_args()
+    try:
+        result = candidates(args.database, args.start, args.as_of, args.revision)
+    except (sqlite3.Error, ValueError, OSError) as exc:
+        parser.error(str(exc))
+    print(json.dumps(result, ensure_ascii=False, sort_keys=True, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()
