@@ -242,6 +242,10 @@ def refresh_intelligence(base_url, model, last):
 
 
 def intelligence_loop():
+    from .config import CACHE_FILE
+    from .dossier_ai import refresh
+
+    dossiers = {}
     base_url = os.environ.get("MIMIR_OLLAMA_URL", "").strip()
     model = os.environ.get("MIMIR_OLLAMA_MODEL", "").strip()
     if not base_url or not model:
@@ -249,4 +253,8 @@ def intelligence_loop():
     last = None
     while True:
         last = refresh_intelligence(base_url, model, last)
+        try:
+            dossiers = refresh(CACHE_FILE, base_url, model, dossiers)
+        except Exception as exc:
+            log.warning("dossier_ai unavailable error=%s", type(exc).__name__)
         time.sleep(1800)
