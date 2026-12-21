@@ -10,6 +10,13 @@ from .evidence_history import history
 from .forecast_eval import timestamp
 from .reliability import LIMIT, _reviews
 from .review_queue import write_snapshot
+from .review_suggestions import suggestions
+
+GAP_LABELS = {
+    "primary_document": "documento primário", "independent_source": "fonte independente",
+    "timing": "data e hora", "location": "local", "scope": "âmbito",
+    "figures": "valores", "context": "contexto",
+}
 
 ACTIONS = {
     "check_disagreement": "Comparar versões divergentes",
@@ -31,7 +38,7 @@ def _load(root):
         queue = json.load(stream)
     if any(data[k] != queue[k] for k in ("as_of", "start")):
         raise ValueError("Recolha em atualização. Tenta novamente.")
-    return data, queue["references"]
+    return data, queue
 
 
 def _save(root, data, seed, review, previous):
@@ -49,14 +56,21 @@ def _save(root, data, seed, review, previous):
 
 
 def run(root, prefix=None):
-    data, refs = _load(root)
+    data, queue = _load(root)
+    refs = queue["references"]
+    proposals = suggestions(root, data, queue)
     print("Corte UTC", data["as_of"])
     if not data["items"]:
         print("Sem dossiers nesta recolha.")
     if not prefix:
+        print("Sugestões de IA disponíveis", len(proposals))
         for item in data["items"]:
             seed = item["seed"]
-            print(seed[:12], ACTIONS[item["action"]], _safe(refs[seed]["title"]))
+            hint = proposals.get(seed)
+            label = ""
+            if hint:
+                label = "[IA: possível divergência]" if "contradicts" in hint["stances"] else "[IA]"
+            print(seed[:12], label, ACTIONS[item["action"]], _safe(refs[seed]["title"]))
         return
     matches = [item for item in data["items"] if item["seed"].startswith(prefix)]
     if len(matches) != 1:
@@ -69,11 +83,21 @@ def run(root, prefix=None):
     print(ACTIONS[item["action"]], "· Estado anterior", item["claim_status"])
     print("Grupos por sinais comuns. Grupos diferentes não demonstram independência.")
     print("Candidatos omitidos", item["omitted"])
+    packet = next(p for p in queue["packets"] if p["seed"] == seed)
     for i, check in enumerate(item["checks"]):
         ref = refs[check["revision"]]
         print(i, "Grupo", check["group"] + 1, check["kind"], _safe(ref["title"]))
         print(_safe(ref["url"]), ref["published"] or "sem data")
+        if check["kind"] == "archive_lead":
+            print("Pista do arquivo por termos comuns", *map(_safe, packet["candidates"][i - 1]["terms"]))
         print("Avisos", *check["flags"], *check["differences"], *check["shared"])
+    hint = proposals.get(seed)
+    if hint:
+        print("IA experimental sobre a manchete 0. Verifica cada hipótese nos documentos originais.")
+        labels = {"supports": "possível apoio", "contradicts": "possível contradição", "unclear": "incerta"}
+        for number, stance in enumerate(hint["stances"], 1):
+            print("Fonte", number, labels[stance])
+        print("Por verificar", ", ".join(GAP_LABELS[g] for g in hint["gaps"]))
     claim = input("Alegação concreta a verificar (Enter cancela): ").strip()
     if not claim:
         return
