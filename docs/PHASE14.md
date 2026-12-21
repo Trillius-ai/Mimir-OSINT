@@ -42,3 +42,49 @@ Para aceitação, usar uma cópia privada. Verificar os tempos da base e do fim,
 comparar manualmente um par válido quando existir e reportar apenas contagens
 por estado e desvios. Sem escrita, serviço novo ou migração. Reverter o commit
 remove a consulta.
+
+## 14B — modelo de mercado e contexto temporal
+
+Usar os mesmos argumentos da fase 14A com o módulo market_model.
+
+```sh
+python -m osint_mundo.market_model data/mimir-evidence.sqlite3 \
+  --revision ID --asset '^IXIC' --benchmark '^GSPC' \
+  --as-of 2026-12-21T18:00:00Z
+```
+
+Para cada horizonte, prior mede o movimento anterior à deteção e post o
+posterior. O par de cotações na fronteira deve coincidir. Cada janela
+continua sujeita às condições da fase 14A. Uma subida anterior pode
+anteceder a primeira observação local por atraso na recolha.
+
+Para estimar o retorno esperado, usar o mesmo par de instrumentos, metadados
+e horizonte, com início à mesma hora UTC nos 120 dias anteriores. Começar
+três dias antes da deteção para evitar a janela de análise. Para o horizonte
+de 24 h saltar de dois em dois dias para evitar sobreposição de intervalos
+reais. Os outros horizontes usam um início por dia. Horários de verão,
+feriados, alterações do contrato e duração efetiva das janelas podem afetar
+a comparabilidade. Os intervalos são selecionados pela disponibilidade
+dos pares, sem condicionar ao sinal dos retornos.
+
+O ajuste por mínimos quadrados usa os retornos simples em percentagem da
+fase 14A. expected_pct = alpha_pct + beta × benchmark_pct. abnormal_pp é o
+retorno observado menos o esperado, em pontos percentuais. O mínimo inicial
+de 30 pares históricos por horizonte é uma regra operacional proposta.
+Não garante precisão. Com histórico insuficiente ou referência constante
+o resultado omite a estimativa. extrapolated avisa quando o retorno da
+referência excede a amplitude da amostra. Não há teste de significância
+nem correção para múltiplas comparações. Não atribuir causalidade.
+
+contemporaneous mostra até 200 outras revisões por primeira disponibilidade
+no arquivo entre 24 h antes e 24 h depois, respeitando o corte. Uma revisão
+do mesmo URL recebe same_article. Verificar truncated antes de interpretar.
+São pistas para investigar possíveis explicações concorrentes. Podem ser
+cópias ou acontecimentos irrelevantes. O cálculo da primeira ocorrência
+percorre o histórico e pode demorar em bases grandes. Manter o JSON privado.
+
+Aceitação local em cópia privada: repetir o teste de 14A, confrontar prior
+e post com os preços disponíveis e reportar n e os estados por horizonte.
+Na ausência de amostra suficiente confirmar que abnormal_pp está ausente.
+Não publicar títulos, URLs ou JSON. Reverter o commit remove apenas a
+consulta nova, testes e documentação.
