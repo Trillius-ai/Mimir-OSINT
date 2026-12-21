@@ -1355,6 +1355,14 @@ function renderMaturity(s){
  if(age>8*3600000)label.textContent+=L(' · desatualizado',' · stale');
  add(box,'p',new Date(s.as_of).toISOString().slice(0,16).replace('T',' ')+' UTC · '+L('janela de até ','window up to ')+s.days+L(' dias',' days'),'small');
  if(!s.groups)add(box,'p',L('Sem associações nesta janela.','No associations in this window.'));
+ const c=s.coverage;
+ if(c&&Number.isSafeInteger(c.collection_days)){
+  add(box,'p',L('Arquivo real: ','Actual archive: ')+c.collection_days+L(' dias com recolha em ',' collection days over ')+(c.span_days??'—')+L(' dias corridos · notícias frescas em ',' calendar days · fresh news on ')+c.fresh_news_days+L(' dias · cotações do par em ',' days · pair quotes on ')+c.quote_days+L(' dias.',' days.'));
+  add(box,'p',L('Eventos observados ','Observed events ')+c.observed_events+L(' · pares evento–controlo ',' · event–control pairs ')+c.matched_pairs+L(' · melhor grupo ',' · best group ')+c.best_pairs+'/30 '+L('pares e ','pairs and ')+c.best_weeks+'/6 '+L('semanas.','weeks.'));
+  const why=[['no_observed_events',L('sem eventos observados','no observed events')],['no_pairs',L('sem pares','no pairs')],['minimum_pairs',L('menos de 30 pares','under 30 pairs')],['minimum_weeks',L('menos de 6 semanas','under 6 weeks')],['half_coverage',L('controlos abaixo de 50%','controls below 50%')],['positive_week_majority',L('sem maioria de semanas positivas','no positive-week majority')]].filter(([k])=>c.reasons?.[k]).map(([k,t])=>t+': '+c.reasons[k]);
+  if(why.length)add(box,'p',L('Porque ainda é insuficiente (grupos, motivos sobrepostos): ','Why it is still insufficient (groups, overlapping reasons): ')+why.join(' · ')+'.');
+  add(box,'p',L('Os controlos precisam de semanas anteriores comparáveis; histórico curto não prova ausência de efeito.','Controls need comparable earlier weeks; short history does not prove absence of an effect.'),'small');
+ }
  add(box,'p',L('Grupos por regra, ativo, referência e prazo. Uma semana positiva indica que a diferença absoluta face à referência foi maior, em mediana, após a notícia do que nos períodos de controlo.','Groups by rule, asset, benchmark and horizon. A positive week means the median change in absolute spread against the benchmark was greater after news than in control periods.'));
  for(const [key,color,title,note] of rows){
   const row=add(box,'div','','m-level');

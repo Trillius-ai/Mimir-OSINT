@@ -3,11 +3,14 @@ import logging
 import os
 import threading
 import time
+from collections import Counter
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .association_controls import compare
 from .association_maturity import LEVELS
+from .search import open_readonly
 from .state import lock, state
 
 logger = logging.getLogger(__name__)
@@ -29,7 +32,51 @@ def summary(cache, now):
                 raise
     data = result["maturity"]
     return dict(as_of=result["as_of"], days=days, groups=data["family_size"],
-                levels={key: data["levels"][key] for key in LEVELS})
+                levels={key: data["levels"][key] for key in LEVELS},
+                coverage=_coverage(path, result, asset, benchmark))
+
+
+def _coverage(path, result, asset, benchmark):
+    """Aggregate archive coverage and why groups remain immature; no identities."""
+    with closing(open_readonly(path)) as db:
+        row = db.execute("""
+            SELECT min(max(cycle,ingested)), max(max(cycle,ingested)),
+                   count(DISTINCT substr(max(cycle,ingested),1,10)),
+                   count(DISTINCT CASE WHEN news_status='present' AND COALESCE(rejected,0)=0
+                       AND COALESCE(news_source,'') NOT IN ('archive_rss','cache')
+                       THEN substr(max(cycle,ingested),1,10) END)
+            FROM cycles_v1 WHERE max(cycle,ingested)<=?""", (result["as_of"],)).fetchone()
+        quote_days = db.execute("""
+            SELECT count(DISTINCT substr(max(c.cycle,c.ingested),1,10))
+            FROM cycles_v1 c JOIN quotes_v1 a ON a.cycle=c.cycle AND a.symbol=?
+            JOIN quotes_v1 b ON b.cycle=c.cycle AND b.symbol=?
+            WHERE max(c.cycle,c.ingested)<=?""", (asset, benchmark, result["as_of"])).fetchone()[0]
+    first, last, collection_days, fresh_days = row
+    span = None
+    if first and last:
+        span = (datetime.fromisoformat(last).date() - datetime.fromisoformat(first).date()).days + 1
+    groups = result["groups"]
+    reasons, extended = Counter(), Counter()
+    for group in groups:
+        checks = group["maturity"]["checks"]
+        if not group["observed"]:
+            reasons["no_observed_events"] += 1
+        if not group["matched"]:
+            reasons["no_pairs"] += 1
+        for key in ("minimum_pairs", "minimum_weeks", "half_coverage", "positive_week_majority"):
+            if not checks[key]:
+                reasons[key] += 1
+        for key in ("extended_pairs", "extended_weeks", "both_halves_positive", "adjusted_tail"):
+            if not checks[key]:
+                extended[key] += 1
+    return dict(first_cycle=first, last_cycle=last, span_days=span,
+                collection_days=collection_days, fresh_news_days=fresh_days,
+                quote_days=quote_days,
+                observed_events=sum(g["observed"] for g in groups),
+                matched_pairs=sum(g["matched"] for g in groups),
+                best_pairs=max((g["matched"] for g in groups), default=0),
+                best_weeks=max((g["maturity"]["weeks"] for g in groups), default=0),
+                reasons=dict(reasons), extended_reasons=dict(extended))
 
 
 def _refresh(cache):
