@@ -454,7 +454,11 @@ def loop():
         except Exception:
             logger.exception("Falha na recolha principal")
         try:
-            collect_archive_feeds(CACHE_FILE, archive_schedule, fetch, time.time)
+            batch = collect_archive_feeds(CACHE_FILE, archive_schedule, fetch, time.time)
+            if batch is not None:
+                with lock:
+                    state["synthesis_rss"] = batch
+                    invalidate_intelligence(state, state.get("news") or [])
         except Exception:
             logger.exception("Falha na recolha RSS suplementar")
         try:

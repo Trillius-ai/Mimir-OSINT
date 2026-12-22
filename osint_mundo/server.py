@@ -286,7 +286,7 @@ class Handler(BaseHTTPRequestHandler):
                             "ship_tracks", "flights_lisbon", "iss",
                             "satellites", "forecast_observations", "series",
                             "signal_series", "index_shadow", "eonet_coverage",
-                            "mil_stats", "rss_status", "weather_status",
+                            "mil_stats", "rss_status", "synthesis_rss", "weather_status",
                             "ukraine_front"):
                     slim.pop(key, None)
                 slim["history"] = slim_history(slim.get("history"))
