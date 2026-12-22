@@ -1,4 +1,4 @@
-"""Public RSS observations for retrospective analysis only."""
+"""Public RSS observations for the archive and headline synthesis."""
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError
@@ -80,3 +80,4 @@ def collect_archive_feeds(cache, schedule, fetch, clock):
         fetched = min(datetime.fromisoformat(row["observed"]).timestamp() for row in news)
         if not archive_cycle(cache, cycle, news, "archive_rss", fetched, {}, NEWS_REFRESH):
             raise ValueError("incomplete RSS archive")
+    return news

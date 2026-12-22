@@ -6,8 +6,12 @@ from .gdelt import GdeltDoc
 from .news import RSS_FEEDS, categorize, merge_news, parse_rss, prune_cached_news, safe_url
 from .source_health import NEWS_REFRESH, TIMELINE_REFRESH, due, number, run_source
 
+# RSS keeps its own two-hour schedule. DOC capacity goes to the daily series first.
+DOC_HEADLINE_REFRESH = 6 * 3600
+DOC_ARTICLES = 30
+DOC_RESERVE = 3600
 DOC = "https://api.gdeltproject.org/api/v2/doc/doc?query="
-HEADLINES = DOC + quote("(war OR conflict OR crisis OR attack OR protest OR coup OR ceasefire OR earthquake OR flood)") + "&mode=ArtList&maxrecords=60&format=json&timespan=24h&sort=DateDesc"
+HEADLINES = DOC + quote("(war OR conflict OR crisis OR attack OR protest OR coup OR ceasefire OR earthquake OR flood)") + f"&mode=ArtList&maxrecords={DOC_ARTICLES}&format=json&timespan=24h&sort=DateDesc"
 TIMELINE = DOC + quote("(war OR conflict OR attack OR invasion OR ceasefire)") + "&mode=timelinevolraw&timespan=30d&format=json"
 
 
@@ -16,7 +20,7 @@ def parse_headlines(payload, now):
     if not isinstance(rows, list) or not rows:
         raise ValueError("missing headlines")
     reports = []
-    for row in rows[:60]:
+    for row in rows[:DOC_ARTICLES]:
         if not isinstance(row, dict):
             continue
         title = row.get("title")
@@ -84,14 +88,19 @@ def collect_headlines(previous, meta, rss_meta, fetch, clock, errors):
     news = None
     source = "cache" if stale else "unavailable"
     if not gdelt.blocked():
-        # One DOC call per collection. A due timeline cannot starve behind headlines.
-        if due(timeline, now, TIMELINE_REFRESH) and (
-                not due(headline, now, NEWS_REFRESH) or
-                (timeline.get("last_attempt") or 0) <= (headline.get("last_attempt") or 0)):
+        # Reserve a slot around the daily series. Never shorten a shared pause.
+        series_due = due(timeline, now, TIMELINE_REFRESH)
+        articles_due = (due(headline, now, DOC_HEADLINE_REFRESH)
+                        and now >= (headline.get("last_attempt") or 0) + DOC_HEADLINE_REFRESH
+                        and now >= (meta.get("last_attempt") or 0) + DOC_RESERVE)
+        # Repeated malformed series must not starve ArtList forever.
+        alternate = (timeline.get("last_error") == "invalid_response"
+                     and (timeline.get("last_attempt") or 0) > (headline.get("last_attempt") or 0))
+        if series_due and not (alternate and articles_due):
             result = gdelt.get(TIMELINE, endpoint="timeline", parser=lambda p: parse_timeline(p, clock()))
             if result is not None:
                 nc = {**result, "fetched": timeline["last_ok"]}
-        elif due(headline, now, NEWS_REFRESH):
+        elif articles_due and (series_due or not due(timeline, now + DOC_RESERVE, TIMELINE_REFRESH)):
             news = gdelt.get(HEADLINES, endpoint="headlines", parser=lambda p: parse_headlines(p, clock()))
             if news:
                 fetched, source = headline["last_ok"], "gdelt"

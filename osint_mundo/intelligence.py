@@ -9,8 +9,10 @@ import urllib.request
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
-from .news import safe_url
+from .forecast_eval import timestamp
+from .news import safe_url, title_key
 from .operations import observe
+from .source_health import NEWS_MAX_AGE
 from .state import lock, state
 
 log = logging.getLogger(__name__)
@@ -73,10 +75,36 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _synthesis_news(snapshot, news, now=None):
+    """Only public feed rows. Never add supplemental stories to risk inputs."""
+    now = now or datetime.now(timezone.utc)
+    result = list(news[:60])
+    titles = {title_key(row.get("title")) for row in result}
+    urls = {row.get("url") for row in result}
+    for row in (snapshot.get("synthesis_rss") or [])[:30]:
+        published, observed = timestamp(row.get("published")), timestamp(row.get("observed"))
+        if (not published or not observed or not published <= observed <= now
+                or (now - published).total_seconds() > 86400
+                or (now - observed).total_seconds() > NEWS_MAX_AGE):
+            continue
+        key = title_key(row.get("title"))
+        if not key or key in titles or row.get("url") in urls or not safe_url(row.get("url")):
+            continue
+        titles.add(key)
+        urls.add(row["url"])
+        result.append(row)
+    return result
+
+
+def publisher_host(url):
+    host = urlsplit(url).hostname.lower().rstrip(".").removeprefix("www.")
+    return "bbc.com" if host == "bbc.co.uk" else host
+
+
 def evidence_items(headlines):
     """Select bounded, traceable headline references; avoid duplicate URLs."""
     items, seen_urls, seen_stories = [], set(), set()
-    for n in headlines[:60]:
+    for n in headlines[:90]:
         story = n.get("story_id") or n.get("title")
         if story in seen_stories:
             continue
@@ -94,21 +122,28 @@ def evidence_items(headlines):
                           "collector": r.get("collector")})
     if len(items) <= 15:
         return items
-    # Prefer different stories and publishers before filling with related links.
-    chosen, hosts, stories = [], set(), set()
-    for stage in range(3):
-        for item in items:
-            host = urlsplit(item["url"]).hostname.lower().rstrip(".").removeprefix("www.")
-            if stage == 0 and host in hosts:
-                continue
-            if (stage < 2 and item["story_id"] in stories) or item in chosen:
-                continue
-            chosen.append(item)
-            hosts.add(host)
-            stories.add(item["story_id"])
-            if len(chosen) == 15:
-                return [dict(row, id=i) for i, row in enumerate(chosen, 1)]
-    return chosen
+    # Stable rounds by publisher. Reserve related links for spare capacity.
+    chosen, stories = [], set()
+    groups = {}
+    for item in items:
+        host = publisher_host(item["url"])
+        groups.setdefault(host, []).append(item)
+    for allow_related in (False, True):
+        while len(chosen) < 15:
+            before = len(chosen)
+            for group in groups.values():
+                for item in group:
+                    if not allow_related and item["story_id"] in stories:
+                        continue
+                    chosen.append(item)
+                    stories.add(item["story_id"])
+                    group.remove(item)
+                    break
+                if len(chosen) == 15:
+                    break
+            if len(chosen) == before:
+                break
+    return [dict(row, id=i) for i, row in enumerate(chosen, 1)]
 
 
 def evidence_key(items):
@@ -136,7 +171,7 @@ def fallback(items, status="deterministic"):
 
 def invalidate_intelligence(snapshot, news):
     """Called under the state lock during collection."""
-    items = evidence_items(news)
+    items = evidence_items(_synthesis_news(snapshot, news))
     if (snapshot.get("intelligence") or {}).get("evidence_key") != evidence_key(items):
         snapshot["intelligence"] = fallback(items)
     else:
@@ -232,6 +267,7 @@ def refresh_intelligence(base_url, model, last):
     with lock:
         news = [dict(n) for n in (state.get("news") or [])[:60]]
         invalidate_intelligence(state, news)
+        news = _synthesis_news(state, news)
         current = state.get("intelligence") or {}
     items = evidence_items(news)
     key = evidence_key(items)
@@ -249,7 +285,7 @@ def refresh_intelligence(base_url, model, last):
         result["provenance"]["failure_type"] = type(exc).__name__
     with lock:
         # Discard late responses from the previous collection.
-        current_items = evidence_items(state.get("news") or [])
+        current_items = evidence_items(_synthesis_news(state, state.get("news") or []))
         if evidence_key(current_items) != key:
             return last
         result["headlines"] = current_items

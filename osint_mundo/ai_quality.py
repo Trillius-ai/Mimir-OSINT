@@ -2,13 +2,15 @@
 import argparse
 import json
 import sqlite3
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .corroboration import assess
 from .evidence_history import history
 from .forecast_eval import timestamp
-from .intelligence import _validate, evidence_key
+from .intelligence import _validate, evidence_key, publisher_host
+from .news import safe_url
 from .reliability import _reviews
 from .review_cli import _load, _safe
 from .review_suggestions import suggestions
@@ -90,6 +92,7 @@ def synthesis_metrics(cache, audit=False):
     _validate(json.dumps(dict(claims=claims, uncertainties=uncertainties)), items)
     cited = {ref for claim in claims for ref in claim["refs"]}
     all_refs = cited | {ref for entry in uncertainties for ref in entry["refs"]}
+    hosts = Counter(publisher_host(item["url"]) for item in items if safe_url(item.get("url")))
     reviewed = unsupported = 0
     if audit:
         print("Revisão privada da síntese", created.isoformat())
@@ -102,6 +105,7 @@ def synthesis_metrics(cache, audit=False):
                 reviewed += 1
                 unsupported += int(answer == "n")
     return dict(status="experimental", created=created.isoformat(), headlines=len(items), claims=len(claims),
+                domains=len(hosts), largest_domain_share=ratio(max(hosts.values(), default=0), sum(hosts.values())),
                 claim_cited=len(cited), claim_coverage=ratio(len(cited), len(items)),
                 overall_cited=len(all_refs), overall_coverage=ratio(len(all_refs), len(items)),
                 reviewed=reviewed, unsupported=unsupported, unsupported_rate=ratio(unsupported, reviewed))
