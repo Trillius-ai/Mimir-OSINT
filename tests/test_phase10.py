@@ -35,6 +35,18 @@ class GroundingTests(unittest.TestCase):
         return json.dumps({"claims": [{"text": claim, "refs": [1]}],
                            "uncertainties": [{"text": "Não confirmado.", "refs": [1]}]})
 
+    def test_list_boundaries_and_reported_failure(self):
+        for claims, uncertainties in [(1, 1), (5, 5), (0, 1), (1, 0), (6, 1), (1, 6), (14, 0)]:
+            with self.subTest(claims=claims, uncertainties=uncertainties):
+                data = json.loads(self.raw("Inflação sobe."))
+                data["claims"] *= claims
+                data["uncertainties"] *= uncertainties
+                if 1 <= claims <= 5 and 1 <= uncertainties <= 5:
+                    self.assertEqual(intelligence._validate(json.dumps(data), self.items), data)
+                else:
+                    with self.assertRaisesRegex(ValueError, "invalid analysis list"):
+                        intelligence._validate(json.dumps(data), self.items)
+
     def test_grounded_numbers_pass_across_decimal_formats(self):
         data = intelligence._validate(self.raw("Inflação sobe 1.50% e mercados caem 200 pontos."), self.items)
         self.assertEqual(len(data["claims"]), 1)
@@ -63,6 +75,20 @@ class ProvenanceTests(unittest.TestCase):
         with patch.object(intelligence.urllib.request, "build_opener") as opener:
             opener.return_value.open.side_effect = replies
             return intelligence.analyse(self.news, "http://ollama:11434", "local-model")
+
+    def test_ollama_request_declares_both_list_limits(self):
+        output = {"claims": [{"text": "Mercados em queda.", "refs": [1]}],
+                  "uncertainties": [{"text": "A causa não está confirmada.", "refs": [1]}]}
+        with patch.object(intelligence.urllib.request, "build_opener") as opener:
+            opener.return_value.open.side_effect = [
+                Reply({"models": []}), Reply({"done": True, "response": json.dumps(output)})]
+            result = intelligence.analyse(self.news, "http://ollama:11434", "local-model")
+            body = json.loads(opener.return_value.open.call_args.args[0].data)
+        self.assertEqual(result["status"], "experimental")
+        for key in ("claims", "uncertainties"):
+            schema = body["format"]["properties"][key]
+            self.assertEqual((schema["minItems"], schema["maxItems"]), (1, 5))
+            self.assertIn("1 to 5 " + key, body["system"])
 
     def test_provenance_hashes_digest_and_eval_counts(self):
         output = {"claims": [{"text": "Alegação.", "refs": [1]}],
