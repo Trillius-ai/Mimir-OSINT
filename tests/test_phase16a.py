@@ -32,7 +32,7 @@ def test_separate_batch(tmp_path):
         collect_archive_feeds(tmp_path / "cache", schedule, fetch, NOW.timestamp)
     assert calls == list(FEEDS.values())
     result = history(tmp_path / "mimir-evidence.sqlite3", NOW.isoformat(), datetime.now(timezone.utc).isoformat())
-    assert result["sightings"] == 15
+    assert result["sightings"] == 5 * len(FEEDS)
     assert [c["source"] for c in result["cycles"]] == ["archive_rss"]
     assert len(result["candidates"]) == 1
     assert next(iter(result["candidates"].values()))["verification"] == "unverified"
