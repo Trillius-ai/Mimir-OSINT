@@ -11,7 +11,7 @@ from .news import safe_url
 from .source_health import NEWS_REFRESH, error_kind, record, retry_after
 
 FEEDS = {
-    "jornaldenegocios.pt": "https://www.jornaldenegocios.pt/funcionalidades/Rss.aspx",
+    "jornaldenegocios.pt": "https://www.jornaldenegocios.pt/rss",
     "elpais.com": "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/internacional/portada",
     "federalreserve.gov": "https://www.federalreserve.gov/feeds/press_monetary.xml",
     "rtp.pt": "https://www.rtp.pt/noticias/rss/pais",
