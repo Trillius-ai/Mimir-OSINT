@@ -88,6 +88,11 @@ def run(root, prefix=None):
         ref = refs[check["revision"]]
         print(i, "Grupo", check["group"] + 1, check["kind"], _safe(ref["title"]))
         print(_safe(ref["url"]), ref["published"] or "sem data")
+        if check["kind"] == "event_lead":
+            print("Possível evento comum. Confirmar local, data e intervenientes.",
+                  *map(_safe, packet["candidates"][i - 1]["topics"]))
+        if check["kind"] in ("fed_context", "ecb_context"):
+            print("Fonte institucional. Conferir o documento original e a data.")
         if check["kind"] == "archive_lead":
             print("Pista do arquivo por termos comuns", *map(_safe, packet["candidates"][i - 1]["terms"]))
         print("Avisos", *check["flags"], *check["differences"], *check["shared"])

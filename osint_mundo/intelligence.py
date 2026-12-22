@@ -92,9 +92,23 @@ def evidence_items(headlines):
                           "url": url, "story_id": story, "relation": r.get("relation", "primary"),
                           "published": r.get("published"), "observed": r.get("observed"),
                           "collector": r.get("collector")})
-            if len(items) >= 15:
-                return items
-    return items
+    if len(items) <= 15:
+        return items
+    # Prefer different stories and publishers before filling with related links.
+    chosen, hosts, stories = [], set(), set()
+    for stage in range(3):
+        for item in items:
+            host = urlsplit(item["url"]).hostname.lower().rstrip(".").removeprefix("www.")
+            if stage == 0 and host in hosts:
+                continue
+            if (stage < 2 and item["story_id"] in stories) or item in chosen:
+                continue
+            chosen.append(item)
+            hosts.add(host)
+            stories.add(item["story_id"])
+            if len(chosen) == 15:
+                return [dict(row, id=i) for i, row in enumerate(chosen, 1)]
+    return chosen
 
 
 def evidence_key(items):

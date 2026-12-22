@@ -14,20 +14,38 @@ from .triage import triage
 
 TOPICS = {
     **PATTERNS,
-    "institution:ECB": re.compile(r"\b(?:bce|ecb|banco central europeu|european central bank)\b"),
-    "topic:rates": re.compile(r"\b(?:interest rates?|taxas? de juro[s]?|policy rates?)\b"),
-    "topic:inflation": re.compile(r"\b(?:inflation|inflação)\b"),
-    "topic:policy": re.compile(r"\b(?:monetary policy|política monetária)\b"),
+    "institution:ECB": re.compile(r"\b(?:bce|ecb|banco central europeu|european central bank|banco central europeo)\b"),
+    "topic:rates": re.compile(r"\b(?:interest rates?|taxas? de juro[s]?|policy rates?|tipos? de interés|tasas? de interés)\b"),
+    "topic:inflation": re.compile(r"\b(?:inflation|inflação|inflación)\b"),
+    "topic:policy": re.compile(r"\b(?:monetary policy|política monetária|política monetaria|fomc statement)\b"),
 }
-ECB = {"ecb.europa.eu"}
+OFFICIAL = {"ecb.europa.eu": "institution:ECB", "federalreserve.gov": "institution:Fed"}
+# Local concepts for retrieval, never an assertion of event identity.
+ALIASES = {
+    "institution:Fed": r"fed|federal reserve|reserva federal|fomc",
+    "country:ES": r"españa", "country:RU": r"rusia", "country:UA": r"ucrania",
+    "country:DE": r"alemania", "country:FR": r"francia",
+    "country:IL": r"israel", "country:IR": r"irão|iran|irán",
+    "country:JP": r"japão|japan|japón", "place:Gaza": r"gaza",
+    "event:quake": r"sismos?|terramotos?|terremotos?|earthquakes?",
+    "event:flood": r"cheias?|inundações|inundaciones|floods?|flooding",
+    "event:fire": r"incêndios?|incendios?|wildfires?|forest fires?",
+    "event:ceasefire": r"cessar[ -]fogo|cease[ -]?fire|alto el fuego",
+    "event:sanctions": r"sanções|sanctions|sanciones",
+    "event:election": r"eleições|elections?|elecciones",
+}
+CONCEPTS = {key: re.compile(r"\b(?:" + pattern + r")\b") for key, pattern in ALIASES.items()}
 STOP = set("para como mais entre sobre após with from after this that their says what have news live".split())
 
 
 def _features(row):
     text = row["wording"]
     topics = {key for key, pattern in TOPICS.items() if pattern.search(text)}
-    if row["host"] in ECB:
-        topics.add("institution:ECB")
+    topics.update(key for key, pattern in CONCEPTS.items() if pattern.search(text))
+    if "topic:rates" in topics and "institution:Fed" in topics:
+        topics.add("topic:policy")
+    if row["host"] in OFFICIAL:
+        topics.add(OFFICIAL[row["host"]])
     terms = set(re.findall(r"\b[^\W\d_]{4,}\b", text)) - STOP
     return topics, terms
 
@@ -51,7 +69,11 @@ def _packet(seed, index, features, differences, as_of):
         overlap = topics & features[rev][0]
         words = terms & features[rev][1]
         same = source["wording"] == row["wording"]
-        related = (len(overlap) >= 2 and any(not t.startswith("country:") for t in overlap))
+        event = (any(t.startswith("event:") for t in overlap)
+                 and any(t.startswith(("country:", "place:")) for t in overlap))
+        context = {t for t in overlap if not t.startswith(("event:", "place:"))}
+        related = event or (len(context) >= 2 and any(not t.startswith("country:") for t in context))
+        official = OFFICIAL.get(row["host"]) in overlap
         lexical = len(words) >= 3 and 2 * len(words) >= len(terms | features[rev][1])
         if not (same or related or lexical or rev in flags):
             continue
@@ -59,9 +81,11 @@ def _packet(seed, index, features, differences, as_of):
         if set(source["agencies"]) & set(row["agencies"]):
             shared.append("agency")
         kind = ("disagreement" if rev in flags else "possible_copy" if same else
-                "ecb_context" if row["host"] in ECB else "related")
-        priority = {"disagreement": 0, "ecb_context": 1, "related": 2, "possible_copy": 3}[kind]
-        rank = (priority, bool(shared), -len(overlap), -len(words), rev)
+                "ecb_context" if official and row["host"] == "ecb.europa.eu" else
+                "fed_context" if official else "event_lead" if event else "related")
+        priority = {"disagreement": 0, "ecb_context": 1, "fed_context": 1, "event_lead": 2, "related": 2, "possible_copy": 3}[kind]
+        stale = row["publication_after_cutoff"] or "present" not in row["batch_states"]
+        rank = (stale, priority, bool(shared), -len(overlap), -len(words), rev)
         matches.append((rank, dict(revision=rev, kind=kind, shared_signals=shared,
                                    differences=sorted(flags.get(rev, ())), topics=sorted(overlap),
                                    terms=sorted(words)[:10])))

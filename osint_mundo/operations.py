@@ -19,12 +19,14 @@ data.gdeltproject.org data.ransomware.live earthquake.usgs.gov ec.europa.eu efts
 eonet.gsfc.nasa.gov feeds.bbci.co.uk gamma-api.polymarket.com impact.netarx.com
 marine-api.open-meteo.com news.un.org query1.finance.yahoo.com services.swpc.noaa.gov
 ssd-api.jpl.nasa.gov www.aljazeera.com www.cisa.gov www.fao.org www.gdacs.org
+www.jornaldenegocios.pt feeds.elpais.com www.federalreserve.gov
 www.omie.es www.seismicportal.eu www.rtp.pt www.theguardian.com www.ecb.europa.eu
 """.split())
 COLLECTORS = frozenset({"main", "context", "aircraft", "ships", "local_ai", "archive_startup"})
 DATASETS = frozenset({"usgs", "emsc", "eonet", "gdelt_doc", "gdelt_headlines", "gdelt_timeline", "open_meteo_cities",
                       "SM.POP.TOTL", "NY.GDP.MKTP.KD.ZG", "FP.CPI.TOTL.ZG",
                       "migr_asyappctza", "bbc.com", "aljazeera.com", "news.un.org",
+                      "jornaldenegocios.pt", "elpais.com", "federalreserve.gov",
                       "rtp.pt", "theguardian.com", "ecb.europa.eu"})
 LABELS = {"http": HOSTS, "collector": COLLECTORS, "dataset": DATASETS}
 OUTCOMES = frozenset({"ok", "empty", "partial", "skipped", "rate_limited",
