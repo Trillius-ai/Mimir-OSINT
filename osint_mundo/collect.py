@@ -29,7 +29,7 @@ from .maturity_summary import schedule as schedule_maturity
 from .military import hot_baseline, military_points, stats_from_display
 from .notices import update_notices
 from .operations import observe
-from .quality import apply_quality
+from .quality import apply_quality, gdelt_weight_factor
 from .reliability import refresh_reliability
 from .review_assistant import refresh_assistant
 from .review_queue import refresh_queue
@@ -300,14 +300,23 @@ def collect():
         stale.append("essentials")
     if "air_quality" not in extra or "marine" not in extra:
         stale.append("airsea")
-    parts, quality = apply_quality(parts, stale, state.get("tension") or {}, state.get("quality"))
+    # GDELT timeline quota older than 72 h keeps contributing, but at a
+    # published reduced weight (quality.py) instead of full carry-over.
+    gdelt_factor = gdelt_weight_factor(nc_age) if nc30.get("share") is not None else 1.0
+    news_points_raw = parts["Manchetes de conflito (30 dias)"]
+    degraded = {"news": gdelt_factor} if gdelt_factor < 1 else None
+    parts, quality = apply_quality(parts, stale, state.get("tension") or {},
+                                   state.get("quality"), degraded=degraded)
     index = round(sum(parts.values()))
     shadow = shadow_score(parts, index, quality, eonet, strong, orange_red)
     level = "Baixo" if index < 30 else "Moderado" if index < 50 else "Elevado" if index < 70 else "Severo"
     inputs = {
         "war24": len(war24), "war_countries": war_countries,
         "war_esc": round(escalation, 2), "news_share30": nc30.get("share"),
-        "news_share7": nc30.get("share7"), "quakes_m6": strong,
+        "news_share7": nc30.get("share7"),
+        "gdelt_age_h": round(nc_age / 3600, 1) if nc_age is not None else None,
+        "gdelt_weight": gdelt_factor, "news_points_raw": round(news_points_raw, 2),
+        "quakes_m6": strong,
         "orange_red": orange_red, "markets_dd": round(avg_dd, 1),
         "markets_ret3m": round(avg_ret3, 1), "vix": vix,
         "mil_total": mil_detail["mil_total"], "mil_hot": mil_detail["mil_hot"],
@@ -337,7 +346,11 @@ def collect():
                                        "markets_drawdown": round(avg_dd, 1),
                                        "markets_ret3m": round(avg_ret3, 1),
                                        "news_share30": nc30.get("share"),
-                                       "news_articles30": nc30.get("articles"), "cyber": cyber_detail}}
+                                       "news_articles30": nc30.get("articles"),
+                                       "gdelt_age_hours": round(nc_age / 3600, 1) if nc_age is not None else None,
+                                       "gdelt_weight_factor": gdelt_factor,
+                                       "news_points_raw": round(news_points_raw, 2),
+                                       "cyber": cyber_detail}}
         state["cyber_kev"] = kev
         state["cyber_panel"] = cyber_panel
         # These parsers distinguish a valid empty observation from failure

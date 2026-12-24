@@ -119,6 +119,8 @@ def report(cache, audit=False):
             result[name] = function(*args)
         except (ValueError, TypeError, OSError, KeyError, AttributeError, sqlite3.Error, RecursionError):
             result[name] = dict(status="unavailable")
+    from .ai_metrics_history import summary
+    result["history"] = summary(cache)
     return result
 
 

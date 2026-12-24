@@ -309,4 +309,9 @@ def intelligence_loop():
             dossiers = refresh(CACHE_FILE, base_url, model, dossiers)
         except Exception as exc:
             log.warning("dossier_ai unavailable error=%s", type(exc).__name__)
+        try:
+            from .ai_metrics_history import record
+            record(CACHE_FILE)
+        except Exception as exc:
+            log.warning("ai_metrics_history unavailable error=%s", type(exc).__name__)
         time.sleep(1800)

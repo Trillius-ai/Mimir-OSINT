@@ -14,12 +14,15 @@ histórico (ver server.py): a UI só precisa de t/index/v/parts, os inputs
 e a frescura ficam na cache para auditoria.
 """
 
-# v4 (2026-12-17): Cibersegurança 5->10 (KEV baseline, SEC verificados,
-# alegações ransomware, IODA log, fraude IA; ver cyber.py), Desastres
-# 15->12 e Bens essenciais 10->8. v3: militar sem total diurno.
-# Valores de versões anteriores não são comparáveis — percentil e
-# sparkline só usam a versão atual.
-FORMULA_VERSION = 4
+# v5 (2026-12-24): quota GDELT de manchetes com peso degradado quando
+# stale há mais de 72 h (0,5 até 7 dias, 0,25 depois; ver quality.py),
+# em vez de transportar o último valor com peso total durante um
+# rate-limit longo. v4 (2026-12-17): Cibersegurança 5->10 (KEV baseline,
+# SEC verificados, alegações ransomware, IODA log, fraude IA; ver
+# cyber.py), Desastres 15->12 e Bens essenciais 10->8. v3: militar sem
+# total diurno. Valores de versões anteriores não são comparáveis —
+# percentil e sparkline só usam a versão atual.
+FORMULA_VERSION = 5
 
 HISTORY_LIMIT = 500
 

@@ -75,7 +75,7 @@ def test_ioda_outlier_limitado_e_ai():
 
 
 def test_peso_v4_soma_100():
-    assert FORMULA_VERSION == 4
+    assert FORMULA_VERSION == 5
     assert COMPONENT_CAPS["Cibersegurança"] == 10
     assert sum(COMPONENT_CAPS.values()) == 100
     pts, detail = cyber_points(kev_stats(_kev(5), TODAY),

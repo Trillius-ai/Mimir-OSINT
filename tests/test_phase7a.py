@@ -46,7 +46,7 @@ def test_shadow_historical_comparison_is_versioned_and_isolated():
     v4 = dict(parts)
     eonet = {"unique_events": 50, "wildfires": 20}
     result = shadow_score(parts, 3, {"coverage": 100}, eonet, 0, 0)
-    assert result["base_version"] == FORMULA_VERSION == 4
+    assert result["base_version"] == FORMULA_VERSION == 5
     assert result["index"] == 5 and result["delta"] == 2
     assert parts == v4
     old = {"t": "2026-12-19", "index": 3, "v": 4}

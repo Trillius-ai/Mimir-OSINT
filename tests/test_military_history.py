@@ -158,7 +158,7 @@ def test_historico_instrumentado_compacto_e_slim():
     fresh["news"] = 2896
     fresh["military"] = None
     entry = build_entry(NOW, 52, parts, inputs, fresh, ["military"])
-    assert entry["v"] == FORMULA_VERSION == 4
+    assert entry["v"] == FORMULA_VERSION == 5
     assert entry["parts"]["military"] == 1.6
     assert set(entry["parts"]) == set(PART_KEYS)
     assert entry["inputs"]["mil_total"] == 342
