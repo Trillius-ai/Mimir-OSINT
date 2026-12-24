@@ -1,9 +1,8 @@
 """Bind local model suggestions to the exact private review queue at read time."""
 from datetime import datetime, timedelta, timezone
 
-from .dossier_ai import GAPS, STANCES, _read
+from .dossier_ai import ANALYSIS_MAX_AGE, GAPS, STANCES, _read
 from .forecast_eval import timestamp
-from .intelligence import _sha256
 
 
 def _proposal(row, item, refs, now):
@@ -11,10 +10,12 @@ def _proposal(row, item, refs, now):
     seed = item["seed"]
     title = refs[seed]["title"]
     analysed = timestamp(row["analysed_at"])
-    if (not analysed or not timedelta(0) <= now - analysed <= timedelta(hours=2)
+    if (not analysed or not timedelta(0) <= now - analysed <= ANALYSIS_MAX_AGE
             or row["headline"] != title or row["claim"] != title
             or not isinstance(row["gaps"], list) or any(g not in GAPS for g in row["gaps"])
-            or not isinstance(row["comparisons"], list) or checks[0]["revision"] != seed):
+            or not isinstance(row["comparisons"], list)
+            or len(row["comparisons"]) != len(checks) - 1
+            or checks[0]["revision"] != seed):
         return None
     suggestions = []
     for check, candidate in zip(checks[1:], row["comparisons"], strict=True):
@@ -37,8 +38,11 @@ def suggestions(root, assistant, queue):
         ai = _read(root / "mimir-dossier-ai.json")
         now = datetime.now(timezone.utc)
         cutoff = timestamp(queue["as_of"])
-        if (assistant["queue_sha256"] != ai["queue_sha256"] or not cutoff or not timedelta(0) <= now - cutoff <= timedelta(hours=2)
-                or ai["as_of"] != queue["as_of"] or ai["queue_sha256"] != _sha256(queue)
+        # Bind per analysis (seed + exact candidate revisions + headline
+        # in _proposal), not to the whole-queue hash: the queue moves
+        # every collection and used to orphan still-valid analyses.
+        # A stale queue itself still yields no suggestions.
+        if (not cutoff or not timedelta(0) <= now - cutoff <= timedelta(hours=2)
                 or ai["status"] != "experimental" or ai["affects_risk"] is not False
                 or ai["factual_verification"] is not False or ai["independent_confirmation"] is not None
                 or not isinstance(ai["analyses"], list) or len(ai["analyses"]) > 20):
@@ -49,6 +53,8 @@ def suggestions(root, assistant, queue):
             seed = row["seed"]
             if seed in result:
                 return {}
+            if seed not in items:
+                continue  # Left the current queue: expired, not fatal.
             result[seed] = _proposal(row, items[seed], queue["references"], now)
         return {key: value for key, value in result.items() if value}
     except (OSError, ValueError, TypeError, KeyError, IndexError, RecursionError):

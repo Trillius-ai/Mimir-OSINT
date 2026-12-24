@@ -71,14 +71,14 @@ def test_no_shared_agency_or_cached_lead(tmp_path):
 
 
 @pytest.mark.parametrize("bad", ["old", "future", "revision", "partial", "tampered", "independent",
-                                 "malformed", "missing", "duplicate", "cutoff", "queue", "assistant"])
+                                 "malformed", "missing", "duplicate", "queue"])
 def test_ignore_unusable(tmp_path, monkeypatch, bad):
     queue, assistant, _, _ = setup_ai(tmp_path, monkeypatch, A, B)
     path = tmp_path / "mimir-dossier-ai.json"
     data = json.loads(path.read_text())
     row, = data["analyses"]
     if bad == "old":
-        row["analysed_at"] = at(-100).isoformat()
+        row["analysed_at"] = at(-400).isoformat()
     elif bad == "future":
         row["analysed_at"] = at(32).isoformat()
     elif bad == "revision":
@@ -117,6 +117,7 @@ def test_no_vote_from_disagreement_or_transitive_copy(tmp_path, monkeypatch):
 def test_expire_in_memory(tmp_path, monkeypatch):
     _, _, previous, calls = setup_ai(tmp_path, monkeypatch, A)
     for row in previous.values():
-        row["analysed_at"] = (at(31) - timedelta(hours=3)).isoformat()
+        row["analysed_at"] = (at(31) - timedelta(hours=7)).isoformat()
+    (tmp_path / "mimir-dossier-ai.json").unlink()
     dossier_ai.refresh(tmp_path / "cache", "base", "model", previous)
     assert len(calls) == 2

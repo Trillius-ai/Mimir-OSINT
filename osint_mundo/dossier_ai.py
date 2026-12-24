@@ -17,6 +17,7 @@ For an assertion copy the entire headline 0 verbatim as claim. Never omit contex
 If no assertion use an empty string. Compare every other ID to that claim exactly once.
 Use supports only for direct agreement, contradicts for explicit incompatibility on the same
 event and time, otherwise unclear. Repetition never establishes truth. Identify missing evidence."""
+ANALYSIS_MAX_AGE = timedelta(hours=6)
 GAPS = ["primary_document", "timing", "location", "scope", "figures", "independent_source", "context"]
 STANCES = ["supports", "contradicts", "unclear"]
 SCHEMA = {"type": "object", "required": ["claim", "comparisons", "gaps"], "properties": {
@@ -81,6 +82,50 @@ def _read(path):
     return json.loads(raw)
 
 
+def _existing(target, queue, packets, model, now):
+    """Analyses from disk that still match a current packet exactly.
+
+    The queue hash changes every collection, so binding to it discarded
+    valid work whenever the queue moved before the AI cycle ran. Exact
+    seed + candidate revisions + headline is the real identity; anything
+    else, or older than ANALYSIS_MAX_AGE, expires here.
+    """
+    try:
+        data = _read(target)
+        if (data.get("model") != model or data.get("status") != "experimental"
+                or data.get("affects_risk") is not False
+                or data.get("factual_verification") is not False
+                or data.get("independent_confirmation") is not None
+                or not isinstance(data.get("analyses"), list)):
+            return {}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+    wanted = {}
+    for packet in packets:
+        wanted[packet["seed"]] = (
+            queue["references"][packet["seed"]]["title"],
+            [item["revision"] for item in packet["candidates"]])
+    kept = {}
+    for row in data["analyses"]:
+        if not isinstance(row, dict) or row.get("seed") in kept:
+            continue
+        title, revisions = wanted.get(row.get("seed"), (None, None))
+        analysed = timestamp(row.get("analysed_at"))
+        comparisons = row.get("comparisons")
+        if (title is None or row.get("headline") != title or row.get("claim") != title
+                or not analysed or not timedelta(0) <= now - analysed <= ANALYSIS_MAX_AGE
+                or not isinstance(comparisons, list)
+                or [c.get("revision") if isinstance(c, dict) else None
+                    for c in comparisons] != revisions
+                or any(c.get("stance") not in STANCES or c.get("independent") is not False
+                       for c in comparisons)
+                or not isinstance(row.get("gaps"), list)
+                or any(g not in GAPS for g in row["gaps"])):
+            continue
+        kept[row["seed"]] = row
+    return kept
+
+
 def refresh(cache, base, model, previous):
     path = Path(cache).with_name("mimir-review-queue.json")
     target = path.with_name("mimir-dossier-ai.json")
@@ -98,6 +143,7 @@ def refresh(cache, base, model, previous):
                 not any(not c["shared_signals"] for c in candidates), not candidates)
 
     packets = sorted(queue["packets"], key=priority)
+    existing = _existing(target, queue, packets[:20], model, now)
     current = {}
     attempted = False
     retry = {key: i for i, key in enumerate(previous)}
@@ -110,8 +156,12 @@ def refresh(cache, base, model, previous):
             raise ValueError("invalid packet")
         key = _sha256([model, ids, titles, packet["candidates"]])
         analysed = timestamp((previous.get(key) or {}).get("analysed_at"))
-        if analysed and timedelta(0) <= now - analysed <= timedelta(hours=2):
+        if analysed and timedelta(0) <= now - analysed <= ANALYSIS_MAX_AGE:
             current[key] = previous[key]
+        elif packet["seed"] in existing:
+            # Survives a restart / queue move; expired or unmatched rows
+            # were already dropped by _existing.
+            current[key] = existing[packet["seed"]]
         else:
             pending.append((key, packet, titles))
     if pending:
