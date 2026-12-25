@@ -1544,12 +1544,20 @@ function renderForecastReview(d){
   const count=g.non_overlapping?L('janelas sem sobreposição','non-overlapping windows')+' '+esc(selected.resolved)+' / '+esc(g.resolved):'n='+esc(g.resolved);
   const bins=g.non_overlapping?(selected.bins||[]).filter(b=>b.n&&b.observed_rate_wilson95).map(b=>
    esc(Math.round(b.range[0]*100))+'–'+esc(Math.round(b.range[1]*100))+'%: n='+esc(b.n)+' · '+esc(b.observed_rate_wilson95.map(v=>Math.round(v*100)+'%').join('–'))):[];
-  return '<li>'+label+' · '+count+' · Brier '+esc(selected.brier??'—')+' / '+esc(selected.baseline??'—')+
+  const verdict=g.verdict||selected.verdict, rem=g.remaining_to_descriptive||selected.remaining_to_descriptive;
+  const verdictText=verdict==='reviewable'?L('revível por humano, não validado','human-reviewable, not validated')
+   :verdict==='descriptive'?L('descritivo, não validado','descriptive, not validated')
+   :L('abstém-se','abstains')+(rem?' ('+L('faltam','needs')+' '+esc(Math.max(rem.windows||0,0))+' '+L('janelas','windows')+', +'+esc(rem.positives||0)+'/+'+esc(rem.negatives||0)+' '+L('sim/não','yes/no')+')':'');
+  return '<li>'+label+' · '+count+
+    (selected.positives!=null?' ('+esc(selected.positives)+'/'+esc(selected.negatives)+' '+L('sim/não','yes/no')+')':'')+
+    ' · Brier '+esc(selected.brier??'—')+' / '+esc(selected.baseline??'—')+
     ' · '+L('indeterminadas','indeterminate')+' '+esc(g.indeterminate)+
     (g.unverified?' · '+L('não verificadas','unverified')+' '+esc(g.unverified):'')+
     (g.overdue?' · '+L('vencidas sem resolução','overdue unresolved')+' '+esc(g.overdue):'')+
-    (g.sample==='limited'?' · '+L('amostra reduzida','limited sample'):' · '+L('descritivo, não validado','descriptive, not validated'))+
+    ' · '+verdictText+
     (selected.skill!=null?' · '+L('skill descritivo','descriptive skill')+' '+esc(selected.skill):'')+
+    (selected.brier_delta_ci95_illustrative?' · Δ '+esc(selected.brier_delta_ci95_illustrative.join('…')):'')+
+    (selected.expected_calibration_error!=null?' · ECE '+esc(selected.expected_calibration_error):'')+
     (bins.length?'<div class="small">'+L('Intervalo Wilson 95% ilustrativo; independência não demonstrada.','Illustrative Wilson 95% interval; independence not established.')+' '+bins.join(' · ')+'</div>':'')+'</li>';
  }).join('')||'<li>'+L('A aguardar previsões da nova versão.','Waiting for forecasts from the new version.')+'</li>';
  document.getElementById('notices-title').textContent=L('Avisos analíticos','Analytical notices');

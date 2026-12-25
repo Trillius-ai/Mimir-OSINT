@@ -463,7 +463,7 @@ def test_forecast_calibration_and_analytical_notices(page_factory):
     assert "65%" in page.locator("#analytical-notices").inner_text()
     assert "Não são alertas oficiais" in page.locator("#notices-status").inner_text()
     page.locator("#calibration-title").click()
-    assert "amostra reduzida" in page.locator("#calibration-groups").inner_text()
+    assert "abstém-se" in page.locator("#calibration-groups").inner_text()
     assert page.locator("#forecast-archive").get_attribute("href") == "/api/forecasts"
     assert not errors, errors
 
@@ -641,7 +641,8 @@ def test_forecast_review_uses_nonoverlap_and_uncertainty(page_factory):
     page.evaluate("""() => renderForecastReview({
         forecast_calibration: {model_version: 2, cohorts: [{
           topic: 'sismo7', model_version: 2, formula_version: 4, horizon_days: 7,
-          resolved: 30, brier: .2, sample: 'limited', indeterminate: 0,
+          resolved: 30, brier: .2, sample: 'limited', verdict: 'abstain', indeterminate: 0,
+          remaining_to_descriptive: {windows: 25, positives: 0, negatives: 5},
           non_overlapping: {resolved: 5, brier: .09, baseline: .25, bins: [
             {range: [.6,.8], n: 5, observed_rate_wilson95: [.43,.99]}
           ]}
@@ -651,7 +652,7 @@ def test_forecast_review_uses_nonoverlap_and_uncertainty(page_factory):
     text = page.locator("#calibration-groups").inner_text()
     assert "5 / 30" in text
     assert "Brier 0.09 / 0.25" in text
-    assert "amostra reduzida" in text
+    assert "abstém-se" in text and "faltam 25 janelas" in text
     assert "independência não demonstrada" in text
     assert not errors, errors
 
