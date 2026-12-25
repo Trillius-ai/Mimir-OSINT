@@ -28,7 +28,7 @@ RSS_FEEDS = [
     ("https://www.rtp.pt/noticias/rss/pais", "rtp.pt"),
     ("https://www.jornaldenegocios.pt/rss", "jornaldenegocios.pt"),
     ("https://www.ecb.europa.eu/rss/press.html", "ecb.europa.eu"),
-    ("https://www.federalreserve.gov/feeds/press_monetary.xml", "federalreserve.gov"),
+    ("https://www.federalreserve.gov/feeds/press_all.xml", "federalreserve.gov"),
     # Fontes oficiais (verificadas 200 em 2026-12-25): saúde global e
     # Comissão Europeia — primárias, sem intermediário editorial.
     ("https://www.who.int/rss-feeds/news-english.xml", "who.int"),
@@ -43,48 +43,86 @@ def categorize(title):
     return "Geral"
 
 
-def parse_rss(xml, domain, limit=20):
-    """Itens de um feed RSS -> manchetes no formato do estado."""
-    out = []
-    root = ElementTree.fromstring(xml)
-    # RSS 2.0 (<rss><channel>), RDF/RSS 1.0 (ECB: <rdf:RDF><item> com
-    # dc:date) e Atom (<feed><entry>) — sem isto ECB/Fed falhavam com
-    # invalid_response e contavam como cobertura esperada em falta.
-    def local(tag):
-        return tag.rsplit("}", 1)[-1]
-    if local(root.tag) not in ("rss", "RDF", "feed"):
+def _local(tag):
+    return tag.rsplit("}", 1)[-1]
+
+
+def _feed_date(raw):
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    try:
+        try:
+            published = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            published = parsedate_to_datetime(raw)
+    except (ValueError, TypeError, OverflowError):
+        return None
+    if published.tzinfo is None:
+        published = published.replace(tzinfo=timezone.utc)
+    return published.astimezone(timezone.utc)
+
+
+def feed_items(xml):
+    """Validated title/link/date rows from RSS 2.0, RDF/RSS 1.0 or Atom.
+
+    Age filtering belongs to callers: an official feed can be perfectly
+    valid while publishing less often than the 24-hour headline window.
+    """
+    if not isinstance(xml, str) or len(xml) > 4 * 1024 * 1024:
+        raise ValueError("unsupported feed")
+    text = xml.lstrip("\ufeff \t\r\n")
+    if "<!DOCTYPE" in text or "<!ENTITY" in text:
+        raise ValueError("unsupported feed")
+    root = ElementTree.fromstring(text)
+    if _local(root.tag) not in ("rss", "RDF", "feed"):
         raise ValueError("invalid RSS document")
-    now = datetime.now(timezone.utc)
-    items = [e for e in root.iter() if local(e.tag) in ("item", "entry")]
-    for item in items[:limit]:
-        fields = {local(c.tag): (c.text or "").strip() for c in item}
-        title = fields.get("title", "")
-        url = fields.get("link", "")
-        if not url:  # Atom: <link href="..."/>
-            for c in item:
-                if local(c.tag) == "link" and c.get("href"):
-                    url = c.get("href").strip()
-                    break
+    out = []
+    for item in root.iter():
+        if _local(item.tag) not in ("item", "entry"):
+            continue
+        fields = {}
+        atom_link = ""
+        for child in item:
+            name = _local(child.tag)
+            if name == "link" and child.get("href"):
+                if child.get("rel") in (None, "alternate") and not atom_link:
+                    atom_link = child.get("href").strip()
+                continue
+            fields.setdefault(name, (child.text or "").strip())
+        title = " ".join(fields.get("title", "").split())
+        url = (fields.get("link") or atom_link).strip()
         if not title or not safe_url(url):
             continue
-        published = None
-        try:
-            raw_date = fields.get("pubDate") or fields.get("date") or fields.get("published") or fields.get("updated") or ""
-            try:
-                published = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
-            except ValueError:
-                published = parsedate_to_datetime(raw_date)
-            if published.tzinfo is None:
-                published = published.replace(tzinfo=timezone.utc)
-        except (ValueError, TypeError):
-            pass
-        if published and not now - timedelta(days=1) <= published <= now + timedelta(minutes=10):
-            continue
-        out.append({"title": title, "url": url, "domain": domain, "country": "",
-                    "cat": categorize(title), "published": published.isoformat() if published else None,
-                    "observed": now.isoformat(), "collector": "rss"})
+        published = _feed_date(fields.get("pubDate") or fields.get("date")
+                               or fields.get("published") or fields.get("updated"))
+        out.append({"title": title, "url": url, "published": published})
+    if not out:
+        raise ValueError("feed has no usable items")
     return out
 
+
+def parse_rss(xml, domain, limit=20, now=None):
+    """Fresh (<24h) feed items -> headlines in state format.
+
+    Returns [] for a valid feed with no fresh item; callers must record
+    that as ``empty``, never as an invalid response or a fresh success.
+    Scanning is not capped before the age filter, so a fresh item after
+    twenty stale ones (WHO-style legacy feeds) is not missed.
+    """
+    now = now or datetime.now(timezone.utc)
+    out = []
+    for item in feed_items(xml):
+        published = item["published"]
+        if published and not now - timedelta(days=1) <= published <= now + timedelta(minutes=10):
+            continue
+        out.append({"title": item["title"], "url": item["url"], "domain": domain,
+                    "country": "", "cat": categorize(item["title"]),
+                    "published": published.isoformat() if published else None,
+                    "observed": now.isoformat(), "collector": "rss"})
+        if len(out) >= limit:
+            break
+    return out
 
 def safe_url(url):
     if not isinstance(url, str) or len(url) > 4096:

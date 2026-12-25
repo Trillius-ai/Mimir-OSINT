@@ -111,7 +111,7 @@ def collect_headlines(previous, meta, rss_meta, fetch, clock, errors):
         for url, domain in RSS_FEEDS:
             status = rss_meta.setdefault(domain, {})
             rows = run_source(status, domain, lambda: parse_rss(fetch(url, timeout=20), domain),
-                              NEWS_REFRESH, NEWS_REFRESH, clock)
+                              NEWS_REFRESH, NEWS_REFRESH, clock, allow_empty=True)
             if rows:
                 rss.extend(rows)
             elif status.get("last_attempt", 0) >= now and status.get("last_error"):
