@@ -544,7 +544,7 @@ def test_risco_local_sem_dupla_contagem_nem_avisos_de_outra_zona(page_factory):
     texto = page.locator("#emergency").inner_text()
     assert "RISCO COSTEIRO MODERADO" in texto, texto
     assert "Lisboa (LSB)" in texto, texto
-    assert "GDACS" not in texto.split("Componentes do índice local")[0], texto
+    assert "Alertas GDACS" not in texto, texto
     barras = page.locator("#emergency .local-parts .bar")
     assert barras.count() == 10
     assert "Mar: 20/20" in texto and "Sismos: 0/15" in texto, texto
@@ -557,8 +557,34 @@ def test_risco_local_sem_dupla_contagem_nem_avisos_de_outra_zona(page_factory):
     assert page.locator("#localspark").count() == 1
     caixa = page.locator("#localspark").bounding_box()
     assert caixa and caixa["height"] >= 60, caixa
-    assert texto.index("Histórico do risco local") < texto.index(
-        "Componentes do índice local"), texto
+    # Cartões global/local uniformes: componentes antes do gráfico nos
+    # dois, gráfico ancorado ao fundo com a mesma caixa/altura.
+    assert texto.index("Componentes do índice local") < texto.index(
+        "Histórico do risco local"), texto
+    uniforme = page.evaluate("""() => {
+      const cards = document.querySelectorAll('#panel-geral .index-card');
+      const box = el => { const r = el.getBoundingClientRect();
+        return {top: r.top, bottom: r.bottom, height: r.height}; };
+      const g = cards[0], l = cards[1];
+      return {
+        cards: [box(g), box(l)],
+        big: [getComputedStyle(g.querySelector('.big')).fontSize,
+              getComputedStyle(l.querySelector('.big')).fontSize],
+        charts: [box(g.querySelector('.index-chart')),
+                 box(l.querySelector('.index-chart'))],
+        parts: [g.querySelectorAll('.index-parts .bar').length,
+                l.querySelectorAll('.index-parts .bar').length],
+      };
+    }""")
+    assert abs(uniforme["cards"][0]["height"]
+               - uniforme["cards"][1]["height"]) <= 1, uniforme
+    assert uniforme["big"][0] == uniforme["big"][1], uniforme
+    assert abs(uniforme["charts"][0]["height"]
+               - uniforme["charts"][1]["height"]) <= 1, uniforme
+    assert abs((uniforme["cards"][0]["bottom"]
+                - uniforme["charts"][0]["bottom"])
+               - (uniforme["cards"][1]["bottom"]
+                  - uniforme["charts"][1]["bottom"])) <= 2, uniforme
     # Snapshot antigo/offline sem socioeconómico nem exposição externa:
     # o índice não pode apresentar-se como 0 definitivo — cobertura
     # parcial visível e rótulo provisório.
