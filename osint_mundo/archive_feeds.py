@@ -17,6 +17,8 @@ FEEDS = {
     "rtp.pt": "https://www.rtp.pt/noticias/rss/pais",
     "theguardian.com": "https://www.theguardian.com/world/rss",
     "ecb.europa.eu": "https://www.ecb.europa.eu/rss/press.html",
+    "who.int": "https://www.who.int/rss-feeds/news-english.xml",
+    "ec.europa.eu": "https://ec.europa.eu/commission/presscorner/api/rss?language=en",
 }
 
 

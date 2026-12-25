@@ -68,7 +68,23 @@ def assess(snapshot, review=None):
         copies = {}
         for rev, row in index.items():
             copies.setdefault(row["wording"], []).append(rev)
-        return dict(result, references=index, possible_copies=[v for v in copies.values() if len(v) > 1])
+        possible = [v for v in copies.values() if len(v) > 1]
+        # Denominadores explícitos (fase 22: 0/59 confirmações): cópia com
+        # a mesma formulação em vários domínios é candidata a revisão,
+        # nunca confirmação independente — factual_verification fica False.
+        multi_domain = [v for v in possible
+                        if len({index[r]["host"] for r in v}) > 1]
+        summary = {
+            "references": len(index),
+            "hosts": len({row["host"] for row in index.values()}),
+            "agencies": sorted({a for row in index.values() for a in row["agencies"]}),
+            "possible_copy_groups": len(possible),
+            "multi_domain_copy_groups": len(multi_domain),
+            "independent_confirmations": 0,
+            "note": "sem revisão humana não há confirmação independente",
+        }
+        return dict(result, references=index, possible_copies=possible,
+                    corroboration_summary=summary)
     if not isinstance(review, dict):
         raise ValueError("expected review object")
     claim = _text(review.get("claim"))

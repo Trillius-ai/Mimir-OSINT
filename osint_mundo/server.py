@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from .config import CACHE_FILE, PORT, TRANSLATOR_URL
 from .history import slim_history
-from .operations import prometheus, registry
+from .operations import host_memory, prometheus, registry
 from .pwa import png_icon
 from .resilience import breakers
 from .search import SearchUnavailable
@@ -214,6 +214,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path in ("/api/operations", "/metrics"):
             report = registry.snapshot()
             report["circuit_breakers"] = breakers.snapshot()
+            report["host_memory"] = host_memory()
             if self.path == "/metrics":
                 body = prometheus(report).encode()
                 content_type = "text/plain; version=0.0.4; charset=utf-8"
