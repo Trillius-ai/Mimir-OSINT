@@ -553,6 +553,10 @@ def test_risco_local_sem_dupla_contagem_nem_avisos_de_outra_zona(page_factory):
     assert "cobertura 100/100" in texto, texto
     assert "Histórico do risco local" in texto, texto
     assert page.locator("#localspark").count() == 1
+    caixa = page.locator("#localspark").bounding_box()
+    assert caixa and caixa["height"] >= 60, caixa
+    assert texto.index("Histórico do risco local") < texto.index(
+        "Componentes do índice local"), texto
     # Snapshot antigo/offline sem socioeconómico nem exposição externa:
     # o índice não pode apresentar-se como 0 definitivo — cobertura
     # parcial visível e rótulo provisório.
