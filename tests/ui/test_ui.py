@@ -537,6 +537,15 @@ def test_risco_local_sem_dupla_contagem_nem_avisos_de_outra_zona(page_factory):
           'Mercados em queda': 3.9, 'Bens essenciais': 4, 'Cibersegurança': 4.5}};
         const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
         DATA.war_events = Array.from({length: 50}, () => ({ts, lat: 49, lon: 32}));
+        // Fonte única (23c): o score vem canónico do servidor; os dados
+        // brutos acima só alimentam o detalhe (área IPMA, fontes, Europa).
+        // Valores = fórmula do servidor para este cenário (mar sem dupla
+        // contagem: vermelho costeiro 20, ondulação não soma).
+        DATA.local_risks = {Lisboa: {index: 34, denom: 100, ref: 'Lisboa',
+          parts: {quakes: 0, ipma: 0, sea: 20, gdacs: 0, env: 0, cost: 0.9,
+                  housing: 4.0, unemployment: 0.8, immigration: 3.0,
+                  external: 5.5}}};
+        DATA.local_risk = DATA.local_risks.Lisboa;
         renderClimate();
     }""")
     page.wait_for_function(
@@ -592,6 +601,11 @@ def test_risco_local_sem_dupla_contagem_nem_avisos_de_outra_zona(page_factory):
         DATA.socioeconomic = {};
         DATA.tension = {index: 40, parts: {}};
         DATA.ipma = []; DATA.marine.wave_height = 1;
+        DATA.local_risks = {Lisboa: {index: 0, denom: 70, ref: 'Lisboa',
+          parts: {quakes: 0, ipma: 0, sea: 0, gdacs: 0, env: 0, cost: null,
+                  housing: null, unemployment: null, immigration: null,
+                  external: null}}};
+        DATA.local_risk = DATA.local_risks.Lisboa;
         await renderClimate();
     }""")
     texto = page.locator("#emergency").inner_text()
