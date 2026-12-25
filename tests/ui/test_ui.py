@@ -610,6 +610,28 @@ def test_risco_local_sem_dupla_contagem_nem_avisos_de_outra_zona(page_factory):
     }""")
     texto = page.locator("#emergency").inner_text()
     assert "cobertura 70/100" in texto and "provisório" in texto, texto
+    # Cidade livre pesquisada (ex. Loures) não é zona canónica: usa a
+    # zona mais próxima do mesmo país, assinalada — nunca score 0.
+    page.evaluate("""async () => {
+        FCITY = 'Loures'; CITYCOORDS = [38.83, -9.17];
+        DATA.local_risks = {Lisboa: {index: 15, denom: 100, ref: 'Lisboa',
+          parts: {quakes: 0, ipma: 0, sea: 0, gdacs: 0, env: 1.0, cost: 0.9,
+                  housing: 4.0, unemployment: 0.8, immigration: 3.0,
+                  external: 4.9}}};
+        DATA.local_risk = DATA.local_risks.Lisboa;
+        await renderClimate();
+    }""")
+    texto = page.locator("#emergency").inner_text()
+    assert page.locator("#emergency .big").inner_text() == "15", texto
+    assert "zona canónica mais próxima: Lisboa" in texto, texto
+    # Sem objeto canónico nenhum (snapshot antigo): —/SEM DADOS, não 0.
+    page.evaluate("""async () => {
+        DATA.local_risks = {}; DATA.local_risk = null;
+        await renderClimate();
+    }""")
+    texto = page.locator("#emergency").inner_text()
+    assert page.locator("#emergency .big").inner_text() == "—", texto
+    assert "SEM DADOS" in texto and "cobertura 0/100" in texto, texto
     assert not errors, f"risco local: erros de consola/JS: {errors}"
 
 

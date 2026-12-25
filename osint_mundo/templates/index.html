@@ -551,27 +551,40 @@ async function renderClimate(){
   const europeWar=(DATA.war_events||[]).filter(e=>(e.ts||'')>=cut24&&e.lat>=35&&e.lat<=72&&e.lon>=-25&&e.lon<=45).length;
   // Fonte única (fase 23c): score/componentes/denominador vêm do
   // servidor (DATA.local_risks) para todas as zonas suportadas; o
-  // browser não contém a fórmula. Cidade livre/offline sem objeto
-  // canónico = sem dados provisório, nunca score fabricado.
-  const canon=(DATA.local_risks||{})[city[0]]||(city[0]==='Lisboa'?DATA.local_risk:null);
+  // browser não contém a fórmula. Cidade livre (pesquisa, ex. Loures)
+  // usa a zona canónica mais próxima do mesmo país, assinalada como
+  // referência — sem isto caía para score 0, ausência a parecer risco
+  // nulo. Sem zona canónica nenhuma = sem dados, nunca 0.
+  const risks=DATA.local_risks||{};
+  let canon=risks[city[0]]||(city[0]==='Lisboa'?DATA.local_risk:null);
+  let canonRef=null;
+  if(!canon){
+   const near=f.cities.map(c=>[distKm(city[1],city[2],c[1],c[2]),c[0]])
+     .sort((a,b)=>a[0]-b[0])
+     .find(([,name])=>risks[name]||(name==='Lisboa'&&DATA.local_risk));
+   if(near){canon=risks[near[1]]||DATA.local_risk;canonRef=near[1];}
+  }
   const keys=['quakes','ipma','sea','gdacs','env','cost','housing','unemployment','immigration','external'];
   const names=[L('Sismos','Earthquakes'),'IPMA',L('Mar','Sea'),'GDACS',L('Ambiente','Environment'),L('Custo de vida','Cost of living'),L('Habitação','Housing'),L('Desemprego','Unemployment'),L('Imigração','Immigration'),L('Exposição externa','External exposure')];
   const maxs=[15,20,20,5,10,5,5,5,5,10];
   let parts=keys.map((k,i)=>[canon&&canon.parts?canon.parts[k]??null:null,maxs[i],names[i]]);
   let denom=canon?canon.denom:0;
-  let score=canon&&canon.index!=null?canon.index:0;
+  let score=canon&&canon.index!=null?canon.index:null;
   const extPts=canon&&canon.parts?canon.parts.external:null;
   const localCoverage=L('cobertura','coverage')+' '+denom+'/100'
     +((denom<100||DATA.offline)?' · '+L('provisório','provisional'):'')
     +(DATA.offline?' · OFFLINE':'');
   const dominant=parts.map((p,i)=>[p[0]||0,[L('SÍSMICO','SEISMIC'),L('METEOROLÓGICO','WEATHER'),L('COSTEIRO','COASTAL'),L('DE DESASTRE','DISASTER'),L('AMBIENTAL','ENVIRONMENTAL'),L('DE CUSTO DE VIDA','COST OF LIVING'),L('DE HABITAÇÃO','HOUSING'),L('DE DESEMPREGO','UNEMPLOYMENT'),L('MIGRATÓRIO','MIGRATION'),L('EXTERNO','EXTERNAL')][i]]).sort((a,b)=>b[0]-a[0])[0];
-  const riskKind=score>=25&&dominant[0]>0?' '+dominant[1]:'';
+  const riskKind=score!=null&&score>=25&&dominant[0]>0?' '+dominant[1]:'';
+  const scoreTxt=score==null?'—':score;
+  const scoreColor=score==null?'#8aa':levelColor(score);
+  const levelTxt=score==null?L('SEM DADOS','NO DATA'):score<25?L('RISCO BAIXO','LOW RISK'):score<50?L('RISCO','RISK')+riskKind+' '+L('MODERADO','MODERATE'):score<75?L('RISCO','RISK')+riskKind+' '+L('ELEVADO','HIGH'):L('RISCO','RISK')+riskKind+' '+L('SEVERO','SEVERE');
   document.getElementById('emtitle').textContent=L('Localização e risco de emergência','Location and emergency risk')+' // '+tr(city[0]);
   document.getElementById('emergency').innerHTML=
-   `<div class="index-head"><div class="big" style="color:${levelColor(score)};text-shadow:0 0 24px ${levelColor(score)}">${score}</div><div>
-    <div class="index-level" style="color:${levelColor(score)}">${score<25?L('RISCO BAIXO','LOW RISK'):score<50?L('RISCO','RISK')+riskKind+' '+L('MODERADO','MODERATE'):score<75?L('RISCO','RISK')+riskKind+' '+L('ELEVADO','HIGH'):L('RISCO','RISK')+riskKind+' '+L('SEVERO','SEVERE')}${ipmaArea?' · '+esc(ipmaArea.name):''} // 0–100</div>
-    <div class="small index-sub">${esc(tr(city[0]))}, ${esc(tr(FCOUNTRY))} · ${city[1].toFixed(2)}, ${city[2].toFixed(2)}</div></div></div>
-    <div class="bar index-bar"><div style="height:100%;width:${score}%;background:linear-gradient(90deg,${levelColor(0)},${levelColor(score/2)},${levelColor(score)});box-shadow:0 0 14px ${levelColor(score)}"></div></div>
+   `<div class="index-head"><div class="big" style="color:${scoreColor};text-shadow:0 0 24px ${scoreColor}">${scoreTxt}</div><div>
+    <div class="index-level" style="color:${scoreColor}">${levelTxt}${ipmaArea?' · '+esc(ipmaArea.name):''} // 0–100</div>
+    <div class="small index-sub">${esc(tr(city[0]))}, ${esc(tr(FCOUNTRY))} · ${city[1].toFixed(2)}, ${city[2].toFixed(2)}${canonRef?' · '+L('índice da zona canónica mais próxima','nearest canonical zone index')+': '+esc(tr(canonRef)):''}</div></div></div>
+    <div class="bar index-bar"><div style="height:100%;width:${score==null?0:score}%;background:linear-gradient(90deg,${levelColor(0)},${levelColor((score||0)/2)},${scoreColor});box-shadow:0 0 14px ${scoreColor}"></div></div>
     <div class="small index-parts-title"><b>${L('Componentes do índice local','Local index components')}</b> · ${L('pontos/máximo · soma 100','points/maximum · sum 100')} · ${localCoverage}</div>
     <ul class="index-parts local-parts">${parts.map(([v,m,n])=>v==null?`<li class="small"><span>${n}: <b>${L('sem dados','no data')}</b></span><div class="bar" aria-hidden="true"></div></li>`:`<li${Math.round(v)?'':' class="small"'}><span>${n}: <b>${fmt(v,1)}/${m}</b></span><div class="bar" role="meter" aria-label="${n}" aria-valuemin="0" aria-valuemax="${m}" aria-valuenow="${v.toFixed(1)}"><i style="width:${Math.min(100,Math.max(0,v/m*100))}%"></i></div></li>`).join('')}</ul>
     <div class="small index-detail"><ul>
