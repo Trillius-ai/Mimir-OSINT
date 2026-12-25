@@ -65,7 +65,23 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{padding:7px 0;border
 .up{color:var(--acc)}.down{color:var(--bad)}.err{color:var(--warn);font-size:12px}
 .big{font-size:64px;font-weight:800;line-height:1;color:var(--acc);text-shadow:0 0 22px rgba(0,255,136,.7)}
 .bar{height:12px;background:#03240f;border:1px solid var(--line);border-radius:3px;overflow:hidden;margin:12px 0}
-.local-parts{list-style:none;padding-left:0;margin:.35rem 0}.local-parts li{margin:.28rem 0}.local-parts .bar{height:6px;margin:2px 0 4px}.local-parts .bar i{background:repeating-linear-gradient(90deg,var(--cyan) 0 10px,#00a8c9 10px 12px)}
+.index-card{display:flex;flex-direction:column}
+.index-card>#emergency{display:flex;flex-direction:column;flex:1;min-height:0}
+.index-head{display:flex;align-items:center;gap:16px;min-height:64px}
+.index-head .big{font-size:52px;min-width:2ch;text-align:left}
+.index-level{font-weight:700;line-height:1.35}
+.index-sub{margin-top:3px}
+.index-bar{margin:10px 0 12px}
+.index-parts{list-style:none;padding-left:0;margin:.35rem 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}
+.index-parts li{margin:.28rem 0;font-size:13px;line-height:1.35;min-width:0}
+.index-parts .bar{height:6px;margin:2px 0 4px}
+.index-parts .bar i{background:repeating-linear-gradient(90deg,var(--cyan) 0 10px,#00a8c9 10px 12px)}
+.index-detail{margin:.45rem 0 0}
+.index-detail ul{padding-left:16px}
+.index-chart-label{margin-top:auto;padding-top:12px}
+.index-card h2,.index-head,.index-bar,.index-parts,.index-chart-label,.index-chart,.index-foot{flex:0 0 auto}
+.index-chart{display:block;width:100%;height:5.5rem;min-height:5.5rem;border:1px solid #14532d;border-radius:6px;background:rgba(0,40,20,.35)}
+.index-foot{margin:8px 0 0;min-height:2.6em}
 .bar i{display:block;height:100%;background:repeating-linear-gradient(90deg,var(--acc) 0 10px,#00c96a 10px 12px);box-shadow:0 0 14px rgba(0,255,136,.8);transition:width .6s}
 .filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .filters button{background:transparent;color:var(--mut);border:1px solid var(--line);border-radius:3px;padding:8px 14px;cursor:pointer;font:inherit;font-size:12.5px;min-height:40px;text-transform:uppercase;letter-spacing:1px}
@@ -125,10 +141,25 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
  .small{font-size:.8rem}
  table{font-size:.92rem}td{padding:.4rem 0}
  .big{font-size:3.4rem}
- #emergency .big{font-size:2.5rem}
- #tparts{flex:1 1 auto;min-height:2.6rem}
- #panel-geral>.grid>.card:first-child>p.small:last-child{display:none}
- #tdetail{flex:0 0 auto;margin:.3rem 0}
+ /* desktop/TV: mesmo desenho nos dois — número/barra à esquerda,
+    componentes à direita, detalhe e gráfico full-width em baixo */
+ .index-card{display:grid;grid-template-columns:minmax(0,.72fr) minmax(0,1.85fr);
+   grid-template-rows:auto auto auto auto minmax(0,1fr) auto auto;column-gap:1rem;row-gap:.15rem}
+ .index-card>#emergency{display:contents}
+ .index-card>h2{grid-column:1/-1}
+ .index-head{grid-column:1;grid-row:2;min-height:3rem;gap:.7rem;align-self:start}
+ .index-head .big{font-size:2.8rem}
+ .index-level{font-size:.85rem}.index-sub{font-size:.75rem}
+ .index-bar{grid-column:1;grid-row:3;margin:.45rem 0 0}
+ .index-parts-title{grid-column:1;grid-row:4;align-self:start;font-size:.72rem;line-height:1.3}
+ .index-parts{grid-column:2;grid-row:2/6;column-gap:1rem;margin:0;align-content:start;overflow:visible}
+ .index-parts li{font-size:.7rem;line-height:1.15;margin:.05rem 0}
+ .index-parts .bar{height:4px;margin:0 0 2px}
+ .index-detail{grid-column:1;grid-row:5;min-height:0;overflow-y:auto;
+   scrollbar-width:none;font-size:.76rem;margin-top:.35rem}
+ .index-chart-label{grid-column:1/-1;grid-row:6;padding-top:.45rem}
+ .index-chart{grid-column:1/-1;grid-row:7;height:max(60px,4rem);min-height:max(60px,4rem)}
+ .index-foot{display:none}
  .bar{height:.65rem;margin:.6rem 0}
  .filters button{font-size:.8rem;padding:.45rem .8rem;min-height:2.2rem}
  input[type=search]{font-size:.95rem;padding:.65rem .8rem;margin-bottom:.6rem}
@@ -137,7 +168,6 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
  #globe,#spark{object-fit:contain}
  #map,#radar{flex:1 1 auto;height:100%}
  #esschart{flex:1 1 auto;height:100%;min-height:0}
- #spark{width:100%;height:2.1rem;margin-top:.2rem!important}
  #globe{flex:1 1 auto;width:100%!important;height:100%;min-height:0}
  .legend{font-size:.75rem;margin-top:.45rem;flex:0 0 auto}
  #panel-geral .card label.small{font-size:.78rem}
@@ -155,24 +185,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
  #panel-geral>.grid>.card:nth-child(3){grid-column:span 4;grid-row:span 2}
  #panel-geral>.grid>.card:nth-child(4){grid-column:span 2}
  #panel-geral>.grid>.card:nth-child(5){grid-column:span 2}
- /* índice: número à esquerda, componentes em 2 colunas à direita, sem scroll */
- #panel-geral>.grid>.card:first-child{display:grid;
-   grid-template-columns:minmax(0,.8fr) minmax(0,1.9fr);
-   grid-template-rows:auto auto auto auto 1fr;column-gap:1rem}
- #panel-geral>.grid>.card:first-child>h2{grid-column:1/-1}
- #panel-geral #tindex{grid-column:1;grid-row:2}
- #panel-geral #tlevel{grid-column:1;grid-row:3;font-size:.85rem}
- #panel-geral>.grid>.card:first-child>.bar{grid-column:1;grid-row:4}
- #panel-geral #spark{grid-column:1;grid-row:5;align-self:end}
- #panel-geral #tparts{grid-column:2;grid-row:2/5;display:grid;
-   grid-template-columns:repeat(2,minmax(0,1fr));column-gap:1rem;
-   align-content:start;overflow:visible;min-height:0;padding-left:0;list-style:none}
- #panel-geral #tparts li{font-size:.74rem;line-height:1.25;margin:.05rem 0}
- #panel-geral #tparts li>div{height:4px!important;margin:2px 0 4px!important}
- #panel-geral #tdetail{display:none}
- #panel-geral #emergency{overflow:visible}
- #panel-geral #emergency ul{columns:2;column-gap:1.4rem}
- #panel-geral #emergency li{break-inside:avoid;font-size:.85rem}
+ /* cartões de índice global/local: mesmo modelo, secções e posições */
  #panel-geral #warlist{overflow-y:auto}
  #panel-desastres>.grid{grid-template-rows:repeat(2,minmax(0,1fr))}
  #panel-ciber>.grid{grid-template-rows:minmax(0,1fr)}
@@ -203,6 +216,9 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
  .tabs button{min-height:2.25rem;padding-top:.45rem;padding-bottom:.45rem}
  #panel-geral .legend{display:none}
  #panel-geral>.grid>.card:nth-child(4)>p.small{display:none}
+ .index-head{min-height:2.4rem}.index-head .big{font-size:2.2rem}
+ .index-parts li{font-size:.66rem}.index-parts-title{font-size:.66rem}
+ .index-chart{height:3.2rem;min-height:3.2rem}
  .sub{display:none}
 }
 
@@ -233,6 +249,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
  #esschartinfo{display:block;margin-top:6px}
  .big{font-size:56px}
  li{font-size:14.5px}
+ .index-parts{grid-template-columns:1fr}.index-head .big{font-size:52px}
 }
 :focus-visible{outline:3px solid #00e5ff;outline-offset:2px}
 #impact-panel{margin:12px 0;border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--panel2);overflow-wrap:anywhere}
@@ -287,11 +304,15 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 
 <section class="panel on" id="panel-geral">
 <div class="grid">
-<div class="card"><h2>Índice de estabilidade global // tensão</h2><div class="big" id="tindex">--</div>
-<div id="tlevel"></div><div class="bar"><div id="tbar" style="height:100%;width:0%"></div></div><ul id="tparts"></ul><p class="small" id="tdetail"></p>
-<canvas id="spark" width="600" height="90" style="margin-top:12px"></canvas>
-<p class="small">Evolução do índice nas recolhas guardadas. Índice transparente, calculado só dos dados recolhidos. Não é uma previsão.</p></div>
-<div class="card" style="margin-bottom:14px"><h2 id="emtitle">Localização e risco de emergência</h2><div id="emergency"></div></div>
+<div class="card index-card"><h2>Índice de estabilidade global // tensão</h2>
+<div class="index-head"><div class="big" id="tindex">--</div><div><div class="index-level" id="tlevel"></div><div class="small index-sub">Mundo · 0–100</div></div></div>
+<div class="bar index-bar"><div id="tbar" style="height:100%;width:0%"></div></div>
+<div class="small index-parts-title"><b>Componentes do índice global</b> · pontos/máximo · soma 100</div>
+<ul class="index-parts" id="tparts"></ul><p class="small index-detail" id="tdetail"></p>
+<div class="small index-chart-label"><b>Histórico do índice global</b> · mesma fórmula por segmento; lacuna = sem dados, nunca zero</div>
+<canvas class="index-chart" id="spark" width="600" height="180" role="img" aria-label="Gráfico do histórico do índice global"></canvas>
+<p class="small index-foot">Evolução do índice nas recolhas guardadas. Índice transparente, calculado só dos dados recolhidos. Não é uma previsão.</p></div>
+<div class="card index-card"><h2 id="emtitle">Localização e risco de emergência</h2><div id="emergency"></div></div>
 <div class="card span2"><h2>Mapa mundial de eventos</h2>
 <div style="display:flex;gap:14px;flex-wrap:wrap;margin:6px 0">
 <label class="small"><input type="checkbox" id="lay-war" checked onchange="drawMap(DATA)"> Conflitos (War Map)</label>
@@ -597,23 +618,23 @@ async function renderClimate(){
   const riskKind=score>=25&&dominant[0]>0?' '+dominant[1]:'';
   document.getElementById('emtitle').textContent=L('Localização e risco de emergência','Location and emergency risk')+' // '+tr(city[0]);
   document.getElementById('emergency').innerHTML=
-   `<div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap"><div class="big" style="font-size:52px;color:${levelColor(score)}">${score}</div><div>
-    <div style="color:${levelColor(score)};font-weight:700">${score<25?L('RISCO BAIXO','LOW RISK'):score<50?L('RISCO','RISK')+riskKind+' '+L('MODERADO','MODERATE'):score<75?L('RISCO','RISK')+riskKind+' '+L('ELEVADO','HIGH'):L('RISCO','RISK')+riskKind+' '+L('SEVERO','SEVERE')}${ipmaArea?' · '+esc(ipmaArea.name):''}</div>
-    <div class="small">${esc(tr(city[0]))}, ${esc(tr(FCOUNTRY))} · ${city[1].toFixed(2)}, ${city[2].toFixed(2)}</div></div></div>
-    <ul>
+   `<div class="index-head"><div class="big" style="color:${levelColor(score)};text-shadow:0 0 24px ${levelColor(score)}">${score}</div><div>
+    <div class="index-level" style="color:${levelColor(score)}">${score<25?L('RISCO BAIXO','LOW RISK'):score<50?L('RISCO','RISK')+riskKind+' '+L('MODERADO','MODERATE'):score<75?L('RISCO','RISK')+riskKind+' '+L('ELEVADO','HIGH'):L('RISCO','RISK')+riskKind+' '+L('SEVERO','SEVERE')}${ipmaArea?' · '+esc(ipmaArea.name):''} // 0–100</div>
+    <div class="small index-sub">${esc(tr(city[0]))}, ${esc(tr(FCOUNTRY))} · ${city[1].toFixed(2)}, ${city[2].toFixed(2)}</div></div></div>
+    <div class="bar index-bar"><div style="height:100%;width:${score}%;background:linear-gradient(90deg,${levelColor(0)},${levelColor(score/2)},${levelColor(score)});box-shadow:0 0 14px ${levelColor(score)}"></div></div>
+    <div class="small index-parts-title"><b>${L('Componentes do índice local','Local index components')}</b> · ${L('pontos/máximo · soma 100','points/maximum · sum 100')} · ${localCoverage}</div>
+    <ul class="index-parts local-parts">${parts.map(([v,m,n])=>v==null?`<li class="small"><span>${n}: <b>${L('sem dados','no data')}</b></span><div class="bar" aria-hidden="true"></div></li>`:`<li${Math.round(v)?'':' class="small"'}><span>${n}: <b>${fmt(v,1)}/${m}</b></span><div class="bar" role="meter" aria-label="${n}" aria-valuemin="0" aria-valuemax="${m}" aria-valuenow="${v.toFixed(1)}"><i style="width:${Math.min(100,Math.max(0,v/m*100))}%"></i></div></li>`).join('')}</ul>
+    <div class="small index-detail"><ul>
     ${nearQ.length?`<li>${L('Sismos M4.5+ a menos de 800 km','M4.5+ earthquakes within 800 km')}: <b>${nearQ.length}</b> · ${L('mais próximo','nearest')} M${fmt(nearQ[0].mag,1)} a ${fmt(nearQ[0].km,0)} km, ${esc(nearQ[0].place)}</li>`:''}
     ${FCOUNTRY==='Portugal'&&ipma.length?`<li>${L('Avisos IPMA na área de','IPMA warnings in the area of')} <b>${ipmaArea?esc(ipmaArea.name)+' ('+ipmaArea.code+')':'—'}</b>: <b>${ipma.length}</b> · ${ipma.map(w=>esc(w.level.toUpperCase())+' '+esc(tr(w.type))).join(', ')}</li>`:''}
     ${gd.length?`<li>${L('Alertas GDACS laranja/vermelho a menos de 750 km','Orange/red GDACS alerts within 750 km')}: <b>${gd.length}</b> · ${L('mais próximo a','nearest at')} ${fmt(gd[0].km,0)} km</li>`:''}
-    ${(!nearQ.length&&!ipma.length&&!gd.length)?'<li class="small">'+L('Sem sismos, avisos IPMA nem GDACS relevantes perto.','No relevant nearby earthquakes, IPMA warnings or GDACS alerts.')+'</li>':''}
-    <div class="small" style="margin-top:.4rem"><b>${L('Histórico do risco local','Local risk history')}</b> · ${L('referência Lisboa, mesma fórmula; lacuna = sem dados, nunca zero','Lisbon reference, same formula; gap = no data, never zero')}</div>
-    <canvas id="localspark" width="600" height="180" style="display:block;width:100%;height:5.5rem;border:1px solid #14532d;border-radius:6px;background:rgba(0,40,20,.35)" role="img" aria-label="${L('Gráfico do histórico do risco local','Local risk history chart')}"></canvas>
-    </ul><div class="small"><b>${L('Componentes do índice local','Local index components')}</b> · ${L('pontos/máximo (pesos somam 100); sem dados sai do denominador','points/maximum (weights sum to 100); missing data leaves the denominator')} · ${localCoverage}</div>
-    <ul class="local-parts">${parts.map(([v,m,n])=>v==null?`<li class="small"><span>${n}: <b>${L('sem dados','no data')}</b></span></li>`:`<li${Math.round(v)?'':' class="small"'}><span>${n}: <b>${fmt(v,1)}/${m}</b></span><div class="bar" role="meter" aria-label="${n}" aria-valuemin="0" aria-valuemax="${m}" aria-valuenow="${v.toFixed(1)}"><i style="width:${Math.min(100,Math.max(0,v/m*100))}%"></i></div></li>`).join('')}</ul>
-    ${FCOUNTRY==='Portugal'?`<p class="small">${L('Fontes socioeconómicas (Eurostat)','Socioeconomic sources (Eurostat)')}: ${hicp?`IHPC ${fmt(hicp.value,1)}% (${esc(hicp.period)})`:L('IHPC sem dados','HICP no data')} · ${hpi?`${L('habitação','housing')} ${fmt(hpi.value,1)}% (${esc(hpi.period)})`:L('habitação sem dados','housing no data')} · ${unemp?`${L('desemprego','unemployment')} ${fmt(unemp.value,1)}% (${esc(unemp.period)})`:L('desemprego sem dados','unemployment no data')} · ${imm&&pop?`${L('fluxo migratório','migration flow')} ${fmt(imm.value,0)} (${esc(imm.period)}), ${fmt(immRate,1)}% ${L('da população','of population')}${immChange!=null?`, ${immChange>=0?'+':''}${fmt(immChange,1)}% ${L('homólogo','year on year')}`:''}`:L('imigração sem dados','immigration no data')}. ${L('Séries oficiais desfasadas, não tempo real.','Official lagged series, not real time.')}</p>`:''}
-    ${extPts!=null?`<p class="small">${L('Exposição externa','External exposure')}: ${L('tensão global','global tension')} ${(DATA.tension||{}).index??'—'}/100 · ${L('conflitos Europa 24 h','Europe conflicts 24 h')} ${europeWar} · ${L('componentes reutilizados com tetos, sem somar o índice global inteiro','reused components with caps, without adding the whole global index')}.</p>`:''}<ul>
-    <li>${L('Proteção civil local','Local civil protection')}: <a href="${f.pc[1]}" target="_blank" rel="noopener">${esc(f.pc[0])}</a></li>
-    </ul>
-    <p class="small">${L('Índice simples a partir dos dados recolhidos. Em emergência real, liga 112.','Simple index from collected data. In a real emergency, call 112.')}</p>`;
+    ${(!nearQ.length&&!ipma.length&&!gd.length)?'<li>'+L('Sem sismos, avisos IPMA nem GDACS relevantes perto.','No relevant nearby earthquakes, IPMA warnings or GDACS alerts.')+'</li>':''}
+    <li>${L('Proteção civil local','Local civil protection')}: <a href="${f.pc[1]}" target="_blank" rel="noopener">${esc(f.pc[0])}</a></li></ul>
+    ${FCOUNTRY==='Portugal'?`<p>${L('Fontes socioeconómicas (Eurostat)','Socioeconomic sources (Eurostat)')}: ${hicp?`IHPC ${fmt(hicp.value,1)}% (${esc(hicp.period)})`:L('IHPC sem dados','HICP no data')} · ${hpi?`${L('habitação','housing')} ${fmt(hpi.value,1)}% (${esc(hpi.period)})`:L('habitação sem dados','housing no data')} · ${unemp?`${L('desemprego','unemployment')} ${fmt(unemp.value,1)}% (${esc(unemp.period)})`:L('desemprego sem dados','unemployment no data')} · ${imm&&pop?`${L('fluxo migratório','migration flow')} ${fmt(imm.value,0)} (${esc(imm.period)}), ${fmt(immRate,1)}% ${L('da população','of population')}${immChange!=null?`, ${immChange>=0?'+':''}${fmt(immChange,1)}% ${L('homólogo','year on year')}`:''}`:L('imigração sem dados','immigration no data')}. ${L('Séries oficiais desfasadas, não tempo real.','Official lagged series, not real time.')}</p>`:''}
+    ${extPts!=null?`<p>${L('Exposição externa','External exposure')}: ${L('tensão global','global tension')} ${(DATA.tension||{}).index??'—'}/100 · ${L('conflitos Europa 24 h','Europe conflicts 24 h')} ${europeWar} · ${L('componentes reutilizados com tetos, sem somar o índice global inteiro','reused components with caps, without adding the whole global index')}.</p>`:''}</div>
+    <div class="small index-chart-label"><b>${L('Histórico do risco local','Local risk history')}</b> · ${L('referência Lisboa, mesma fórmula; lacuna = sem dados, nunca zero','Lisbon reference, same formula; gap = no data, never zero')}</div>
+    <canvas class="index-chart" id="localspark" width="600" height="180" role="img" aria-label="${L('Gráfico do histórico do risco local','Local risk history chart')}"></canvas>
+    <p class="small index-foot">${L('Índice simples a partir dos dados recolhidos. Em emergência real, liga 112.','Simple index from collected data. In a real emergency, call 112.')}</p>`;
   drawLocalSpark(DATA.history);
   document.getElementById('ptqtitle').textContent=L('Sismos perto de ','Earthquakes near ')+tr(city[0]);
   }
@@ -1256,32 +1277,53 @@ if(window.ResizeObserver){
  }).observe(document.getElementById('radar'));
 }
 function drawSpark(hist){
- const cv=document.getElementById('spark'),x=cv.getContext('2d');x.clearRect(0,0,600,90);
+ const cv=document.getElementById('spark'),x=cv.getContext('2d');x.clearRect(0,0,600,180);
+ // Mesmo modelo visual do gráfico local: caixa, eixos 0/50/100 e
+ // escala fixa, para global/local serem comparáveis à primeira vista.
+ const top=14,bottom=150,left=44,right=588;
+ x.font='15px monospace';x.textBaseline='middle';
+ [0,50,100].forEach(v=>{const py=bottom-(bottom-top)*v/100;
+  x.strokeStyle=v?'rgba(0,255,136,.22)':'rgba(0,255,136,.55)';x.lineWidth=1;
+  x.beginPath();x.moveTo(left,py);x.lineTo(right,py);x.stroke();
+  x.fillStyle='#8fd8ae';x.textAlign='right';x.fillText(String(v),left-6,py);});
  // Fase 23: série completa com quebras visíveis — segmentos por versão
  // da fórmula (v2..v5 não são comparáveis) e lacunas >2 h não são
  // ligadas; quebra marcada com linha vertical + rótulo da versão nova.
  hist=(hist||[]).filter(h=>h&&h.index!=null);
- if(hist.length<2){x.fillStyle='#5f9c78';x.font='13px monospace';x.fillText(L('> histórico a começar…','> history starting…'),6,48);return;}
- const vals=hist.map(h=>h.index),mx=Math.max(60,...vals),mn=Math.min(0,...vals);
- const px=i=>i/(hist.length-1)*590+5,py=v=>84-(v-mn)/(mx-mn)*76;
- x.lineWidth=2.5;x.shadowBlur=8;let pen=false;
+ x.textAlign='left';
+ if(!hist.length){x.fillStyle='#c8ffe0';x.font='bold 19px monospace';
+  x.fillText(L('> histórico global a começar…','> global history starting…'),left+10,72);
+  x.font='15px monospace';x.fillStyle='#8fd8ae';
+  x.fillText(L('primeiro ponto no próximo ciclo de recolha (~30 min)','first point at the next collection cycle (~30 min)'),left+10,100);return;}
+ const vals=hist.map(h=>h.index);
+ const px=i=>hist.length>1?left+i/(hist.length-1)*(right-left):(left+right)/2;
+ const py=v=>bottom-(bottom-top)*Math.min(100,Math.max(0,v))/100;
+ x.lineWidth=3;x.shadowBlur=8;let pen=false;
  hist.forEach((h,i)=>{
   const prev=hist[i-1];
   const gap=prev&&h.t&&prev.t&&(Date.parse(h.t)-Date.parse(prev.t)>2*3600*1000);
   const vbreak=prev&&h.v!==prev.v;
   if(gap||vbreak){pen=false;
    x.shadowBlur=0;x.strokeStyle='rgba(255,200,80,.65)';x.lineWidth=1;
-   x.beginPath();x.moveTo(px(i),6);x.lineTo(px(i),86);x.stroke();
-   x.fillStyle='#ffc850';x.font='10px monospace';x.textAlign=px(i)>540?'right':'left';
-   x.fillText(vbreak?('v'+(h.v??'?')):L('lacuna','gap'),px(i)+(px(i)>540?-3:3),14);
-   x.lineWidth=2.5;x.shadowBlur=8;}
-  x.strokeStyle='#00ff88';x.shadowColor='#00ff88';
+   x.beginPath();x.moveTo(px(i),top);x.lineTo(px(i),bottom);x.stroke();
+   x.fillStyle='#ffc850';x.font='11px monospace';x.textAlign=px(i)>540?'right':'left';
+   x.fillText(vbreak?('v'+(h.v??'?')):L('lacuna','gap'),px(i)+(px(i)>540?-3:3),top+8);
+   x.lineWidth=3;x.shadowBlur=8;}
+  x.strokeStyle='#00d5ff';x.shadowColor='#00d5ff';
   if(!pen){x.beginPath();x.moveTo(px(i),py(h.index));pen=true;}
   else x.lineTo(px(i),py(h.index));
   const next=hist[i+1];
   if(!next||next.v!==h.v||(next.t&&h.t&&Date.parse(next.t)-Date.parse(h.t)>2*3600*1000))x.stroke();
  });
  x.shadowBlur=0;
+ const li=hist.length-1;
+ x.fillStyle='#00d5ff';x.beginPath();x.arc(px(li),py(hist[li].index),6,0,7);x.fill();
+ x.font='bold 17px monospace';x.fillStyle='#c8ffe0';
+ x.textAlign=px(li)>right-90?'right':'left';
+ x.fillText(String(Math.round(hist[li].index)),px(li)+(px(li)>right-90?-12:12),Math.max(top+8,py(hist[li].index)-16));
+ x.font='14px monospace';x.fillStyle='#8fd8ae';x.textAlign='left';
+ x.fillText(vals.length+' '+L(vals.length===1?'ponto':'pontos',vals.length===1?'point':'points')
+  +' · min '+Math.round(Math.min(...vals))+' · max '+Math.round(Math.max(...vals)),left,168);
 }
 function drawLocalSpark(hist){
  const cv=document.getElementById('localspark');if(!cv)return;
@@ -1598,7 +1640,7 @@ async function load(){
  const tl=document.getElementById('tlevel');tl.textContent=L('NÍVEL: ','LEVEL: ')+tr(t.level).toUpperCase()+' // 0-100';tl.style.color=tc;tl.style.fontWeight='700';
  const tb=document.getElementById('tbar');tb.style.width=t.index+'%';tb.style.background=`linear-gradient(90deg,${levelColor(0)},${levelColor(t.index/2)},${tc})`;tb.style.boxShadow=`0 0 14px ${tc}`;
  const caps={'Conflitos ativos (War Map)':28,'Sinais cruzados (anomalia + Polymarket)':2,'Manchetes de conflito (30 dias)':5,'Desastres e alertas':12,'Mercados em queda':15,'Movimentos militares':10,'Cibersegurança':10,'Espaço':5,'Bens essenciais':8,'Ar e mar':5};
- document.getElementById('tparts').innerHTML=Object.entries(t.parts).map(([k,v])=>{const pct=Math.round(v/(caps[k]||30)*100);return `<li>${esc(tr(k))}: <b style="color:${levelColor(pct)}">${fmt(v,1)}</b> <span class="small">/ ${caps[k]||30}</span><div style="height:9px;background:#03240f;border:1px solid rgba(0,255,136,.4);border-radius:4px;overflow:hidden;margin:5px 0 10px"><div style="height:100%;width:${Math.max(pct,2)}%;background:${levelColor(pct)};box-shadow:0 0 10px ${levelColor(pct)}"></div></div></li>`}).join('');
+ document.getElementById('tparts').innerHTML=Object.entries(t.parts).map(([k,v])=>{const cap=caps[k]||30,pct=Math.min(100,Math.max(0,v/cap*100));return `<li${Math.round(v)?'':' class="small"'}><span>${esc(tr(k))}: <b>${fmt(v,1)}/${cap}</b></span><div class="bar" role="meter" aria-label="${esc(tr(k))}" aria-valuemin="0" aria-valuemax="${cap}" aria-valuenow="${(+v).toFixed(1)}"><i style="width:${pct}%"></i></div></li>`}).join('');
  const td=t.detail||{};
  document.getElementById('tdetail').textContent=td.war24_events!=null?
   L(`Conflitos ativos: ${td.war24_events} eventos com ator armado em ${td.war_countries} países nas últimas 24 h · escalada 6 h ×${td.war_escalation} · ${td.mil_total} aviões militares (${td.mil_hot} em zonas quentes${td.mil_regions?`, Médio Oriente ${td.mil_regions['Médio Oriente']||0} · Ásia-Pacífico ${td.mil_regions['Ásia-Pacífico']||0}`:''}${td.mil_esc_z!=null?` · escalada militar z=${td.mil_esc_z}`:''}) · ${td.ships_mil} navios militares · VIX ${td.vix} · índices ${td.markets_drawdown}% abaixo do pico de 6 meses, ${td.markets_ret3m}% em 3 meses. O índice pesa sobretudo conflitos ativos e movimentos militares em zonas quentes (o total bruto de aviões, que segue o ciclo diurno, já não conta); manchetes de conflito são ${td.news_share30}% dos artigos dos últimos 30 dias (${td.news_articles30} artigos) e valem no máximo 5 pontos${td.gdelt_weight_factor!=null&&td.gdelt_weight_factor<1?` — GDELT stale há ${td.gdelt_age_hours} h, peso ${td.gdelt_weight_factor}${td.gdelt_weight_factor===0?' (expirado >14 dias: componente fora, cobertura reduzida)':' (degradação declarada; expira aos 14 dias)'}`:''}.`,
