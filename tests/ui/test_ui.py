@@ -509,7 +509,9 @@ def test_risco_local_sem_dupla_contagem_nem_avisos_de_outra_zona(page_factory):
     o rótulo diz o tipo dominante e a zona.
     """
     page, errors = page_factory(VIEWPORTS["desktop"][0])
-    page.click('button[data-tab="portugal"]')
+    # O cartão de emergência/risco local vive na Visão geral; clicar em
+    # Clima escondia o canvas e bounding_box() devolvia None.
+    page.click('button[data-tab="geral"]')
     page.evaluate("""() => {
         DATA.quakes = [];
         DATA.alerts = [{title: 'Flood', level: 'Orange', lat: 0, lon: 0}];
@@ -553,6 +555,10 @@ def test_risco_local_sem_dupla_contagem_nem_avisos_de_outra_zona(page_factory):
     assert "cobertura 100/100" in texto, texto
     assert "Histórico do risco local" in texto, texto
     assert page.locator("#localspark").count() == 1
+    caixa = page.locator("#localspark").bounding_box()
+    assert caixa and caixa["height"] >= 60, caixa
+    assert texto.index("Histórico do risco local") < texto.index(
+        "Componentes do índice local"), texto
     # Snapshot antigo/offline sem socioeconómico nem exposição externa:
     # o índice não pode apresentar-se como 0 definitivo — cobertura
     # parcial visível e rótulo provisório.

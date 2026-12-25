@@ -21,7 +21,7 @@ def test_p2_zeros_discretos_e_agrupamentos():
     for marker in ("queimas prescritas omitidas", "verde (sem impacto esperado)",
                    "restantes sinais dentro do normal", "Componentes do índice local",
                    "local-parts", "localspark", "Histórico do risco local",
-                   "drawLocalSpark",
+                   "drawLocalSpark", "primeiro ponto no próximo ciclo",
                    "Sem casos confirmados nos últimos 90 dias"):
         assert marker in PAGE
     assert "eventos guardados" not in PAGE

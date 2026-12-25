@@ -2,7 +2,9 @@
 # Modelo de tradução já era CTranslate2; torch só vinha do stanza
 # (divisão de frases). Substituído por MiniSBD (ONNX, ~180 KB/língua)
 # + stub stanza mínimo porque argostranslate importa-o sem guarda.
-FROM public.ecr.aws/docker/library/python:3.12-slim
+# Base via mirror.gcr.io (espelho Google do Docker Hub): o ECR público
+# devolveu 429 "Data limit exceeded" na CI (quota de dados esgotada).
+FROM mirror.gcr.io/library/python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \

@@ -1,7 +1,9 @@
 # Mimir OSINT — imagem própria, sem dependências externas.
 # Multi-arch (arm64 no Pi, amd64 no CI). Alpine: app só usa biblioteca
 # padrão, imagem ~3x mais pequena que a slim.
-FROM public.ecr.aws/docker/library/python:3.12-alpine
+# Base via mirror.gcr.io (espelho Google do Docker Hub): o ECR público
+# devolveu 429 "Data limit exceeded" na CI (quota de dados esgotada).
+FROM mirror.gcr.io/library/python:3.12-alpine
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
