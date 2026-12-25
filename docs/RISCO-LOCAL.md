@@ -58,3 +58,5 @@ a mesma fórmula para a referência **Lisboa** em cada recolha
 `/api` e `/api/history` expõem-no; o painel desenha o sparkline com
 lacuna onde `index` é `null` (sem dados nunca é zero). Valores de
 versões diferentes da fórmula local não são misturados no gráfico.
+
+Nota CI: job Tradutor falhou em 10s na corrida push e passou no mesmo commit na corrida PR (flaky de infra); rerun disparado.
