@@ -509,7 +509,9 @@ def test_risco_local_sem_dupla_contagem_nem_avisos_de_outra_zona(page_factory):
     o rótulo diz o tipo dominante e a zona.
     """
     page, errors = page_factory(VIEWPORTS["desktop"][0])
-    page.click('button[data-tab="portugal"]')
+    # O cartão de emergência/risco local vive na Visão geral; clicar em
+    # Clima escondia o canvas e bounding_box() devolvia None.
+    page.click('button[data-tab="geral"]')
     page.evaluate("""() => {
         DATA.quakes = [];
         DATA.alerts = [{title: 'Flood', level: 'Orange', lat: 0, lon: 0}];
