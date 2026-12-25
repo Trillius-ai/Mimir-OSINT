@@ -23,6 +23,7 @@ playwright_sync = pytest.importorskip(
     "playwright.sync_api", reason="Playwright não instalado (só dev/CI de UI)")
 
 from osint_mundo import state as state_mod  # noqa: E402
+from osint_mundo.local_risk import local_risks  # noqa: E402
 from osint_mundo.server import Handler  # noqa: E402
 from tests.conftest import make_state  # noqa: E402
 
@@ -132,6 +133,14 @@ def _ui_state(now):
     st["ships"] = [{"mmsi": 123, "lat": 36.0, "lon": -6.0, "kind": "Combustível",
                     "name": "EXAMPLE TANKER", "sog": 12, "cog": 80, "length": 250,
                     "dest": "LISBON", "flag": "PT", "zone": "Portugal/Gibraltar"}]
+    # Como em produção (collect.py): risco local canónico calculado no
+    # servidor para todas as zonas; a UI já não contém a fórmula (23c).
+    # Sem isto a fixture servia um estado que a recolha nunca produz e
+    # o cartão local lia sem dados/cobertura 0.
+    st["local_risks"] = local_risks(
+        st, st["tension"]["parts"], now=now,
+        fetched_ok={"quakes", "alerts"})
+    st["local_risk"] = st["local_risks"]["Lisboa"]
     return st
 
 
