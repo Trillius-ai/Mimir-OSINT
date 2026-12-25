@@ -389,6 +389,10 @@ def collect():
         # Risco local canónico (Lisboa) na mesma entrada: série
         # histórica comparável ao índice global; lacuna = index None.
         entry["local"] = local_risk(state, parts, fetched_ok=fetched_ok)
+        # Fonte única (fase 23): o mesmo objeto canónico fica top-level
+        # no /api; a UI consome-o para Lisboa em vez de recalcular a
+        # fórmula no browser (drift backend/frontend eliminado).
+        state["local_risk"] = entry["local"]
         entry["shadow"] = shadow
         append_history(state, entry)
         update_signals(datetime.now(timezone.utc), index, news, markets)
