@@ -48,3 +48,15 @@ Rejeitados por agora:
   custo de vida/habitação; rever se houver sinal de stress.
 - **Transportes**: sem série oficial nacional atempada de disrupção;
   greves/avisos seriam manchetes, não medição.
+## Histórico
+
+A UI calcula o índice no browser para a cidade escolhida. Para haver
+série histórica comparável (como o sparkline global), o servidor calcula
+a mesma fórmula para a referência **Lisboa** em cada recolha
+(`osint_mundo/local_risk.py`, fórmula local v1) e guarda
+`local: {index, denom, v, ref, parts}` na entrada de histórico.
+`/api` e `/api/history` expõem-no; o painel desenha o sparkline com
+lacuna onde `index` é `null` (sem dados nunca é zero). Valores de
+versões diferentes da fórmula local não são misturados no gráfico.
+
+Nota CI: job Tradutor falhou em 10s na corrida push e passou no mesmo commit na corrida PR (flaky de infra); rerun disparado.

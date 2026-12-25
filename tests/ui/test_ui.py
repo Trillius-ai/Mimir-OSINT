@@ -551,14 +551,16 @@ def test_risco_local_sem_dupla_contagem_nem_avisos_de_outra_zona(page_factory):
     assert "Exposição externa:" in texto and "conflitos Europa 24 h 50" in texto, texto
     assert barras.nth(2).get_attribute("aria-valuenow") == "20.0"
     assert "cobertura 100/100" in texto, texto
+    assert "Histórico do risco local" in texto, texto
+    assert page.locator("#localspark").count() == 1
     # Snapshot antigo/offline sem socioeconómico nem exposição externa:
     # o índice não pode apresentar-se como 0 definitivo — cobertura
     # parcial visível e rótulo provisório.
-    page.evaluate("""() => {
+    page.evaluate("""async () => {
         DATA.socioeconomic = {};
         DATA.tension = {index: 40, parts: {}};
         DATA.ipma = []; DATA.marine.wave_height = 1;
-        renderClimate();
+        await renderClimate();
     }""")
     texto = page.locator("#emergency").inner_text()
     assert "cobertura 70/100" in texto and "provisório" in texto, texto

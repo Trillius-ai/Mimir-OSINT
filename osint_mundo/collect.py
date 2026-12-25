@@ -25,6 +25,7 @@ from .history import FORMULA_VERSION, append_history, build_entry
 from .impact_queue import refresh_impacts
 from .impact_summary import summarize
 from .intelligence import invalidate_intelligence
+from .local_risk import local_risk
 from .maturity_summary import schedule as schedule_maturity
 from .military import hot_baseline, military_points, stats_from_display
 from .notices import update_notices
@@ -385,6 +386,9 @@ def collect():
         # componente e versão da fórmula (history.py). A API emagrece-o.
         entry = build_entry(datetime.now(timezone.utc), index, parts, inputs, fresh_s, stale)
         entry["coverage"] = quality["coverage"]
+        # Risco local canónico (Lisboa) na mesma entrada: série
+        # histórica comparável ao índice global; lacuna = index None.
+        entry["local"] = local_risk(state, parts, fetched_ok=fetched_ok)
         entry["shadow"] = shadow
         append_history(state, entry)
         update_signals(datetime.now(timezone.utc), index, news, markets)
