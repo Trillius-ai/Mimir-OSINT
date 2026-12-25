@@ -598,11 +598,14 @@ async function renderClimate(){
     ${(!nearQ.length&&!ipma.length&&!gd.length)?'<li class="small">'+L('Sem sismos, avisos IPMA nem GDACS relevantes perto.','No relevant nearby earthquakes, IPMA warnings or GDACS alerts.')+'</li>':''}
     </ul><div class="small"><b>${L('Componentes do índice local','Local index components')}</b> · ${L('pontos/máximo (pesos somam 100); sem dados sai do denominador','points/maximum (weights sum to 100); missing data leaves the denominator')} · ${localCoverage}</div>
     <ul class="local-parts">${parts.map(([v,m,n])=>v==null?`<li class="small"><span>${n}: <b>${L('sem dados','no data')}</b></span></li>`:`<li${Math.round(v)?'':' class="small"'}><span>${n}: <b>${fmt(v,1)}/${m}</b></span><div class="bar" role="meter" aria-label="${n}" aria-valuemin="0" aria-valuemax="${m}" aria-valuenow="${v.toFixed(1)}"><i style="width:${Math.min(100,Math.max(0,v/m*100))}%"></i></div></li>`).join('')}</ul>
+    <div class="small"><b>${L('Histórico do risco local','Local risk history')}</b> · ${L('referência Lisboa, mesma fórmula; lacuna = sem dados, nunca zero','Lisbon reference, same formula; gap = no data, never zero')}</div>
+    <canvas id="localspark" width="600" height="90" style="width:100%;height:2.1rem" role="img" aria-label="${L('Gráfico do histórico do risco local','Local risk history chart')}"></canvas>
     ${FCOUNTRY==='Portugal'?`<p class="small">${L('Fontes socioeconómicas (Eurostat)','Socioeconomic sources (Eurostat)')}: ${hicp?`IHPC ${fmt(hicp.value,1)}% (${esc(hicp.period)})`:L('IHPC sem dados','HICP no data')} · ${hpi?`${L('habitação','housing')} ${fmt(hpi.value,1)}% (${esc(hpi.period)})`:L('habitação sem dados','housing no data')} · ${unemp?`${L('desemprego','unemployment')} ${fmt(unemp.value,1)}% (${esc(unemp.period)})`:L('desemprego sem dados','unemployment no data')} · ${imm&&pop?`${L('fluxo migratório','migration flow')} ${fmt(imm.value,0)} (${esc(imm.period)}), ${fmt(immRate,1)}% ${L('da população','of population')}${immChange!=null?`, ${immChange>=0?'+':''}${fmt(immChange,1)}% ${L('homólogo','year on year')}`:''}`:L('imigração sem dados','immigration no data')}. ${L('Séries oficiais desfasadas, não tempo real.','Official lagged series, not real time.')}</p>`:''}
     ${extPts!=null?`<p class="small">${L('Exposição externa','External exposure')}: ${L('tensão global','global tension')} ${(DATA.tension||{}).index??'—'}/100 · ${L('conflitos Europa 24 h','Europe conflicts 24 h')} ${europeWar} · ${L('componentes reutilizados com tetos, sem somar o índice global inteiro','reused components with caps, without adding the whole global index')}.</p>`:''}<ul>
     <li>${L('Proteção civil local','Local civil protection')}: <a href="${f.pc[1]}" target="_blank" rel="noopener">${esc(f.pc[0])}</a></li>
     </ul>
     <p class="small">${L('Índice simples a partir dos dados recolhidos. Em emergência real, liga 112.','Simple index from collected data. In a real emergency, call 112.')}</p>`;
+  drawLocalSpark(DATA.history);
   document.getElementById('ptqtitle').textContent=L('Sismos perto de ','Earthquakes near ')+tr(city[0]);
   }
  // Ar e mar da cidade escolhida, direto do Open-Meteo (fallback: dados de Lisboa do Pi)
@@ -1252,6 +1255,23 @@ function drawSpark(hist){
  const vals=hist.map(h=>h.index),mx=Math.max(60,...vals),mn=Math.min(0,...vals);
  x.strokeStyle='#00ff88';x.lineWidth=2.5;x.shadowColor='#00ff88';x.shadowBlur=8;x.beginPath();
  vals.forEach((v,i)=>{const px=i/(vals.length-1)*590+5,py=84-(v-mn)/(mx-mn)*76;i?x.lineTo(px,py):x.moveTo(px,py);});
+ x.stroke();
+}
+function drawLocalSpark(hist){
+ const cv=document.getElementById('localspark');if(!cv)return;
+ const x=cv.getContext('2d');x.clearRect(0,0,600,90);
+ // Só a versão atual da fórmula local; index null é lacuna (sem dados),
+ // a linha parte aí em vez de descer a zero.
+ let pts=(hist||[]).map(h=>h.local).filter(l=>l&&typeof l==='object');
+ if(pts.length){const v=pts[pts.length-1].v;pts=pts.filter(l=>l.v===v);}
+ const vals=pts.map(l=>l.index).filter(v=>v!=null);
+ if(vals.length<2){x.fillStyle='#5f9c78';x.font='13px monospace';x.fillText(L('> histórico local a começar…','> local history starting…'),6,48);return;}
+ const mx=Math.max(60,...vals),mn=Math.min(0,...vals);
+ x.strokeStyle='#00d5ff';x.lineWidth=2.5;x.shadowColor='#00d5ff';x.shadowBlur=8;x.beginPath();
+ let pen=false;
+ pts.forEach((l,i)=>{if(l.index==null){pen=false;return;}
+  const px=pts.length>1?i/(pts.length-1)*590+5:300,py=84-(l.index-mn)/(mx-mn)*76;
+  pen?x.lineTo(px,py):x.moveTo(px,py);pen=true;});
  x.stroke();
 }
 function renderNews(skipTr){
