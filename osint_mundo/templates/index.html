@@ -522,18 +522,62 @@ async function renderClimate(){
   if(FCOUNTRY==='Portugal'){for(const[code,a]of Object.entries(IPMA_AREAS)){const km=distKm(city[1],city[2],a[1],a[2]);if(km<=180&&(!ipmaArea||km<ipmaArea.km))ipmaArea={code,name:a[0],km};}}
   const ipma=ipmaArea?(DATA.ipma||[]).filter(w=>w.area===ipmaArea.code):[];
   const aq2=DATA.air_quality||{},mar2=DATA.marine||{},el2=DATA.electricity||{},fd2=DATA.food||{},sw2=DATA.space_weather||{};
-  const levelPts=ws=>ws.some(w=>w.level==='red')?40:ws.some(w=>w.level==='orange')?25:ws.length?10:0;
+  // Pesos renormalizados (soma 100): emergência 70 + socioeconómico 20
+  // + exposição externa 10. Sismos 15, IPMA 20, Mar 20, GDACS 5,
+  // Ambiente 10 (inclui energia OMIE e alimentos FAO), Custo de vida 5,
+  // Habitação 5, Desemprego 5, Imigração 5, Exposição externa 10.
+  // Componente ausente/desatualizado sai do
+  // denominador (renormaliza), nunca conta como zero.
+  const levelPts=(ws,m)=>ws.some(w=>w.level==='red')?m:ws.some(w=>w.level==='orange')?m*0.625:ws.length?m*0.25:0;
   const isSea=w=>/agita|marítim|maritim/i.test(w.type||'');
   // Sem dupla contagem: aviso de agitação marítima e altura das ondas
   // medem o mesmo fenómeno — entra o maior dos dois, nunca a soma.
-  const wavePts=Math.min(20,Math.max(0,((mar2.wave_height||0)-2)*3));
-  const seaPts=Math.max(levelPts(ipma.filter(isSea)),wavePts);
-  const ipmaPts=levelPts(ipma.filter(w=>!isSea(w)));
-  const quakePts=nearQ.some(q=>q.mag>=5.5)?35:nearQ.length?15:0;
-  const gdPts=gd.length?15:0;
-  const envPts=Math.min(20,Math.max(0,((aq2.european_aqi||0)-40)/6)+Math.max(0,((el2.pt_avg||100)-150)/15)+Math.max(0,(fd2.change_pct||0)*2)+Math.max(0,((sw2.kp||0)-4)*3));
-  const score=Math.min(100,Math.round(quakePts+ipmaPts+seaPts+gdPts+envPts));
-  const dominant=[[seaPts,L('COSTEIRO','COASTAL')],[ipmaPts,L('METEOROLÓGICO','WEATHER')],[quakePts,L('SÍSMICO','SEISMIC')],[gdPts,L('DE DESASTRE','DISASTER')],[envPts,L('AMBIENTAL','ENVIRONMENTAL')]].sort((a,b)=>b[0]-a[0])[0];
+  const wavePts=Math.min(20,Math.max(0,((mar2.wave_height||0)-2)*4));
+  const seaPts=Math.max(levelPts(ipma.filter(isSea),20),wavePts);
+  const ipmaPts=levelPts(ipma.filter(w=>!isSea(w)),20);
+  const quakePts=nearQ.some(q=>q.mag>=5.5)?15:nearQ.length?6:0;
+  const gdPts=gd.length?5:0;
+  const envPts=Math.min(10,(Math.max(0,((aq2.european_aqi||0)-40)/6)+Math.max(0,((el2.pt_avg||100)-150)/15)+Math.max(0,(fd2.change_pct||0)*2)+Math.max(0,((sw2.kp||0)-4)*3))*0.5);
+  const socio=DATA.socioeconomic||{};
+  const srow=k=>FCOUNTRY==='Portugal'?((socio[k]||{}).rows||[])[0]:null;
+  const clamp5=v=>Math.min(5,Math.max(0,v));
+  const periodAgeMonths=p=>{const m=/^(\d{4})-(?:Q([1-4])|(\d{2}))/.exec(p||'');if(!m)return Infinity;const n=new Date(),month=m[2]?(+m[2]-1)*3+1:+m[3];return (n.getFullYear()-+m[1])*12+(n.getMonth()+1-month);};
+  const hicp=srow('prc_hicp_minr'),hpi=srow('prc_hpi_q'),unemp=srow('une_rt_m'),imm=srow('migr_imm1ctz'),pop=srow('demo_pjan');
+  // Custo de vida: IHPC homólogo 2% = 0 pontos, 10% = máximo.
+  const costPts=hicp&&periodAgeMonths(hicp.period)<=6?clamp5((hicp.value-2)/8*5):null;
+  // Habitação: preços homólogos 3% = 0, 20% = máximo (trimestral).
+  const housePts=hpi&&periodAgeMonths(hpi.period)<=15?clamp5((hpi.value-3)/17*5):null;
+  // Desemprego: 4% = 0, 15% = máximo.
+  const unempPts=unemp&&periodAgeMonths(unemp.period)<=6?clamp5((unemp.value-4)/11*5):null;
+  // Imigração (pressão, não pessoas): 70% nível do fluxo/população
+  // (0,5% = 0, 4% = máximo) + 30% variação homóloga do fluxo
+  // (<=0% = 0, >=50% = máximo). Fluxo anual Eurostat, desfasado.
+  let immPts=null,immRate=null,immChange=null;
+  if(imm&&pop&&pop.value>0&&+imm.period>=new Date().getFullYear()-3){
+   immRate=imm.value/pop.value*100;
+   immChange=imm.previous_value>0?(imm.value/imm.previous_value-1)*100:null;
+   immPts=clamp5(0.7*clamp5((immRate-0.5)/3.5*5)+0.3*(immChange==null?0:clamp5(immChange/50*5)));
+  }
+  // Exposição externa (correlação global/Europa -> Portugal), máx. 10:
+  // conflitos globais 3 + conflitos na Europa 24 h 2 + mercados 2 +
+  // bens essenciais/energia 2 + ciber 1. Reutiliza componentes já
+  // medidos da tensão global (não o índice inteiro) para limitar a
+  // dupla contagem com Ambiente/GDACS locais; Europa é caixa geográfica
+  // sobre eventos War Map das últimas 24 h, saturação logarítmica.
+  const tparts=(DATA.tension||{}).parts||{};
+  const warGlobal=tparts['Conflitos ativos (War Map)'],mktGlobal=tparts['Mercados em queda'],
+        essGlobal=tparts['Bens essenciais'],cyberGlobal=tparts['Cibersegurança'];
+  const cut24=new Date(Date.now()-86400000).toISOString().replace(/[-:T]/g,'').slice(0,14);
+  const europeWar=(DATA.war_events||[]).filter(e=>(e.ts||'')>=cut24&&e.lat>=35&&e.lat<=72&&e.lon>=-25&&e.lon<=45).length;
+  const extPts=[warGlobal,mktGlobal,essGlobal,cyberGlobal].every(v=>v!=null&&Number.isFinite(+v))
+   ?Math.min(10,Math.min(3,warGlobal/28*3)+Math.min(2,Math.log10(1+europeWar)/Math.log10(501)*2)
+     +Math.min(2,mktGlobal/15*2)+Math.min(2,essGlobal/8*2)+Math.min(1,cyberGlobal/10)):null;
+  const parts=[[quakePts,15,L('Sismos','Earthquakes')],[ipmaPts,20,'IPMA'],[seaPts,20,L('Mar','Sea')],[gdPts,5,'GDACS'],[envPts,10,L('Ambiente','Environment')],
+   [costPts,5,L('Custo de vida','Cost of living')],[housePts,5,L('Habitação','Housing')],[unempPts,5,L('Desemprego','Unemployment')],[immPts,5,L('Imigração','Immigration')],
+   [extPts,10,L('Exposição externa','External exposure')]];
+  const present=parts.filter(p=>p[0]!=null);
+  const score=Math.round(present.reduce((s,p)=>s+p[0],0)/present.reduce((s,p)=>s+p[1],0)*100);
+  const dominant=[[seaPts,L('COSTEIRO','COASTAL')],[ipmaPts,L('METEOROLÓGICO','WEATHER')],[quakePts,L('SÍSMICO','SEISMIC')],[gdPts,L('DE DESASTRE','DISASTER')],[envPts,L('AMBIENTAL','ENVIRONMENTAL')],[costPts||0,L('DE CUSTO DE VIDA','COST OF LIVING')],[housePts||0,L('DE HABITAÇÃO','HOUSING')],[unempPts||0,L('DE DESEMPREGO','UNEMPLOYMENT')],[immPts||0,L('MIGRATÓRIO','MIGRATION')],[extPts||0,L('EXTERNO','EXTERNAL')]].sort((a,b)=>b[0]-a[0])[0];
   const riskKind=score>=25&&dominant[0]>0?' '+dominant[1]:'';
   document.getElementById('emtitle').textContent=L('Localização e risco de emergência','Location and emergency risk')+' // '+tr(city[0]);
   document.getElementById('emergency').innerHTML=
@@ -545,8 +589,10 @@ async function renderClimate(){
     ${FCOUNTRY==='Portugal'&&ipma.length?`<li>${L('Avisos IPMA na área de','IPMA warnings in the area of')} <b>${ipmaArea?esc(ipmaArea.name)+' ('+ipmaArea.code+')':'—'}</b>: <b>${ipma.length}</b> · ${ipma.map(w=>esc(w.level.toUpperCase())+' '+esc(tr(w.type))).join(', ')}</li>`:''}
     ${gd.length?`<li>${L('Alertas GDACS laranja/vermelho a menos de 750 km','Orange/red GDACS alerts within 750 km')}: <b>${gd.length}</b> · ${L('mais próximo a','nearest at')} ${fmt(gd[0].km,0)} km</li>`:''}
     ${(!nearQ.length&&!ipma.length&&!gd.length)?'<li class="small">'+L('Sem sismos, avisos IPMA nem GDACS relevantes perto.','No relevant nearby earthquakes, IPMA warnings or GDACS alerts.')+'</li>':''}
-    </ul><div class="small"><b>${L('Componentes do índice local','Local index components')}</b> · ${L('pontos/máximo de cada componente; soma limitada a 100','points/maximum per component; sum capped at 100')}</div>
-    <ul class="local-parts">${[[quakePts,35,L('Sismos','Earthquakes')],[ipmaPts,40,'IPMA'],[seaPts,40,L('Mar','Sea')],[gdPts,15,'GDACS'],[envPts,20,L('Ambiente','Environment')]].map(([v,m,n])=>`<li${Math.round(v)?'':' class="small"'}><span>${n}: <b>${fmt(v,1)}/${m}</b></span><div class="bar" role="meter" aria-label="${n}" aria-valuemin="0" aria-valuemax="${m}" aria-valuenow="${v.toFixed(1)}"><i style="width:${Math.min(100,Math.max(0,v/m*100))}%"></i></div></li>`).join('')}</ul><ul>
+    </ul><div class="small"><b>${L('Componentes do índice local','Local index components')}</b> · ${L('pontos/máximo (pesos somam 100); sem dados sai do denominador','points/maximum (weights sum to 100); missing data leaves the denominator')}</div>
+    <ul class="local-parts">${parts.map(([v,m,n])=>v==null?`<li class="small"><span>${n}: <b>${L('sem dados','no data')}</b></span></li>`:`<li${Math.round(v)?'':' class="small"'}><span>${n}: <b>${fmt(v,1)}/${m}</b></span><div class="bar" role="meter" aria-label="${n}" aria-valuemin="0" aria-valuemax="${m}" aria-valuenow="${v.toFixed(1)}"><i style="width:${Math.min(100,Math.max(0,v/m*100))}%"></i></div></li>`).join('')}</ul>
+    ${FCOUNTRY==='Portugal'?`<p class="small">${L('Fontes socioeconómicas (Eurostat)','Socioeconomic sources (Eurostat)')}: ${hicp?`IHPC ${fmt(hicp.value,1)}% (${esc(hicp.period)})`:L('IHPC sem dados','HICP no data')} · ${hpi?`${L('habitação','housing')} ${fmt(hpi.value,1)}% (${esc(hpi.period)})`:L('habitação sem dados','housing no data')} · ${unemp?`${L('desemprego','unemployment')} ${fmt(unemp.value,1)}% (${esc(unemp.period)})`:L('desemprego sem dados','unemployment no data')} · ${imm&&pop?`${L('fluxo migratório','migration flow')} ${fmt(imm.value,0)} (${esc(imm.period)}), ${fmt(immRate,1)}% ${L('da população','of population')}${immChange!=null?`, ${immChange>=0?'+':''}${fmt(immChange,1)}% ${L('homólogo','year on year')}`:''}`:L('imigração sem dados','immigration no data')}. ${L('Séries oficiais desfasadas, não tempo real.','Official lagged series, not real time.')}</p>`:''}
+    ${extPts!=null?`<p class="small">${L('Exposição externa','External exposure')}: ${L('tensão global','global tension')} ${(DATA.tension||{}).index??'—'}/100 · ${L('conflitos Europa 24 h','Europe conflicts 24 h')} ${europeWar} · ${L('componentes reutilizados com tetos, sem somar o índice global inteiro','reused components with caps, without adding the whole global index')}.</p>`:''}<ul>
     <li>${L('Proteção civil local','Local civil protection')}: <a href="${f.pc[1]}" target="_blank" rel="noopener">${esc(f.pc[0])}</a></li>
     </ul>
     <p class="small">${L('Índice simples a partir dos dados recolhidos. Em emergência real, liga 112.','Simple index from collected data. In a real emergency, call 112.')}</p>`;
@@ -1395,14 +1441,14 @@ function renderContext(d){
  }).join(' ')+'</li>').join('');
  const analysis=ai.status==='experimental'&&ai.evidence_key?'<li><b>'+L('Alegações reportadas','Reported claims')+'</b><ul>'+refs(ai.claims)+'</ul></li><li><b>'+L('Incertezas','Uncertainties')+'</b><ul>'+refs(ai.uncertainties)+'</ul></li>':'';
  document.getElementById('ai-evidence').innerHTML=analysis+items.map(n=>'<li>['+esc(n.id)+'] — <a href="'+safeHref(n.url)+'" target="_blank" rel="noopener">'+esc(n.title)+'</a> ['+esc(n.domain)+']</li>').join('');
- document.getElementById('context-label').textContent=L('Contexto socioeconómico (dados anuais)','Socioeconomic context (annual data)');
+ document.getElementById('context-label').textContent=L('Contexto socioeconómico (dados oficiais)','Socioeconomic context (official data)');
  document.getElementById('context-data').innerHTML=Object.entries(d.socioeconomic||{}).flatMap(([key,g])=>{
   const age=g.fetched?Date.now()-Date.parse(g.fetched):Infinity;
   const cached=d.offline||g.status!=='ok'||!Number.isFinite(age)||age>172800000;
   if(!(g.rows||[]).length)return ['<li>'+esc(key)+' · '+L('fonte indisponível','source unavailable')+'</li>'];
   return g.rows.map(r=>'<li><a href="'+safeHref(r.url)+'" target="_blank" rel="noopener">'+esc(r.name)+'</a> · '+esc(r.source||'')+' · '+esc(r.region)+' · '+esc(r.year)+': '+esc(Number(r.value).toLocaleString(LOC()))+' '+esc(r.unit)+
    (r.flag?' · '+L('nota estatística: ','statistical flag: ')+esc(r.flag):'')+(cached?' · '+L('cache','cached'):'')+'</li>');
- }).join('')+'<li class="small">'+L('Stocks e pedidos anuais são medidas diferentes; não são chegadas em tempo real nem entram no índice de tensão.','Annual stocks and applications are different measures; neither is real-time arrivals or part of the tension index.')+'</li>';
+ }).join('')+'<li class="small">'+L('Stocks, fluxos e pedidos são medidas diferentes; não são chegadas em tempo real. IHPC, habitação, desemprego e fluxo migratório entram no índice local de Portugal; nenhum entra no índice de tensão global.','Stocks, flows and applications are different measures; none is real-time arrivals. HICP, housing, unemployment and migration flow feed the Portugal local index; none feeds the global tension index.')+'</li>';
  document.getElementById('export-report').textContent=L('Exportar relatório JSON','Export JSON report');
 }
 function renderForecastReview(d){
