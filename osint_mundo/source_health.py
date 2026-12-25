@@ -54,26 +54,31 @@ def due(meta, now, interval):
     return now >= max(meta.get("next_attempt") or 0, (meta.get("last_ok") or 0) + interval)
 
 
-def record(meta, name, started, ended, error=None, count=None, retry_at=None):
+def record(meta, name, started, ended, error=None, count=None, retry_at=None, outcome=None):
     meta.update(last_attempt=started, duration_seconds=round(max(0, ended - started), 3),
                 last_error=error, next_attempt=retry_at or 0)
-    if error is None:
-        meta.update(last_ok=ended, count=count, failures=0)
+    if error is None and outcome == "empty":
+        # Transport/parse succeeded but there is no fresh observation:
+        # do not advance last_ok or claim freshness.
+        meta.update(count=0, failures=0, last_result="empty")
+    elif error is None:
+        meta.update(last_ok=ended, count=count, failures=0, last_result="ok")
     else:
         meta["failures"] = (meta.get("failures") or 0) + 1
+        meta["last_result"] = error
     dataset_result(name, error, count, meta["duration_seconds"])
     log.info("source=%s outcome=%s duration_s=%s count=%s next_attempt=%s",
-             name, error or "ok", meta["duration_seconds"], count, meta["next_attempt"])
+             name, outcome or error or "ok", meta["duration_seconds"], count, meta["next_attempt"])
 
 
-def run_source(meta, name, load, interval, retry, clock=time.time):
+def run_source(meta, name, load, interval, retry, clock=time.time, allow_empty=False):
     """Call only when due; failures preserve last successful observation."""
     started = clock()
     if not due(meta, started, interval):
         return None
     try:
         rows = load()
-        if not rows:
+        if not rows and not allow_empty:
             raise ValueError("no observations")
     except Exception as error:
         ended = clock()
@@ -83,7 +88,8 @@ def run_source(meta, name, load, interval, retry, clock=time.time):
         record(meta, name, started, ended, error_kind(error), retry_at=ended + delay)
         return None
     ended = clock()
-    record(meta, name, started, ended, count=len(rows), retry_at=ended + interval)
+    record(meta, name, started, ended, count=len(rows), retry_at=ended + interval,
+           outcome="empty" if not rows else None)
     return rows
 
 
@@ -91,10 +97,11 @@ def public_status(meta, now, max_age):
     last_ok = meta.get("last_ok")
     age = round(now - last_ok) if number(last_ok) else None
     fresh = age is not None and 0 <= age <= max_age
-    return {key: meta.get(key) for key in ("last_attempt", "last_ok", "last_error",
+    return {key: meta.get(key) for key in ("last_attempt", "last_ok", "last_error", "last_result",
             "next_attempt", "duration_seconds", "count", "failures", "regions", "missing_regions")} | {
                 "age_seconds": age, "fresh": fresh,
-                "status": "fresh" if fresh else "stale" if age is not None else "unavailable"}
+                "status": "fresh" if fresh else "empty" if meta.get("last_result") == "empty"
+                else "stale" if age is not None else "unavailable"}
 
 
 def ship_data_fresh(meta, now, max_age=30 * 60):
