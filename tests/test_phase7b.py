@@ -63,11 +63,13 @@ def test_invalid_or_unverified_outcomes_do_not_count():
 
 
 def test_descriptive_skill_and_intervals_only_for_selected_windows():
-    review = calibration([forecast(i * 7) for i in range(30)])
+    # Phase 28: skill also needs outcome diversity (>=5 yes and >=5 no).
+    review = calibration([forecast(i * 7, outcome=i % 2) for i in range(30)])
     selected = review["cohorts"][0]["non_overlapping"]
     assert selected["resolved"] == 30 and selected["sample"] == "descriptive"
-    assert selected["skill"] == .64 and selected["brier_delta"] == -.16
-    assert selected["bins"][3]["observed_rate_wilson95"][1] == 1
+    assert selected["positives"] == 15 and selected["negatives"] == 15
+    assert selected["skill"] == -0.16 and selected["brier_delta"] == 0.04
+    assert selected["bins"][3]["observed_rate_wilson95"] is not None
     assert selected["bins"][0]["observed_rate_wilson95"] is None
     assert not review["validated"]
 

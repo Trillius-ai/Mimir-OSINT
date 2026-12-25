@@ -78,7 +78,21 @@ def seismic_outcome(forecast, observations):
 
 
 MIN_DESCRIPTIVE_WINDOWS = 30
-EVALUATION_VERSION = 3
+# Phase 28: a Brier/skill claim needs outcome diversity, not just windows.
+# Thirty resolved windows that all happened (or all did not) say nothing
+# about discrimination, so skill abstains until both outcomes are present
+# in minimally countable numbers. "Reviewable" only means a human may
+# judge the cohort (e.g. the precision check-in); it never auto-validates.
+MIN_DESCRIPTIVE_EACH_OUTCOME = 5
+MIN_REVIEWABLE_WINDOWS = 100
+MIN_REVIEWABLE_EACH_OUTCOME = 10
+EVALUATION_VERSION = 4
+THRESHOLDS = {
+    "descriptive_windows": MIN_DESCRIPTIVE_WINDOWS,
+    "descriptive_each_outcome": MIN_DESCRIPTIVE_EACH_OUTCOME,
+    "reviewable_windows": MIN_REVIEWABLE_WINDOWS,
+    "reviewable_each_outcome": MIN_REVIEWABLE_EACH_OUTCOME,
+}
 
 
 def _window(f):
@@ -140,9 +154,37 @@ def _wilson(positive, n):
     return [round(max(0, centre - half), 4), round(min(1, centre + half), 4)]
 
 
+def _verdict(n, positives, baseline_total):
+    """Abstain / descriptive / reviewable from non-overlapping windows only."""
+    negatives = n - positives
+    reasons = []
+    if n < MIN_DESCRIPTIVE_WINDOWS:
+        reasons.append("windows")
+    if positives < MIN_DESCRIPTIVE_EACH_OUTCOME:
+        reasons.append("positives")
+    if negatives < MIN_DESCRIPTIVE_EACH_OUTCOME:
+        reasons.append("negatives")
+    if n and baseline_total <= 0:
+        reasons.append("baseline_zero_error")
+    if reasons:
+        verdict = "abstain"
+    elif n >= MIN_REVIEWABLE_WINDOWS and min(positives, negatives) >= MIN_REVIEWABLE_EACH_OUTCOME:
+        verdict = "reviewable"
+    else:
+        verdict = "descriptive"
+    return verdict, reasons, {
+        "windows": max(0, MIN_DESCRIPTIVE_WINDOWS - n),
+        "positives": max(0, MIN_DESCRIPTIVE_EACH_OUTCOME - positives),
+        "negatives": max(0, MIN_DESCRIPTIVE_EACH_OUTCOME - negatives),
+    }
+
+
 def _summarize(rows, as_of, nonoverlap=False):
     counts = dict.fromkeys(("resolved", "open", "overdue", "indeterminate", "unverified", "invalid"), 0)
     total, baseline = 0.0, 0.0
+    positives = 0
+    prob_sum = 0.0
+    deltas = []
     bins = [[0, 0.0, 0] for _ in range(5)]
     for f, window in rows:
         status = _outcome_status(f, window, as_of)
@@ -152,18 +194,40 @@ def _summarize(rows, as_of, nonoverlap=False):
         p, base, outcome = f["prob"], f["baseline"], f["outcome"]
         total += (p - outcome) ** 2
         baseline += (base - outcome) ** 2
+        deltas.append((p - outcome) ** 2 - (base - outcome) ** 2)
+        positives += outcome
+        prob_sum += p
         b = bins[min(4, int(p * 5))]
         b[0] += 1
         b[1] += p
         b[2] += outcome
     n = counts["resolved"]
+    verdict, reasons, remaining = _verdict(n, positives, baseline) if nonoverlap else ("abstain", ["overlapping"], None)
+    descriptive = verdict in ("descriptive", "reviewable")
+    # Paired per-window delta interval: illustrative only. Adjacent windows
+    # can still be serially dependent, so this never proves superiority.
+    delta_ci = None
+    if descriptive and n >= 2:
+        mean = sum(deltas) / n
+        var = sum((d - mean) ** 2 for d in deltas) / (n - 1)
+        half = 1.959963984540054 * math.sqrt(var / n)
+        delta_ci = [round(mean - half, 4), round(mean + half, 4)]
+    ece = (sum(b[0] / n * abs(b[1] / b[0] - b[2] / b[0]) for b in bins if b[0])
+           if descriptive and n else None)
     return {**counts, "issued": len(rows),
+            "positives": positives, "negatives": n - positives,
+            "base_rate": round(positives / n, 4) if n else None,
+            "mean_probability": round(prob_sum / n, 4) if n else None,
+            "calibration_in_the_large": round(prob_sum / n - positives / n, 4) if n else None,
             "brier": round(total / n, 4) if n else None,
             "baseline": round(baseline / n, 4) if n else None,
             "brier_delta": round((total - baseline) / n, 4) if n else None,
-            "skill": round(1 - total / baseline, 4)
-            if nonoverlap and n >= MIN_DESCRIPTIVE_WINDOWS and baseline > 0 else None,
-            "sample": "descriptive" if nonoverlap and n >= MIN_DESCRIPTIVE_WINDOWS else "limited",
+            "brier_delta_ci95_illustrative": delta_ci,
+            "expected_calibration_error": round(ece, 4) if ece is not None else None,
+            "skill": round(1 - total / baseline, 4) if descriptive and baseline > 0 else None,
+            "verdict": verdict, "abstain_reasons": reasons if verdict == "abstain" else [],
+            "remaining_to_descriptive": remaining,
+            "sample": verdict if descriptive else "limited",
             "bins": [{"range": [i / 5, (i + 1) / 5], "n": b[0],
                       "mean_probability": round(b[1] / b[0], 4) if b[0] else None,
                       "observed_rate": round(b[2] / b[0], 4) if b[0] else None,
@@ -224,7 +288,10 @@ def calibration(forecasts, as_of=None):
         summary = {**_summarize(rows, as_of), "model_version": model, "formula_version": formula,
                    "topic": topic, "target": target or None, "question": question or None,
                    "horizon_days": seconds / 86400,
-                   "sample": paired["sample"], "non_overlapping": paired, "validated": False}
+                   "sample": paired["sample"], "verdict": paired["verdict"],
+                   "abstain_reasons": paired["abstain_reasons"],
+                   "remaining_to_descriptive": paired["remaining_to_descriptive"],
+                   "non_overlapping": paired, "validated": False}
         summaries.append(summary)
         if model == MODEL_VERSION:
             current_topics.setdefault(topic, []).append(summary)
@@ -237,12 +304,17 @@ def calibration(forecasts, as_of=None):
             counts = {key: sum(entry[key] for entry in entries) for key in
                       ("resolved", "open", "overdue", "indeterminate", "unverified", "invalid", "issued")}
             groups[topic] = {**counts, "brier": None, "baseline": None, "skill": None,
-                             "bins": [], "sample": "limited", "mixed_cohorts": True,
+                             "bins": [], "sample": "limited", "verdict": "abstain",
+                             "abstain_reasons": ["mixed_cohorts"], "mixed_cohorts": True,
                              "cohort_count": len(entries), "validated": False}
+    verdicts = dict.fromkeys(("abstain", "descriptive", "reviewable"), 0)
+    for summary in summaries:
+        verdicts[summary["verdict"]] += 1
     return {"model_version": MODEL_VERSION, "evaluation_version": EVALUATION_VERSION,
             "groups": groups, "cohorts": summaries, "legacy_count": legacy_count,
             "as_of": as_of.isoformat(),
             "excluded_records": excluded + len(conflicts), "conflicting_ids": len(conflicts),
             "minimum_descriptive_windows": MIN_DESCRIPTIVE_WINDOWS,
+            "thresholds": THRESHOLDS, "verdict_counts": verdicts,
             "validated": False, "interval_assumption": "binomial independence not established",
             "selection": "chronological_nonoverlap_including_unresolved"}
