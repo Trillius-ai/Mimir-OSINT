@@ -307,6 +307,13 @@ def collect():
     degraded = {"news": gdelt_factor} if gdelt_factor < 1 else None
     parts, quality = apply_quality(parts, stale, state.get("tension") or {},
                                    state.get("quality"), degraded=degraded)
+    # Headline diversity is measured, not assumed: domain count and the
+    # largest domain share of visible headlines.
+    from collections import Counter as _Counter
+    _domains = _Counter(n.get("domain") or "" for n in news)
+    quality["headline_domains"] = len([d for d in _domains if d])
+    quality["headline_top_domain_share"] = round(
+        max(_domains.values()) / len(news), 3) if news else None
     index = round(sum(parts.values()))
     shadow = shadow_score(parts, index, quality, eonet, strong, orange_red)
     level = "Baixo" if index < 30 else "Moderado" if index < 50 else "Elevado" if index < 70 else "Severo"

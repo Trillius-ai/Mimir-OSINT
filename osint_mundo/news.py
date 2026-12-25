@@ -20,6 +20,15 @@ RSS_FEEDS = [
     ("https://www.aljazeera.com/xml/rss/all.xml", "aljazeera.com"),
     ("https://news.un.org/feed/subscribe/en/news/all/rss.xml", "news.un.org"),
     ("https://feeds.bbci.co.uk/news/world/rss.xml", "bbc.com"),
+    # Same public feeds already collected for the archive; merging them
+    # into visible headlines widens domain/language coverage while the
+    # GDELT DOC API is rate-limited, at no extra source risk.
+    ("https://www.theguardian.com/world/rss", "theguardian.com"),
+    ("https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/internacional/portada", "elpais.com"),
+    ("https://www.rtp.pt/noticias/rss/pais", "rtp.pt"),
+    ("https://www.jornaldenegocios.pt/rss", "jornaldenegocios.pt"),
+    ("https://www.ecb.europa.eu/rss/press.html", "ecb.europa.eu"),
+    ("https://www.federalreserve.gov/feeds/press_monetary.xml", "federalreserve.gov"),
 ]
 
 
@@ -96,7 +105,18 @@ def merge_news(primary, secondary, limit=60):
     headline. Preserve alternate publication links, bounded per visible row.
     """
     seen, out = {}, []
+    # Interleave by domain so the visible cap cannot be filled by the
+    # first feed alone (measured 2026-12-25: 43/58 from one domain).
+    queues = {}
     for n in list(primary) + list(secondary):
+        queues.setdefault(n.get("domain") or "", []).append(n)
+    interleaved = []
+    while queues:
+        for domain in list(queues):
+            interleaved.append(queues[domain].pop(0))
+            if not queues[domain]:
+                del queues[domain]
+    for n in interleaved:
         key = title_key(n.get("title"))
         if not key:
             continue
