@@ -25,7 +25,7 @@ from .history import FORMULA_VERSION, append_history, build_entry
 from .impact_queue import refresh_impacts
 from .impact_summary import summarize
 from .intelligence import invalidate_intelligence
-from .local_risk import local_risk
+from .local_risk import local_risk, local_risks
 from .maturity_summary import schedule as schedule_maturity
 from .military import hot_baseline, military_points, stats_from_display
 from .notices import update_notices
@@ -393,6 +393,10 @@ def collect():
         # no /api; a UI consome-o para Lisboa em vez de recalcular a
         # fórmula no browser (drift backend/frontend eliminado).
         state["local_risk"] = entry["local"]
+        # Todas as zonas suportadas canónicas no servidor (fase 23c):
+        # a UI consome sem recalcular a fórmula para nenhuma cidade.
+        state["local_risks"] = local_risks(state, parts, fetched_ok=fetched_ok)
+        state["local_risks"][entry["local"]["ref"]] = entry["local"]
         entry["shadow"] = shadow
         append_history(state, entry)
         update_signals(datetime.now(timezone.utc), index, news, markets)
