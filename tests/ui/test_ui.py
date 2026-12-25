@@ -550,6 +550,18 @@ def test_risco_local_sem_dupla_contagem_nem_avisos_de_outra_zona(page_factory):
     assert "Imigração: 3/5" in texto and "fluxo migratório" in texto, texto
     assert "Exposição externa:" in texto and "conflitos Europa 24 h 50" in texto, texto
     assert barras.nth(2).get_attribute("aria-valuenow") == "20.0"
+    assert "cobertura 100/100" in texto, texto
+    # Snapshot antigo/offline sem socioeconómico nem exposição externa:
+    # o índice não pode apresentar-se como 0 definitivo — cobertura
+    # parcial visível e rótulo provisório.
+    page.evaluate("""() => {
+        DATA.socioeconomic = {};
+        DATA.tension = {index: 40, parts: {}};
+        DATA.ipma = []; DATA.marine.wave_height = 1;
+        renderClimate();
+    }""")
+    texto = page.locator("#emergency").inner_text()
+    assert "cobertura 70/100" in texto and "provisório" in texto, texto
     assert not errors, f"risco local: erros de consola/JS: {errors}"
 
 
