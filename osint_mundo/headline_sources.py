@@ -87,6 +87,8 @@ def collect_headlines(previous, meta, rss_meta, fetch, clock, errors):
     stale = prune_cached_news(previous.get("news") or [], fetched, datetime.fromtimestamp(now, timezone.utc))
     news = None
     source = "cache" if stale else "unavailable"
+    if gdelt.blocked():
+        gdelt.note_skip()
     if not gdelt.blocked():
         # Reserve a slot around the daily series. Never shorten a shared pause.
         series_due = due(timeline, now, TIMELINE_REFRESH)

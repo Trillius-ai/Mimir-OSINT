@@ -19,7 +19,8 @@ TOPICS = {
     "topic:inflation": re.compile(r"\b(?:inflation|inflação|inflación)\b"),
     "topic:policy": re.compile(r"\b(?:monetary policy|política monetária|política monetaria|fomc statement)\b"),
 }
-OFFICIAL = {"ecb.europa.eu": "institution:ECB", "federalreserve.gov": "institution:Fed"}
+OFFICIAL = {"ecb.europa.eu": "institution:ECB", "federalreserve.gov": "institution:Fed",
+            "who.int": "institution:WHO", "ec.europa.eu": "institution:EC"}
 # Local concepts for retrieval, never an assertion of event identity.
 ALIASES = {
     "institution:Fed": r"fed|federal reserve|reserva federal|fomc",

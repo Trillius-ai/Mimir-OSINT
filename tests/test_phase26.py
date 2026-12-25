@@ -149,7 +149,7 @@ def test_reuse_batch_without_extra_network(tmp_path):
     batch = collect_archive_feeds(tmp_path / "cache", schedule, rss, now.timestamp)
     assert len(batch) == 1 and batch[0]["domain"] == "rtp.pt"
     assert collect_archive_feeds(tmp_path / "cache", schedule, rss, now.timestamp) is None
-    assert len(calls) == 6
+    assert len(calls) == 8  # 6 anteriores + WHO + Comissão Europeia
 
 
 def test_late_ai_discarded_after_supplement_change(monkeypatch):

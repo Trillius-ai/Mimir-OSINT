@@ -29,6 +29,10 @@ RSS_FEEDS = [
     ("https://www.jornaldenegocios.pt/rss", "jornaldenegocios.pt"),
     ("https://www.ecb.europa.eu/rss/press.html", "ecb.europa.eu"),
     ("https://www.federalreserve.gov/feeds/press_monetary.xml", "federalreserve.gov"),
+    # Fontes oficiais (verificadas 200 em 2026-12-25): saúde global e
+    # Comissão Europeia — primárias, sem intermediário editorial.
+    ("https://www.who.int/rss-feeds/news-english.xml", "who.int"),
+    ("https://ec.europa.eu/commission/presscorner/api/rss?language=en", "ec.europa.eu"),
 ]
 
 

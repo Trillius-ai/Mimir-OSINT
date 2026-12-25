@@ -21,13 +21,15 @@ marine-api.open-meteo.com news.un.org query1.finance.yahoo.com services.swpc.noa
 ssd-api.jpl.nasa.gov www.aljazeera.com www.cisa.gov www.fao.org www.gdacs.org
 www.jornaldenegocios.pt feeds.elpais.com www.federalreserve.gov
 www.omie.es www.seismicportal.eu www.rtp.pt www.theguardian.com www.ecb.europa.eu
+www.who.int
 """.split())
 COLLECTORS = frozenset({"main", "context", "aircraft", "ships", "local_ai", "archive_startup"})
 DATASETS = frozenset({"usgs", "emsc", "eonet", "gdelt_doc", "gdelt_headlines", "gdelt_timeline", "open_meteo_cities",
                       "SM.POP.TOTL", "NY.GDP.MKTP.KD.ZG", "FP.CPI.TOTL.ZG",
                       "migr_asyappctza", "bbc.com", "aljazeera.com", "news.un.org",
                       "jornaldenegocios.pt", "elpais.com", "federalreserve.gov",
-                      "rtp.pt", "theguardian.com", "ecb.europa.eu"})
+                      "rtp.pt", "theguardian.com", "ecb.europa.eu",
+                      "who.int", "ec.europa.eu"})
 LABELS = {"http": HOSTS, "collector": COLLECTORS, "dataset": DATASETS}
 OUTCOMES = frozenset({"ok", "empty", "partial", "skipped", "rate_limited",
                       "http_4xx", "http_5xx", "http_other", "timeout",
@@ -147,6 +149,41 @@ class Registry:
                 "recent_sample_limit": RECENT, "operations": rows}
 
 
+def host_memory(path="/proc/meminfo"):
+    """Bounded host RAM/swap diagnostics; absence is None, never zero.
+
+    Swap pressure on PRAGMA was only visible outside the app (fase 22:
+    85,5%). Aggregates only — no process names or paths.
+    """
+    wanted = {"MemTotal", "MemAvailable", "SwapTotal", "SwapFree"}
+    values = {}
+    try:
+        with open(path, encoding="ascii", errors="ignore") as handle:
+            for line in handle:
+                key, _, rest = line.partition(":")
+                if key in wanted:
+                    parts = rest.split()
+                    if parts and parts[0].isdigit():
+                        values[key] = int(parts[0]) * 1024
+                if len(values) == len(wanted):
+                    break
+    except OSError:
+        values = {}
+    total, available = values.get("MemTotal"), values.get("MemAvailable")
+    swap_total, swap_free = values.get("SwapTotal"), values.get("SwapFree")
+    swap_used = (swap_total - swap_free
+                 if swap_total is not None and swap_free is not None else None)
+    return {
+        "mem_total_bytes": total, "mem_available_bytes": available,
+        "mem_used_pct": round((total - available) / total * 100, 1)
+        if total and available is not None else None,
+        "swap_total_bytes": swap_total, "swap_free_bytes": swap_free,
+        "swap_used_bytes": swap_used,
+        "swap_used_pct": round(swap_used / swap_total * 100, 1)
+        if swap_total and swap_used is not None else None,
+    }
+
+
 registry = Registry()
 
 
@@ -212,6 +249,15 @@ def prometheus(report):
             if row[key] is not None:
                 metric = key.replace("_at", "_timestamp_seconds")
                 lines.append(f'mimir_operation_{metric}{{{label}}} {row[key]}')
+    memory = report.get("host_memory") or {}
+    gauges = [("mimir_host_memory_used_percent", memory.get("mem_used_pct")),
+              ("mimir_host_swap_used_percent", memory.get("swap_used_pct")),
+              ("mimir_host_swap_used_bytes", memory.get("swap_used_bytes")),
+              ("mimir_host_memory_available_bytes", memory.get("mem_available_bytes"))]
+    for name, value in gauges:
+        if value is not None:
+            lines.append(f"# TYPE {name} gauge")
+            lines.append(f"{name} {value}")
     if "circuit_breakers" in report:
         lines.extend(["# TYPE mimir_source_circuit_open gauge",
                       "# TYPE mimir_source_circuit_skipped_total counter"])

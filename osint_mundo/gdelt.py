@@ -28,17 +28,31 @@ class GdeltDoc:
         return self._clock() < self.blocked_until
 
     def status(self):
-        result = {"state": "ok", "last_ok": self.meta.get("last_ok")}
+        # Breaker observável: estado, falhas consecutivas, pausa restante
+        # e pedidos evitados — sem isto o backoff era invisível na UI/API.
+        now = self._clock()
+        result = {"state": "ok", "breaker": "closed",
+                  "last_ok": self.meta.get("last_ok"),
+                  "last_attempt": self.meta.get("last_attempt"),
+                  "failures": self.meta.get("failures", 0),
+                  "skipped_blocked": self.meta.get("skipped_blocked", 0),
+                  "pause_remaining_s": 0, "max_pause_s": MAX_PAUSE}
         if self.blocked():
             result.update(state="limitado" if self.meta.get("last_error") == "rate_limited"
-                          else "indisponível", retry_at=self.blocked_until,
-                          failures=self.meta.get("failures", 0))
+                          else "indisponível", breaker="open",
+                          retry_at=self.blocked_until,
+                          pause_remaining_s=round(self.blocked_until - now, 1))
         result["last_error"] = self.meta.get("last_error")
         return result
+
+    def note_skip(self):
+        """Count a collection cycle that made no DOC request due to pause."""
+        self.meta["skipped_blocked"] = (self.meta.get("skipped_blocked") or 0) + 1
 
     def get(self, url, timeout=40, *, endpoint="doc", parser=None):
         """Only validated data resets the breaker; shared pause survives restart."""
         if self.blocked():
+            self.note_skip()
             return None
         last = self.meta.get("last_attempt") or 0
         gap = MIN_GAP - (self._clock() - last)
