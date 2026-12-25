@@ -82,7 +82,9 @@ def test_forecast_missing_unrelated_source_does_not_stop_healthy_domains(monkeyp
     state = {"tension": {"detail": {"markets_drawdown": 20}},
              "signal_series": [{"oil": 70}]}
     monkeypatch.setattr(forecast, "state", state)
-    now = datetime.now(timezone.utc)
+    # Hora fixa ao meio-dia: com now() real, correr depois das 23:30 UTC faz
+    # now+30min cruzar a meia-noite e criar a previsão diária do dia seguinte.
+    now = datetime(2026, 12, 25, 12, tzinfo=timezone.utc)
     forecast.update_forecasts(now, 45, [], [], [], {"provisional": True, "stale": ["cyber"]})
     prefixes = {f["id"].split("-")[0] for f in state["forecasts"]}
     assert {"sismo7", "petroleo7", "drawdown7"} <= prefixes
