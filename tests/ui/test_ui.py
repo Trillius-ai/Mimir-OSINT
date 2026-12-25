@@ -503,7 +503,7 @@ def test_archive_search_ui(page_factory):
 
 
 def test_risco_local_sem_dupla_contagem_nem_avisos_de_outra_zona(page_factory):
-    """Vermelho costeiro em Lisboa + ondulação 6,06 m = 40 (mar), não 52.
+    """Vermelho costeiro em Lisboa + ondulação 6,06 m = 20 (mar), não soma.
 
     Aviso vermelho de outra área (Faro) e GDACS distante não contam;
     o rótulo diz o tipo dominante e a zona.
@@ -521,18 +521,35 @@ def test_risco_local_sem_dupla_contagem_nem_avisos_de_outra_zona(page_factory):
         DATA.electricity.pt_avg = 100;
         DATA.food.change_pct = 0;
         DATA.space_weather.kp = 1;
+        const now = new Date();
+        const ym = d => d.toISOString().slice(0, 7);
+        const row = (period, value, previous_value) =>
+          ({rows: [{period, value, previous_value}]});
+        DATA.socioeconomic = {
+          prc_hicp_minr: row(ym(now), 3.4, 3.9),
+          prc_hpi_q: row(now.getFullYear() + '-Q2', 16.5, 17.8),
+          une_rt_m: row(ym(now), 5.7, 5.9),
+          migr_imm1ctz: row(String(now.getFullYear() - 1), 394904, 461751),
+          demo_pjan: row(String(now.getFullYear()), 11387222, null)};
+        DATA.tension = {index: 40, parts: {'Conflitos ativos (War Map)': 21.6,
+          'Mercados em queda': 3.9, 'Bens essenciais': 4, 'Cibersegurança': 4.5}};
+        const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+        DATA.war_events = Array.from({length: 50}, () => ({ts, lat: 49, lon: 32}));
         renderClimate();
     }""")
     page.wait_for_function(
         "() => (document.getElementById('emergency').textContent.includes('COSTEIRO'))")
     texto = page.locator("#emergency").inner_text()
-    assert "40" in texto and "RISCO COSTEIRO MODERADO" in texto, texto
+    assert "RISCO COSTEIRO MODERADO" in texto, texto
     assert "Lisboa (LSB)" in texto, texto
     assert "GDACS" not in texto.split("Componentes do índice local")[0], texto
     barras = page.locator("#emergency .local-parts .bar")
-    assert barras.count() == 5
-    assert "Mar: 40/40" in texto and "Sismos: 0/35" in texto, texto
-    assert barras.nth(2).get_attribute("aria-valuenow") == "40.0"
+    assert barras.count() == 10
+    assert "Mar: 20/20" in texto and "Sismos: 0/15" in texto, texto
+    assert "Custo de vida: 0,9/5" in texto and "Habitação: 4/5" in texto, texto
+    assert "Imigração: 3/5" in texto and "fluxo migratório" in texto, texto
+    assert "Exposição externa:" in texto and "conflitos Europa 24 h 50" in texto, texto
+    assert barras.nth(2).get_attribute("aria-valuenow") == "20.0"
     assert not errors, f"risco local: erros de consola/JS: {errors}"
 
 
