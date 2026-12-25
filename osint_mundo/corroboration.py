@@ -74,6 +74,29 @@ def assess(snapshot, review=None):
         # nunca confirmação independente — factual_verification fica False.
         multi_domain = [v for v in possible
                         if len({index[r]["host"] for r in v}) > 1]
+        # Agrupamento determinístico sem revisão: republicação (mesma
+        # formulação), agência comum e host comum fundem transitivamente
+        # (mesma regra de _groups da revisão). Grupo multi-host sem
+        # agência/formulação comum é candidato editorialmente
+        # independente para revisão — nunca confirmação automática.
+        rows = [dict(row, revision=rev, origin=None) for rev, row in index.items()]
+        grouped = _groups(rows)
+        republication_groups = [g for g in grouped if len(g) > 1]
+        agency_groups = [g for g in republication_groups
+                         if any(index[r]["agencies"] for r in g)]
+        # Contradição possível: mesma base lexical com negação num lado.
+        neg = {"não", "nao", "not", "no", "never", "sem", "nega", "denies"}
+        cores = {}
+        for rev, row in index.items():
+            words = row["wording"].split()
+            core = " ".join(w for w in words if w not in neg)
+            cores.setdefault(core, []).append((rev, bool(set(words) & neg)))
+        contradictions = [[r for r, _ in v] for v in cores.values()
+                          if len(v) > 1 and len({n for _, n in v}) > 1]
+        independent_candidates = sum(
+            1 for g in grouped
+            if len({index[r]["host"] for r in g}) == len(g)
+            and not any(index[r]["agencies"] for r in g))
         summary = {
             "references": len(index),
             "hosts": len({row["host"] for row in index.values()}),
@@ -81,9 +104,15 @@ def assess(snapshot, review=None):
             "possible_copy_groups": len(possible),
             "multi_domain_copy_groups": len(multi_domain),
             "independent_confirmations": 0,
+            "republication_groups": len(republication_groups),
+            "agency_common_groups": len(agency_groups),
+            "possible_contradictions": len(contradictions),
+            "independent_candidate_groups": independent_candidates,
             "note": "sem revisão humana não há confirmação independente",
         }
         return dict(result, references=index, possible_copies=possible,
+                    republication_groups=republication_groups,
+                    possible_contradictions=contradictions,
                     corroboration_summary=summary)
     if not isinstance(review, dict):
         raise ValueError("expected review object")

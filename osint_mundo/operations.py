@@ -149,13 +149,10 @@ class Registry:
                 "recent_sample_limit": RECENT, "operations": rows}
 
 
-def host_memory(path="/proc/meminfo"):
-    """Bounded host RAM/swap diagnostics; absence is None, never zero.
+_memory_prev = {}
 
-    Swap pressure on PRAGMA was only visible outside the app (fase 22:
-    85,5%). Aggregates only — no process names or paths.
-    """
-    wanted = {"MemTotal", "MemAvailable", "SwapTotal", "SwapFree"}
+
+def _read_kv(path, wanted):
     values = {}
     try:
         with open(path, encoding="ascii", errors="ignore") as handle:
@@ -165,14 +162,80 @@ def host_memory(path="/proc/meminfo"):
                     parts = rest.split()
                     if parts and parts[0].isdigit():
                         values[key] = int(parts[0]) * 1024
-                if len(values) == len(wanted):
-                    break
     except OSError:
-        values = {}
+        return {}
+    return values
+
+
+def _psi(path):
+    """PSI de memória (/proc/pressure/memory); ausência = None."""
+    result = {"some_avg10": None, "some_avg60": None, "some_avg300": None,
+              "full_avg10": None, "full_avg60": None, "full_avg300": None}
+    try:
+        with open(path, encoding="ascii", errors="ignore") as handle:
+            for line in handle:
+                kind = line.split(None, 1)[0] if line.split() else ""
+                if kind not in ("some", "full"):
+                    continue
+                for token in line.split()[1:]:
+                    key, _, value = token.partition("=")
+                    if key in ("avg10", "avg60", "avg300"):
+                        try:
+                            result[f"{kind}_{key}"] = float(value)
+                        except ValueError:
+                            pass
+    except OSError:
+        pass
+    return result
+
+
+def host_memory(path="/proc/meminfo", vmstat_path="/proc/vmstat",
+                psi_path="/proc/pressure/memory", clock=None, prev=None):
+    """RAM/swap/pressão agregados; ausência é None, nunca zero.
+
+    Distingue swap ocupada (stock) de pressão ativa: swap-in/out por
+    segundo (delta vmstat entre amostras) e PSI. Sem processos/caminhos
+    expostos, sem alterar o host.
+    """
+    import time as _time
+    values = _read_kv(path, {"MemTotal", "MemAvailable", "SwapTotal", "SwapFree"})
     total, available = values.get("MemTotal"), values.get("MemAvailable")
     swap_total, swap_free = values.get("SwapTotal"), values.get("SwapFree")
     swap_used = (swap_total - swap_free
                  if swap_total is not None and swap_free is not None else None)
+    vm = {}
+    try:
+        with open(vmstat_path, encoding="ascii", errors="ignore") as handle:
+            for line in handle:
+                parts = line.split()
+                if len(parts) == 2 and parts[0] in ("pswpin", "pswpout") \
+                        and parts[1].isdigit():
+                    vm[parts[0]] = int(parts[1])
+    except OSError:
+        vm = {}
+    now = (clock or _time.monotonic)()
+    store = _memory_prev if prev is None else prev
+    trend = {"swap_in_pages_s": None, "swap_out_pages_s": None,
+             "swap_used_delta_bytes": None, "sample_interval_s": None}
+    if store.get("ts") is not None and now > store["ts"]:
+        dt = now - store["ts"]
+        trend["sample_interval_s"] = round(dt, 1)
+        if vm.get("pswpin") is not None and store.get("pswpin") is not None:
+            trend["swap_in_pages_s"] = round(
+                max(0, vm["pswpin"] - store["pswpin"]) / dt, 3)
+        if vm.get("pswpout") is not None and store.get("pswpout") is not None:
+            trend["swap_out_pages_s"] = round(
+                max(0, vm["pswpout"] - store["pswpout"]) / dt, 3)
+        if swap_used is not None and store.get("swap_used") is not None:
+            trend["swap_used_delta_bytes"] = swap_used - store["swap_used"]
+    store.update(ts=now, pswpin=vm.get("pswpin"), pswpout=vm.get("pswpout"),
+                 swap_used=swap_used)
+    psi = _psi(psi_path)
+    active = None
+    if trend["swap_in_pages_s"] is not None or psi["some_avg60"] is not None:
+        active = bool((trend["swap_in_pages_s"] or 0) > 0
+                      or (trend["swap_out_pages_s"] or 0) > 0
+                      or (psi["some_avg60"] or 0) > 0)
     return {
         "mem_total_bytes": total, "mem_available_bytes": available,
         "mem_used_pct": round((total - available) / total * 100, 1)
@@ -181,8 +244,10 @@ def host_memory(path="/proc/meminfo"):
         "swap_used_bytes": swap_used,
         "swap_used_pct": round(swap_used / swap_total * 100, 1)
         if swap_total and swap_used is not None else None,
+        "swap_in_pages_total": vm.get("pswpin"),
+        "swap_out_pages_total": vm.get("pswpout"),
+        "psi": psi, "trend": trend, "swap_pressure_active": active,
     }
-
 
 registry = Registry()
 
@@ -253,7 +318,13 @@ def prometheus(report):
     gauges = [("mimir_host_memory_used_percent", memory.get("mem_used_pct")),
               ("mimir_host_swap_used_percent", memory.get("swap_used_pct")),
               ("mimir_host_swap_used_bytes", memory.get("swap_used_bytes")),
-              ("mimir_host_memory_available_bytes", memory.get("mem_available_bytes"))]
+              ("mimir_host_memory_available_bytes", memory.get("mem_available_bytes")),
+              ("mimir_host_swap_in_pages_per_second",
+               (memory.get("trend") or {}).get("swap_in_pages_s")),
+              ("mimir_host_swap_out_pages_per_second",
+               (memory.get("trend") or {}).get("swap_out_pages_s")),
+              ("mimir_host_memory_psi_some_avg60",
+               (memory.get("psi") or {}).get("some_avg60"))]
     for name, value in gauges:
         if value is not None:
             lines.append(f"# TYPE {name} gauge")
