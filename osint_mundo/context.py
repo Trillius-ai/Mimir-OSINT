@@ -1,6 +1,7 @@
 """Low-frequency, aggregate socioeconomic context; not live movements."""
 import time
 from datetime import datetime, timezone
+from functools import partial
 
 from .fetch import fetch_json
 from .humanitarian import DATASET, fetch_asylum
@@ -65,9 +66,9 @@ def collect_context(clock=time.time):
         if indicator == DATASET:
             loader = fetch_asylum
         elif indicator in SERIES:
-            loader = lambda indicator=indicator: fetch_series(indicator)
+            loader = partial(fetch_series, indicator)
         else:
-            loader = lambda indicator=indicator: _world_bank(indicator)
+            loader = partial(_world_bank, indicator)
         previous_attempt = meta.get("last_attempt")
         rows = run_source(meta, indicator, loader, CONTEXT_REFRESH, 6 * HOUR, clock)
         if meta.get("last_attempt") != previous_attempt:
