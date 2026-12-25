@@ -65,6 +65,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{padding:7px 0;border
 .up{color:var(--acc)}.down{color:var(--bad)}.err{color:var(--warn);font-size:12px}
 .big{font-size:64px;font-weight:800;line-height:1;color:var(--acc);text-shadow:0 0 22px rgba(0,255,136,.7)}
 .bar{height:12px;background:#03240f;border:1px solid var(--line);border-radius:3px;overflow:hidden;margin:12px 0}
+.local-parts{list-style:none;padding-left:0;margin:.35rem 0}.local-parts li{margin:.28rem 0}.local-parts .bar{height:6px;margin:2px 0 4px}.local-parts .bar i{background:repeating-linear-gradient(90deg,var(--cyan) 0 10px,#00a8c9 10px 12px)}
 .bar i{display:block;height:100%;background:repeating-linear-gradient(90deg,var(--acc) 0 10px,#00c96a 10px 12px);box-shadow:0 0 14px rgba(0,255,136,.8);transition:width .6s}
 .filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .filters button{background:transparent;color:var(--mut);border:1px solid var(--line);border-radius:3px;padding:8px 14px;cursor:pointer;font:inherit;font-size:12.5px;min-height:40px;text-transform:uppercase;letter-spacing:1px}
@@ -544,7 +545,8 @@ async function renderClimate(){
     ${FCOUNTRY==='Portugal'&&ipma.length?`<li>${L('Avisos IPMA na área de','IPMA warnings in the area of')} <b>${ipmaArea?esc(ipmaArea.name)+' ('+ipmaArea.code+')':'—'}</b>: <b>${ipma.length}</b> · ${ipma.map(w=>esc(w.level.toUpperCase())+' '+esc(tr(w.type))).join(', ')}</li>`:''}
     ${gd.length?`<li>${L('Alertas GDACS laranja/vermelho a menos de 750 km','Orange/red GDACS alerts within 750 km')}: <b>${gd.length}</b> · ${L('mais próximo a','nearest at')} ${fmt(gd[0].km,0)} km</li>`:''}
     ${(!nearQ.length&&!ipma.length&&!gd.length)?'<li class="small">'+L('Sem sismos, avisos IPMA nem GDACS relevantes perto.','No relevant nearby earthquakes, IPMA warnings or GDACS alerts.')+'</li>':''}
-    <li class="small">${L('Componentes que contam','Components that count')}: ${[[quakePts,L('sismos','earthquakes')],[ipmaPts,'IPMA'],[seaPts,L('mar','sea')],[gdPts,'GDACS'],[envPts,L('ambiente','environment')]].filter(([v])=>Math.round(v)>0).map(([v,n])=>n+' '+Math.round(v)).join(' · ')||L('nenhuma acima de zero','none above zero')}</li>
+    </ul><div class="small"><b>${L('Componentes do índice local','Local index components')}</b> · ${L('pontos/máximo de cada componente; soma limitada a 100','points/maximum per component; sum capped at 100')}</div>
+    <ul class="local-parts">${[[quakePts,35,L('Sismos','Earthquakes')],[ipmaPts,40,'IPMA'],[seaPts,40,L('Mar','Sea')],[gdPts,15,'GDACS'],[envPts,20,L('Ambiente','Environment')]].map(([v,m,n])=>`<li${Math.round(v)?'':' class="small"'}><span>${n}: <b>${fmt(v,1)}/${m}</b></span><div class="bar" role="meter" aria-label="${n}" aria-valuemin="0" aria-valuemax="${m}" aria-valuenow="${v.toFixed(1)}"><i style="width:${Math.min(100,Math.max(0,v/m*100))}%"></i></div></li>`).join('')}</ul><ul>
     <li>${L('Proteção civil local','Local civil protection')}: <a href="${f.pc[1]}" target="_blank" rel="noopener">${esc(f.pc[0])}</a></li>
     </ul>
     <p class="small">${L('Índice simples a partir dos dados recolhidos. Em emergência real, liga 112.','Simple index from collected data. In a real emergency, call 112.')}</p>`;
