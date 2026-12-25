@@ -43,17 +43,33 @@ def parse_rss(xml, domain, limit=20):
     """Itens de um feed RSS -> manchetes no formato do estado."""
     out = []
     root = ElementTree.fromstring(xml)
-    if root.tag != "rss" or root.find("channel") is None:
+    # RSS 2.0 (<rss><channel>), RDF/RSS 1.0 (ECB: <rdf:RDF><item> com
+    # dc:date) e Atom (<feed><entry>) — sem isto ECB/Fed falhavam com
+    # invalid_response e contavam como cobertura esperada em falta.
+    def local(tag):
+        return tag.rsplit("}", 1)[-1]
+    if local(root.tag) not in ("rss", "RDF", "feed"):
         raise ValueError("invalid RSS document")
     now = datetime.now(timezone.utc)
-    for item in root.findall(".//item")[:limit]:
-        title = (item.findtext("title") or "").strip()
-        url = (item.findtext("link") or "").strip()
+    items = [e for e in root.iter() if local(e.tag) in ("item", "entry")]
+    for item in items[:limit]:
+        fields = {local(c.tag): (c.text or "").strip() for c in item}
+        title = fields.get("title", "")
+        url = fields.get("link", "")
+        if not url:  # Atom: <link href="..."/>
+            for c in item:
+                if local(c.tag) == "link" and c.get("href"):
+                    url = c.get("href").strip()
+                    break
         if not title or not safe_url(url):
             continue
         published = None
         try:
-            published = parsedate_to_datetime(item.findtext("pubDate") or "")
+            raw_date = fields.get("pubDate") or fields.get("date") or fields.get("published") or fields.get("updated") or ""
+            try:
+                published = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
+            except ValueError:
+                published = parsedate_to_datetime(raw_date)
             if published.tzinfo is None:
                 published = published.replace(tzinfo=timezone.utc)
         except (ValueError, TypeError):

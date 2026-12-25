@@ -572,12 +572,21 @@ async function renderClimate(){
   const extPts=[warGlobal,mktGlobal,essGlobal,cyberGlobal].every(v=>v!=null&&Number.isFinite(+v))
    ?Math.min(10,Math.min(3,warGlobal/28*3)+Math.min(2,Math.log10(1+europeWar)/Math.log10(501)*2)
      +Math.min(2,mktGlobal/15*2)+Math.min(2,essGlobal/8*2)+Math.min(1,cyberGlobal/10)):null;
-  const parts=[[quakePts,15,L('Sismos','Earthquakes')],[ipmaPts,20,'IPMA'],[seaPts,20,L('Mar','Sea')],[gdPts,5,'GDACS'],[envPts,10,L('Ambiente','Environment')],
+  let parts=[[quakePts,15,L('Sismos','Earthquakes')],[ipmaPts,20,'IPMA'],[seaPts,20,L('Mar','Sea')],[gdPts,5,'GDACS'],[envPts,10,L('Ambiente','Environment')],
    [costPts,5,L('Custo de vida','Cost of living')],[housePts,5,L('Habitação','Housing')],[unempPts,5,L('Desemprego','Unemployment')],[immPts,5,L('Imigração','Immigration')],
    [extPts,10,L('Exposição externa','External exposure')]];
-  const present=parts.filter(p=>p[0]!=null);
-  const denom=present.reduce((s,p)=>s+p[1],0);
-  const score=Math.round(present.reduce((s,p)=>s+p[0],0)/denom*100);
+  let present=parts.filter(p=>p[0]!=null);
+  let denom=present.reduce((s,p)=>s+p[1],0);
+  let score=denom?Math.round(present.reduce((s,p)=>s+p[0],0)/denom*100):0;
+  // Fonte única (fase 23): para Lisboa, valor/componentes/denominador
+  // vêm do servidor (DATA.local_risk, o mesmo objeto do histórico);
+  // o browser só recalcula para outras cidades.
+  const canon=DATA.local_risk;
+  if(city[0]==='Lisboa'&&canon&&canon.parts&&canon.index!=null){
+   const keys=['quakes','ipma','sea','gdacs','env','cost','housing','unemployment','immigration','external'];
+   parts=parts.map((p,i)=>[canon.parts[keys[i]]??null,p[1],p[2]]);
+   denom=canon.denom;score=canon.index;
+  }
   // Cobertura visível: com snapshot antigo/offline os componentes
   // socioeconómicos e a exposição externa faltam e o índice pode ler 0;
   // isso é ausência de dados, não risco zero confirmado.
@@ -1248,14 +1257,31 @@ if(window.ResizeObserver){
 }
 function drawSpark(hist){
  const cv=document.getElementById('spark'),x=cv.getContext('2d');x.clearRect(0,0,600,90);
- // Só a versão atual da fórmula: valores de versões antigas não são
- // comparáveis (v3 tirou o total militar bruto diurno do índice).
- if(hist&&hist.length){const v=hist[hist.length-1].v;hist=hist.filter(h=>h.v===v);}
- if(!hist||hist.length<2){x.fillStyle='#5f9c78';x.font='13px monospace';x.fillText(L('> histórico a começar…','> history starting…'),6,48);return;}
+ // Fase 23: série completa com quebras visíveis — segmentos por versão
+ // da fórmula (v2..v5 não são comparáveis) e lacunas >2 h não são
+ // ligadas; quebra marcada com linha vertical + rótulo da versão nova.
+ hist=(hist||[]).filter(h=>h&&h.index!=null);
+ if(hist.length<2){x.fillStyle='#5f9c78';x.font='13px monospace';x.fillText(L('> histórico a começar…','> history starting…'),6,48);return;}
  const vals=hist.map(h=>h.index),mx=Math.max(60,...vals),mn=Math.min(0,...vals);
- x.strokeStyle='#00ff88';x.lineWidth=2.5;x.shadowColor='#00ff88';x.shadowBlur=8;x.beginPath();
- vals.forEach((v,i)=>{const px=i/(vals.length-1)*590+5,py=84-(v-mn)/(mx-mn)*76;i?x.lineTo(px,py):x.moveTo(px,py);});
- x.stroke();
+ const px=i=>i/(hist.length-1)*590+5,py=v=>84-(v-mn)/(mx-mn)*76;
+ x.lineWidth=2.5;x.shadowBlur=8;let pen=false;
+ hist.forEach((h,i)=>{
+  const prev=hist[i-1];
+  const gap=prev&&h.t&&prev.t&&(Date.parse(h.t)-Date.parse(prev.t)>2*3600*1000);
+  const vbreak=prev&&h.v!==prev.v;
+  if(gap||vbreak){pen=false;
+   x.shadowBlur=0;x.strokeStyle='rgba(255,200,80,.65)';x.lineWidth=1;
+   x.beginPath();x.moveTo(px(i),6);x.lineTo(px(i),86);x.stroke();
+   x.fillStyle='#ffc850';x.font='10px monospace';x.textAlign=px(i)>540?'right':'left';
+   x.fillText(vbreak?('v'+(h.v??'?')):L('lacuna','gap'),px(i)+(px(i)>540?-3:3),14);
+   x.lineWidth=2.5;x.shadowBlur=8;}
+  x.strokeStyle='#00ff88';x.shadowColor='#00ff88';
+  if(!pen){x.beginPath();x.moveTo(px(i),py(h.index));pen=true;}
+  else x.lineTo(px(i),py(h.index));
+  const next=hist[i+1];
+  if(!next||next.v!==h.v||(next.t&&h.t&&Date.parse(next.t)-Date.parse(h.t)>2*3600*1000))x.stroke();
+ });
+ x.shadowBlur=0;
 }
 function drawLocalSpark(hist){
  const cv=document.getElementById('localspark');if(!cv)return;
@@ -1575,8 +1601,8 @@ async function load(){
  document.getElementById('tparts').innerHTML=Object.entries(t.parts).map(([k,v])=>{const pct=Math.round(v/(caps[k]||30)*100);return `<li>${esc(tr(k))}: <b style="color:${levelColor(pct)}">${fmt(v,1)}</b> <span class="small">/ ${caps[k]||30}</span><div style="height:9px;background:#03240f;border:1px solid rgba(0,255,136,.4);border-radius:4px;overflow:hidden;margin:5px 0 10px"><div style="height:100%;width:${Math.max(pct,2)}%;background:${levelColor(pct)};box-shadow:0 0 10px ${levelColor(pct)}"></div></div></li>`}).join('');
  const td=t.detail||{};
  document.getElementById('tdetail').textContent=td.war24_events!=null?
-  L(`Conflitos ativos: ${td.war24_events} eventos com ator armado em ${td.war_countries} países nas últimas 24 h · escalada 6 h ×${td.war_escalation} · ${td.mil_total} aviões militares (${td.mil_hot} em zonas quentes${td.mil_regions?`, Médio Oriente ${td.mil_regions['Médio Oriente']||0} · Ásia-Pacífico ${td.mil_regions['Ásia-Pacífico']||0}`:''}${td.mil_esc_z!=null?` · escalada militar z=${td.mil_esc_z}`:''}) · ${td.ships_mil} navios militares · VIX ${td.vix} · índices ${td.markets_drawdown}% abaixo do pico de 6 meses, ${td.markets_ret3m}% em 3 meses. O índice pesa sobretudo conflitos ativos e movimentos militares em zonas quentes (o total bruto de aviões, que segue o ciclo diurno, já não conta); manchetes de conflito são ${td.news_share30}% dos artigos dos últimos 30 dias (${td.news_articles30} artigos) e valem no máximo 5 pontos.`,
-    `Active conflicts: ${td.war24_events} armed-actor events in ${td.war_countries} countries in the last 24 h · 6 h escalation ×${td.war_escalation} · ${td.mil_total} military aircraft (${td.mil_hot} in hot zones${td.mil_regions?`, Middle East ${td.mil_regions['Médio Oriente']||0} · Asia-Pacific ${td.mil_regions['Ásia-Pacífico']||0}`:''}${td.mil_esc_z!=null?` · military escalation z=${td.mil_esc_z}`:''}) · ${td.ships_mil} military ships · VIX ${td.vix} · indices ${td.markets_drawdown}% below the 6-month peak, ${td.markets_ret3m}% in 3 months. The index weighs mainly active conflicts and military movements in hot zones (the raw aircraft total, which follows the diurnal cycle, no longer counts); conflict headlines are ${td.news_share30}% of articles in the last 30 days (${td.news_articles30} articles) and are worth at most 5 points.`):'';
+  L(`Conflitos ativos: ${td.war24_events} eventos com ator armado em ${td.war_countries} países nas últimas 24 h · escalada 6 h ×${td.war_escalation} · ${td.mil_total} aviões militares (${td.mil_hot} em zonas quentes${td.mil_regions?`, Médio Oriente ${td.mil_regions['Médio Oriente']||0} · Ásia-Pacífico ${td.mil_regions['Ásia-Pacífico']||0}`:''}${td.mil_esc_z!=null?` · escalada militar z=${td.mil_esc_z}`:''}) · ${td.ships_mil} navios militares · VIX ${td.vix} · índices ${td.markets_drawdown}% abaixo do pico de 6 meses, ${td.markets_ret3m}% em 3 meses. O índice pesa sobretudo conflitos ativos e movimentos militares em zonas quentes (o total bruto de aviões, que segue o ciclo diurno, já não conta); manchetes de conflito são ${td.news_share30}% dos artigos dos últimos 30 dias (${td.news_articles30} artigos) e valem no máximo 5 pontos${td.gdelt_weight_factor!=null&&td.gdelt_weight_factor<1?` — GDELT stale há ${td.gdelt_age_hours} h, peso ${td.gdelt_weight_factor}${td.gdelt_weight_factor===0?' (expirado >14 dias: componente fora, cobertura reduzida)':' (degradação declarada; expira aos 14 dias)'}`:''}.`,
+    `Active conflicts: ${td.war24_events} armed-actor events in ${td.war_countries} countries in the last 24 h · 6 h escalation ×${td.war_escalation} · ${td.mil_total} military aircraft (${td.mil_hot} in hot zones${td.mil_regions?`, Middle East ${td.mil_regions['Médio Oriente']||0} · Asia-Pacific ${td.mil_regions['Ásia-Pacífico']||0}`:''}${td.mil_esc_z!=null?` · military escalation z=${td.mil_esc_z}`:''}) · ${td.ships_mil} military ships · VIX ${td.vix} · indices ${td.markets_drawdown}% below the 6-month peak, ${td.markets_ret3m}% in 3 months. The index weighs mainly active conflicts and military movements in hot zones (the raw aircraft total, which follows the diurnal cycle, no longer counts); conflict headlines are ${td.news_share30}% of articles in the last 30 days (${td.news_articles30} articles) and are worth at most 5 points${td.gdelt_weight_factor!=null&&td.gdelt_weight_factor<1?` — GDELT stale for ${td.gdelt_age_hours} h, weight ${td.gdelt_weight_factor}${td.gdelt_weight_factor===0?' (expired >14 days: component out, coverage reduced)':' (declared degradation; expires at 14 days)'}`:''}.`):'';
  drawSpark(d.history);drawMap(d);renderWar();drawEssChart();renderNews();renderClimate(); if(document.getElementById('panel-espaco').classList.contains('on'))drawGlobe();
  const matchByPlace=new Map((d.seismic_comparison?.matches||[]).map(m=>[m.usgs.place+'|'+m.usgs.mag,m]));
  const gdQuakes=(d.alerts||[]).filter(a=>/earthquake|sismo/i.test(a.title||''));
