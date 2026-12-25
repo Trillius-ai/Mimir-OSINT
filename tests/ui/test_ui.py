@@ -528,7 +528,11 @@ def test_risco_local_sem_dupla_contagem_nem_avisos_de_outra_zona(page_factory):
     texto = page.locator("#emergency").inner_text()
     assert "40" in texto and "RISCO COSTEIRO MODERADO" in texto, texto
     assert "Lisboa (LSB)" in texto, texto
-    assert "GDACS" not in texto.split("Componentes que contam")[0], texto
+    assert "GDACS" not in texto.split("Componentes do índice local")[0], texto
+    barras = page.locator("#emergency .local-parts .bar")
+    assert barras.count() == 5
+    assert "Mar: 40/40" in texto and "Sismos: 0/35" in texto, texto
+    assert barras.nth(2).get_attribute("aria-valuenow") == "40.0"
     assert not errors, f"risco local: erros de consola/JS: {errors}"
 
 
