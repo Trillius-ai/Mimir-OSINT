@@ -86,7 +86,13 @@ MIN_DESCRIPTIVE_WINDOWS = 30
 MIN_DESCRIPTIVE_EACH_OUTCOME = 5
 MIN_REVIEWABLE_WINDOWS = 100
 MIN_REVIEWABLE_EACH_OUTCOME = 10
-EVALUATION_VERSION = 4
+EVALUATION_VERSION = 5
+# Fase 29: log loss com clip declarado. Sem clip, uma probabilidade 0/1
+# errada daria infinito e uma única janela dominaria a média; o epsilon
+# faz parte da definição da métrica e é exposto em cada bloco.
+LOG_LOSS_EPSILON = 1e-6
+SHADOW_VERSION = 1
+SHADOW_METHOD = "ensemble_mean"
 THRESHOLDS = {
     "descriptive_windows": MIN_DESCRIPTIVE_WINDOWS,
     "descriptive_each_outcome": MIN_DESCRIPTIVE_EACH_OUTCOME,
@@ -154,6 +160,11 @@ def _wilson(positive, n):
     return [round(max(0, centre - half), 4), round(min(1, centre + half), 4)]
 
 
+def _log_loss(prob, outcome):
+    clipped = min(1 - LOG_LOSS_EPSILON, max(LOG_LOSS_EPSILON, prob))
+    return -(outcome * math.log(clipped) + (1 - outcome) * math.log(1 - clipped))
+
+
 def _verdict(n, positives, baseline_total):
     """Abstain / descriptive / reviewable from non-overlapping windows only."""
     negatives = n - positives
@@ -182,6 +193,7 @@ def _verdict(n, positives, baseline_total):
 def _summarize(rows, as_of, nonoverlap=False):
     counts = dict.fromkeys(("resolved", "open", "overdue", "indeterminate", "unverified", "invalid"), 0)
     total, baseline = 0.0, 0.0
+    log_total, baseline_log_total = 0.0, 0.0
     positives = 0
     prob_sum = 0.0
     deltas = []
@@ -194,6 +206,8 @@ def _summarize(rows, as_of, nonoverlap=False):
         p, base, outcome = f["prob"], f["baseline"], f["outcome"]
         total += (p - outcome) ** 2
         baseline += (base - outcome) ** 2
+        log_total += _log_loss(p, outcome)
+        baseline_log_total += _log_loss(base, outcome)
         deltas.append((p - outcome) ** 2 - (base - outcome) ** 2)
         positives += outcome
         prob_sum += p
@@ -214,13 +228,21 @@ def _summarize(rows, as_of, nonoverlap=False):
         delta_ci = [round(mean - half, 4), round(mean + half, 4)]
     ece = (sum(b[0] / n * abs(b[1] / b[0] - b[2] / b[0]) for b in bins if b[0])
            if descriptive and n else None)
-    return {**counts, "issued": len(rows),
+    # Fase 29: denominador de resolução apenas reportado, nunca um gate.
+    # due conta só janelas já vencidas com desfecho conhecido ou perdido;
+    # janelas abertas ainda não são sucesso nem falha de resolução.
+    due = counts["resolved"] + counts["indeterminate"] + counts["overdue"]
+    return {**counts, "issued": len(rows), "due": due,
+            "resolution_rate": round(counts["resolved"] / due, 4) if due else None,
             "positives": positives, "negatives": n - positives,
             "base_rate": round(positives / n, 4) if n else None,
             "mean_probability": round(prob_sum / n, 4) if n else None,
             "calibration_in_the_large": round(prob_sum / n - positives / n, 4) if n else None,
             "brier": round(total / n, 4) if n else None,
             "baseline": round(baseline / n, 4) if n else None,
+            "log_loss": round(log_total / n, 4) if n else None,
+            "baseline_log_loss": round(baseline_log_total / n, 4) if n else None,
+            "log_loss_n": n, "log_loss_epsilon": LOG_LOSS_EPSILON,
             "brier_delta": round((total - baseline) / n, 4) if n else None,
             "brier_delta_ci95_illustrative": delta_ci,
             "expected_calibration_error": round(ece, 4) if ece is not None else None,
@@ -233,6 +255,72 @@ def _summarize(rows, as_of, nonoverlap=False):
                       "observed_rate": round(b[2] / b[0], 4) if b[0] else None,
                       **({"observed_rate_wilson95": _wilson(b[2], b[0])} if nonoverlap else {})}
                      for i, b in enumerate(bins)]}
+
+
+def _shadow_summary(rows, as_of):
+    """Shadow pré-registado nas mesmas janelas não sobrepostas da coorte.
+
+    Só entram janelas resolvidas com shadow_version/shadow_probs válidos;
+    legacy sem shadow contribui n=0 e métricas None, nunca zero. O
+    veredicto é do subconjunto shadow sozinho (limiares da fase 28:
+    janelas e diversidade de resultados); não há skill shadow, por isso
+    um modelo perfeito não bloqueia o delta emparelhado, que continua
+    definido. Shadow idêntico ao modelo (ex.: sismo, prob=baseline) não
+    tem delta: distinct_n=0 devolve None com razão "identical", não 0.
+    """
+    n = distinct_n = positives = invalid_n = 0
+    shadow_total = model_total = 0.0
+    shadow_log_total = model_log_total = 0.0
+    deltas = []
+    for f, window in rows:
+        if _outcome_status(f, window, as_of) != "resolved":
+            continue
+        probs = f.get("shadow_probs")
+        shadow = probs.get(SHADOW_METHOD) if isinstance(probs, dict) else None
+        if f.get("shadow_version") != SHADOW_VERSION or not finite(shadow) or not 0 <= shadow <= 1:
+            # Ausência legacy não é inválido; shadow presente mas partido é.
+            if "shadow_probs" in f or "shadow_version" in f:
+                invalid_n += 1
+            continue
+        outcome = f["outcome"]
+        n += 1
+        positives += outcome
+        distinct_n += shadow != f["prob"]
+        shadow_total += (shadow - outcome) ** 2
+        model_total += (f["prob"] - outcome) ** 2
+        shadow_log_total += _log_loss(shadow, outcome)
+        model_log_total += _log_loss(f["prob"], outcome)
+        deltas.append((shadow - outcome) ** 2 - (f["prob"] - outcome) ** 2)
+    # baseline_total=1: sem rácio de skill, o gate baseline_zero_error da
+    # fase 28 não se aplica ao delta; janelas/resultados aplicam-se.
+    verdict, reasons, remaining = _verdict(n, positives, 1)
+    if n == 0:
+        reasons = ["no_shadow", *reasons]
+    elif distinct_n == 0:
+        verdict = "abstain"
+        reasons = ["identical", *reasons]
+    descriptive = verdict in ("descriptive", "reviewable")
+    delta = round(sum(deltas) / n, 4) if n and distinct_n else None
+    delta_ci = None
+    if descriptive and delta is not None and n >= 2:
+        mean = sum(deltas) / n
+        var = sum((d - mean) ** 2 for d in deltas) / (n - 1)
+        half = 1.959963984540054 * math.sqrt(var / n)
+        delta_ci = [round(mean - half, 4), round(mean + half, 4)]
+    return {"shadow_version": SHADOW_VERSION, "method": SHADOW_METHOD,
+            "n": n, "distinct_n": distinct_n, "invalid_n": invalid_n,
+            "positives": positives, "negatives": n - positives,
+            "brier": round(shadow_total / n, 4) if n else None,
+            "model_brier": round(model_total / n, 4) if n else None,
+            "log_loss": round(shadow_log_total / n, 4) if n else None,
+            "model_log_loss": round(model_log_total / n, 4) if n else None,
+            "log_loss_n": n, "log_loss_epsilon": LOG_LOSS_EPSILON,
+            "brier_delta": delta,
+            "brier_delta_ci95_illustrative": delta_ci,
+            "verdict": verdict,
+            "abstain_reasons": reasons if verdict == "abstain" else [],
+            "remaining_to_descriptive": remaining,
+            "validated": False}
 
 
 def _nonoverlapping(rows):
@@ -285,13 +373,15 @@ def calibration(forecasts, as_of=None):
         selected = _nonoverlapping(rows)
         paired = _summarize(selected, as_of, nonoverlap=True)
         paired["excluded_overlap"] = len(rows) - len(selected)
+        paired["shadow"] = _shadow_summary(selected, as_of)
         summary = {**_summarize(rows, as_of), "model_version": model, "formula_version": formula,
                    "topic": topic, "target": target or None, "question": question or None,
                    "horizon_days": seconds / 86400,
                    "sample": paired["sample"], "verdict": paired["verdict"],
                    "abstain_reasons": paired["abstain_reasons"],
                    "remaining_to_descriptive": paired["remaining_to_descriptive"],
-                   "non_overlapping": paired, "validated": False}
+                   "non_overlapping": paired, "shadow": paired["shadow"],
+                   "validated": False}
         summaries.append(summary)
         if model == MODEL_VERSION:
             current_topics.setdefault(topic, []).append(summary)
@@ -303,7 +393,12 @@ def calibration(forecasts, as_of=None):
         else:
             counts = {key: sum(entry[key] for entry in entries) for key in
                       ("resolved", "open", "overdue", "indeterminate", "unverified", "invalid", "issued")}
+            due = counts["resolved"] + counts["indeterminate"] + counts["overdue"]
             groups[topic] = {**counts, "brier": None, "baseline": None, "skill": None,
+                             "log_loss": None, "baseline_log_loss": None, "log_loss_n": 0,
+                             "log_loss_epsilon": LOG_LOSS_EPSILON, "due": due,
+                             "resolution_rate": round(counts["resolved"] / due, 4) if due else None,
+                             "shadow": None,
                              "bins": [], "sample": "limited", "verdict": "abstain",
                              "abstain_reasons": ["mixed_cohorts"], "mixed_cohorts": True,
                              "cohort_count": len(entries), "validated": False}
@@ -316,5 +411,7 @@ def calibration(forecasts, as_of=None):
             "excluded_records": excluded + len(conflicts), "conflicting_ids": len(conflicts),
             "minimum_descriptive_windows": MIN_DESCRIPTIVE_WINDOWS,
             "thresholds": THRESHOLDS, "verdict_counts": verdicts,
+            "log_loss_epsilon": LOG_LOSS_EPSILON,
+            "shadow_version": SHADOW_VERSION, "shadow_method": SHADOW_METHOD,
             "validated": False, "interval_assumption": "binomial independence not established",
             "selection": "chronological_nonoverlap_including_unresolved"}

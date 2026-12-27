@@ -52,7 +52,7 @@ def test_reviewable_never_auto_validates():
     assert not cohort["validated"] and not result["validated"]
     assert result["verdict_counts"] == {"abstain": 0, "descriptive": 0, "reviewable": 1}
     assert result["thresholds"] == THRESHOLDS
-    assert result["evaluation_version"] == 4
+    assert result["evaluation_version"] == 5
 
 
 def test_version_and_horizon_cohorts_judged_separately():

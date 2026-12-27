@@ -455,7 +455,8 @@ def test_forecast_calibration_and_analytical_notices(page_factory):
     page.click('button[data-tab="previsoes"]')
     page.evaluate("""() => renderForecastReview({
         forecast_calibration: {model_version: 2, groups: {
-            sismo7: {resolved: 2, brier: .09, baseline: .25, indeterminate: 1, sample: 'limited'}
+            sismo7: {resolved: 2, brier: .09, baseline: .25, indeterminate: 1, sample: 'limited',
+              shadow: {n: 2, distinct_n: 0, verdict: 'abstain', brier_delta: null}}
         }},
         analytical_notices: {observed: new Date().toISOString(), comparison_available: false,
             events: [{kind: 'coverage', status: 'active', coverage: 65, time: new Date().toISOString()}]}
@@ -463,7 +464,10 @@ def test_forecast_calibration_and_analytical_notices(page_factory):
     assert "65%" in page.locator("#analytical-notices").inner_text()
     assert "Não são alertas oficiais" in page.locator("#notices-status").inner_text()
     page.locator("#calibration-title").click()
-    assert "abstém-se" in page.locator("#calibration-groups").inner_text()
+    calibration_text = page.locator("#calibration-groups").inner_text()
+    assert "abstém-se" in calibration_text
+    assert "shadow n=2/2" in calibration_text and "shadow abstém-se" in calibration_text
+    assert "ΔBrier" not in calibration_text
     assert page.locator("#forecast-archive").get_attribute("href") == "/api/forecasts"
     assert not errors, errors
 
@@ -643,6 +647,7 @@ def test_forecast_review_uses_nonoverlap_and_uncertainty(page_factory):
           topic: 'sismo7', model_version: 2, formula_version: 4, horizon_days: 7,
           resolved: 30, brier: .2, sample: 'limited', verdict: 'abstain', indeterminate: 0,
           remaining_to_descriptive: {windows: 25, positives: 0, negatives: 5},
+          shadow: {n: 5, distinct_n: 5, verdict: 'abstain', brier_delta: -0.01},
           non_overlapping: {resolved: 5, brier: .09, baseline: .25, bins: [
             {range: [.6,.8], n: 5, observed_rate_wilson95: [.43,.99]}
           ]}
@@ -653,7 +658,31 @@ def test_forecast_review_uses_nonoverlap_and_uncertainty(page_factory):
     assert "5 / 30" in text
     assert "Brier 0.09 / 0.25" in text
     assert "abstém-se" in text and "faltam 25 janelas" in text
+    # Shadow abstém-se: n com denominador visível, sem ΔBrier.
+    assert "shadow n=5/5" in text and "shadow abstém-se" in text
+    assert "ΔBrier" not in text
     assert "independência não demonstrada" in text
+    assert not errors, errors
+
+
+def test_forecast_shadow_delta_only_when_shadow_descriptive(page_factory):
+    page, errors = page_factory(VIEWPORTS["desktop"][0])
+    page.click('button[data-tab="previsoes"]')
+    page.evaluate("""() => renderForecastReview({
+        forecast_calibration: {model_version: 2, cohorts: [{
+          topic: 'petroleo7', model_version: 2, formula_version: 5, horizon_days: 7,
+          resolved: 30, indeterminate: 0, verdict: 'descriptive',
+          shadow: {n: 30, distinct_n: 30, verdict: 'descriptive', brier_delta: -0.03,
+            brier_delta_ci95_illustrative: [-0.0664, 0.0064]},
+          non_overlapping: {resolved: 30, positives: 15, negatives: 15,
+            brier: .29, baseline: .25, bins: []}
+        }]}
+    })""")
+    page.locator("#calibration-title").click()
+    text = page.locator("#calibration-groups").inner_text()
+    assert "shadow n=30/30" in text
+    assert "ΔBrier shadow" in text and "-0.03" in text
+    assert "shadow abstém-se" not in text
     assert not errors, errors
 
 

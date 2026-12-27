@@ -119,10 +119,12 @@ def _archive_forecasts(conn, forecasts):
         saved = json.loads(row[0])
         if saved.get("outcome") is not None or saved.get("indeterminate"):
             continue
+        # Fase 29: features/shadow fazem parte da emissão imutável; uma
+        # reemissão com valores diferentes é conflito, não actualização.
         if any(saved.get(key) != f.get(key) for key in
                ("created", "resolve_at", "model_version", "formula_version", "prob", "baseline",
                 "question", "horizon_days", "country", "watch_m6_from", "oil_from",
-                "index_from", "war_from")):
+                "index_from", "war_from", "features", "shadow_probs", "shadow_version")):
             log.warning("Ignoring conflicting forecast issuance: %s", saved["id"])
             continue
         if f.get("outcome") in (0, 1) and not f.get("indeterminate"):
