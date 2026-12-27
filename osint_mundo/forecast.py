@@ -32,6 +32,27 @@ def _clamp(p):
     return round(min(0.97, max(0.03, p)), 3)
 
 
+# Fase 29: shadow pré-registado, nunca usado para emitir nem alertar.
+# ensemble_mean é shrinkage fixo a meio caminho entre modelo e baseline;
+# a hipótese (reduzir variância de heurísticas) só é testável quando o
+# subconjunto shadow passar sozinho os limiares da fase 28.
+SHADOW_VERSION = 1
+
+
+def _feature(value):
+    """Valor exacto da emissão, ou None quando ausente/inválido.
+
+    Ausência nunca é registada como zero inventado: quando a fórmula
+    histórica usa um substituto (ex.: hot ausente entra como 0), esse
+    substituto vai num campo *_used separado e o campo cru fica None.
+    """
+    return value if finite(value) else None
+
+
+def _feature_text(value):
+    return value if isinstance(value, str) and value else None
+
+
 def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_complete=None, quake_observed_at=None):
     """Registo prospetivo: previsões diárias com probabilidade, linha de base e resolução."""
     quality = quality or {}
@@ -109,29 +130,52 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
         "id": f"tensao7-{today}", "created": now.isoformat(), "horizon_days": 7,
         "question": "Índice de tensão acima de 50 daqui a 7 dias?",
         "prob": p_tension, "baseline": _clamp(base_rate),
-        "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None})
+        "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None,
+        "features": {"index": _feature(index), "index_threshold": 50,
+                     "base_rate": base_rate,
+                     "base_rate_source": "daily_index_prior" if len(daily) >= 8 else "fallback_constant",
+                     "daily_n": len(daily),
+                     "daily_above_threshold_n": sum(v > 50 for v in daily)}})
     # A taxa diária do backfill, não a soma de janelas de 24 h sobrepostas.
-    bf = (state.get("backfill") or {}).get("m6_per_day")
+    backfill = state.get("backfill") if isinstance(state.get("backfill"), dict) else {}
+    bf = backfill.get("m6_per_day")
     rate = bf if finite(bf) and bf >= 0 else 0.35
     candidates.append({
         "id": f"sismo7-{today}", "created": now.isoformat(), "horizon_days": 7,
         "question": "Pelo menos um sismo M6+ no mundo nos próximos 7 dias?",
         "prob": _clamp(1 - math.exp(-rate * 7)), "baseline": _clamp(1 - math.exp(-rate * 7)),
         "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None,
-        "watch_m6_from": now.isoformat()})
-    hot = (state.get("composite") or {}).get("hot", 0)
+        "watch_m6_from": now.isoformat(),
+        "features": {"m6_per_day_rate": rate,
+                     "rate_source": "backfill_m6_per_day" if finite(bf) and bf >= 0 else "fallback_constant",
+                     "backfill_m6_per_day": _feature(bf),
+                     "backfill_days": _feature(backfill.get("days")),
+                     "backfill_m6_total": _feature(backfill.get("m6_total")),
+                     "backfill_from": _feature_text(backfill.get("from")),
+                     "backfill_to": _feature_text(backfill.get("to"))}})
+    # hot ausente: a fórmula histórica usa 0 (prob inalterada), mas a
+    # feature crua fica None — ausência não é um zero medido.
+    composite = state.get("composite") if isinstance(state.get("composite"), dict) else {}
+    hot_raw = composite.get("hot")
+    hot = hot_raw if finite(hot_raw) else 0
+    oil_from = (state.get("signal_series") or [{}])[-1].get("oil")
     candidates.append({
         "id": f"petroleo7-{today}", "created": now.isoformat(), "horizon_days": 7,
         "question": "Petróleo WTI sobe mais de 3% nos próximos 7 dias?",
         "prob": _clamp(0.30 + 0.07 * hot), "baseline": 0.30,
         "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None,
-        "oil_from": (state.get("signal_series") or [{}])[-1].get("oil")})
+        "oil_from": oil_from,
+        "features": {"composite_hot": _feature(hot_raw), "composite_hot_used": hot,
+                     "oil_from": _feature(oil_from), "rise_threshold_pct": 3}})
     candidates.append({
         "id": f"composto7-{today}", "created": now.isoformat(), "horizon_days": 7,
         "question": "Índice de tensão sobe 10+ pontos em 7 dias?",
         "prob": _clamp(0.25 + 0.08 * hot), "baseline": 0.25,
         "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None,
-        "index_from": index})
+        "index_from": index,
+        "features": {"composite_hot": _feature(hot_raw), "composite_hot_used": hot,
+                     "index": _feature(index), "index_from": _feature(index),
+                     "rise_threshold_points": 10}})
     if anomalies:
         top = anomalies[0]
         candidates.append({
@@ -139,26 +183,40 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
             "question": f"{top['country']} volta a ter eventos de conflito ativo amanhã?",
             "prob": _clamp(0.55 + 0.08 * top["today"]), "baseline": 0.5,
             "resolve_at": (now + timedelta(days=1)).isoformat(), "outcome": None,
-            "country": top["country"]})
+            "country": top["country"],
+            "features": {"country_events_today": _feature(top.get("today")),
+                         "country_anomaly_z": _feature(top.get("z"))}})
 
     # Previsões ligadas ao índice: conflitos ativos, drawdown e quota de manchetes
-    esc = detail.get("war_escalation") or 1
+    esc_raw = detail.get("war_escalation")
+    esc = esc_raw if finite(esc_raw) and esc_raw else 1
     candidates.append({
         "id": f"guerra7-{today}", "created": now.isoformat(), "horizon_days": 7,
         "question": "Eventos de conflito ativo (24 h) sobem 20%+ em 7 dias?",
         "prob": _clamp(0.3 + 0.15 * max(0, esc - 1)), "baseline": 0.3,
         "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None,
-        "war_from": detail.get("war24_events")})
+        "war_from": detail.get("war24_events"),
+        "features": {"war_escalation": _feature(esc_raw), "war_escalation_used": esc,
+                     "war24_events": _feature(detail.get("war24_events")),
+                     "rise_threshold_pct": 20}})
+    drawdown_raw = detail.get("markets_drawdown")
     candidates.append({
         "id": f"drawdown7-{today}", "created": now.isoformat(), "horizon_days": 7,
         "question": "Drawdown médio dos índices aprofunda além de 15% em 7 dias?",
-        "prob": _clamp(0.15 + 0.03 * (detail.get("markets_drawdown") or 0)), "baseline": 0.2,
-        "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None})
+        "prob": _clamp(0.15 + 0.03 * (drawdown_raw or 0)), "baseline": 0.2,
+        "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None,
+        "features": {"markets_drawdown": _feature(drawdown_raw),
+                     "markets_drawdown_used": drawdown_raw if finite(drawdown_raw) else 0,
+                     "drawdown_threshold_pct": 15}})
+    share_raw = detail.get("news_share30")
     candidates.append({
         "id": f"quota30-{today}", "created": now.isoformat(), "horizon_days": 7,
         "question": "Quota de manchetes de conflito (30 dias) sobe acima de 14% em 7 dias?",
-        "prob": _clamp(0.2 + 0.04 * (detail.get("news_share30") or 0)), "baseline": 0.25,
-        "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None})
+        "prob": _clamp(0.2 + 0.04 * (share_raw or 0)), "baseline": 0.25,
+        "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None,
+        "features": {"news_share30": _feature(share_raw),
+                     "news_share30_used": share_raw if finite(share_raw) else 0,
+                     "share_threshold_pct": 14}})
     for f in candidates:
         prefix = f["id"].split("-")[0]
         if f["id"] in prior_ids or not usable(prefix):
@@ -171,6 +229,10 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
             continue
         f["model_version"] = MODEL_VERSION
         f["formula_version"] = FORMULA_VERSION
+        # Shadow pré-registado (fase 29): registado na emissão, nunca
+        # substitui prob/baseline nem alimenta alertas ou o índice.
+        f["shadow_version"] = SHADOW_VERSION
+        f["shadow_probs"] = {"ensemble_mean": round((f["prob"] + f["baseline"]) / 2, 4)}
         forecasts.append(f)
     # Resolução das previsões vencidas
     for f in forecasts:

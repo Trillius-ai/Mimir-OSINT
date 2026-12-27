@@ -299,6 +299,36 @@ def _check_forecasts_signals(iss, state):
         for k in ("prob", "baseline"):
             if not _num(f.get(k)) or not 0 <= f[k] <= 1:
                 iss.erro("forecasts", f"[{i}] {k} fora de 0..1: {f.get(k)!r}")
+        # Fase 29: shadow/features são opcionais (legacy não os tem), mas
+        # quando presentes têm de ser coerentes. Ausência é None/vazio,
+        # nunca um zero inventado; valores numéricos têm de ser finitos.
+        if "shadow_version" in f or "shadow_probs" in f:
+            version = f.get("shadow_version")
+            if type(version) is not int or version < 1:
+                iss.erro("forecasts", f"[{i}] shadow_version inválida: {version!r}")
+            probs = f.get("shadow_probs")
+            if not isinstance(probs, dict) or not probs:
+                iss.erro("forecasts", f"[{i}] shadow_probs devia ser objeto não vazio")
+            else:
+                for name, value in probs.items():
+                    if not isinstance(name, str) or not name or not _num(value) or not 0 <= value <= 1:
+                        iss.erro("forecasts", f"[{i}] shadow_probs.{name} fora de 0..1: {value!r}")
+                # ensemble_mean v1 é definido como a média prob/baseline.
+                if (version == 1 and _num(probs.get("ensemble_mean"))
+                        and _num(f.get("prob")) and _num(f.get("baseline"))
+                        and abs(probs["ensemble_mean"] - round((f["prob"] + f["baseline"]) / 2, 4)) > 0.00005):
+                    iss.erro("forecasts", f"[{i}] shadow ensemble_mean incoerente com prob/baseline")
+        if "features" in f and f["features"] is not None:
+            features = f["features"]
+            if not isinstance(features, dict):
+                iss.erro("forecasts", f"[{i}] features devia ser objeto")
+            else:
+                for name, value in features.items():
+                    # Proveniência é texto; o resto é número finito ou None.
+                    if value is None or (isinstance(value, str) and value):
+                        continue
+                    if not _num(value):
+                        iss.erro("forecasts", f"[{i}] features.{name} não finito: {value!r}")
         if f.get("outcome") is not None:
             if f["outcome"] not in (0, 1):
                 iss.erro("forecasts", f"[{i}] outcome inválido: {f['outcome']!r}")
