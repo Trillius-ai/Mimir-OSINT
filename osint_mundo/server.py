@@ -291,6 +291,10 @@ class Handler(BaseHTTPRequestHandler):
                             "ukraine_front"):
                     slim.pop(key, None)
                 slim["history"] = slim_history(slim.get("history"))
+                # Registo completo de candidatos fica no estado/cache;
+                # a UI só precisa dos dias recentes.
+                if isinstance(slim.get("forecast_candidates"), list):
+                    slim["forecast_candidates"] = slim["forecast_candidates"][-16:]
             body = json.dumps(slim).encode()
             headers = list(no_store)
             if "gzip" in (self.headers.get("Accept-Encoding") or ""):

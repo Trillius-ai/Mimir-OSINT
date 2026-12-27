@@ -135,7 +135,7 @@ def _archive_forecasts(conn, forecasts):
             saved["indeterminate"] = True
         else:
             continue
-        for key in ("resolved_at", "resolution_reason"):
+        for key in ("resolved_at", "resolution_reason", "resolution_quality"):
             if key in f:
                 saved[key] = f[key]
         conn.execute("UPDATE forecast_archive SET payload=? WHERE id=?",

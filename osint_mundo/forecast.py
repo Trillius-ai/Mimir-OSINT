@@ -3,14 +3,15 @@ import math
 from datetime import timedelta
 
 from .forecast_eval import (
-    MODEL_VERSION,
     daily_index_prior,
     earthquake_observation,
     finite,
+    model_version_for,
     seismic_outcome,
     timestamp,
 )
 from .history import FORMULA_VERSION
+from .source_cache import cache_age_hours
 from .state import state
 
 
@@ -53,6 +54,87 @@ def _feature_text(value):
     return value if isinstance(value, str) and value else None
 
 
+# Fase 30: gate de degradação declarada para tensao7/composto7. Antes,
+# qualquer provisional (ex.: timeline GDELT stale com peso 0,25 e
+# cobertura 96,2%) bloqueava emissão e resolução indefinidamente:
+# 0 janelas novas desde 2026-12-21. Agora emite/resolve sob degradação
+# declarada nas features, só com cobertura >= 90, nenhum componente
+# indisponível e peso GDELT conhecido > 0 quando a news está stale.
+# Probabilidades/baselines/shadow inalterados; a mudança de regime sobe
+# model_version destas perguntas (coorte nova, forecast_eval.py).
+DEGRADED_MIN_COVERAGE = 90.0
+# quota30 depende directamente da timeline GDELT: suspensa enquanto ela
+# não estiver fresca (TIMELINE_MAX_AGE=30 h em source_health.py), em vez
+# de emitir/resolver sobre quota velha ou zero inventado.
+QUOTA_TIMELINE_MAX_AGE_HOURS = 30.0
+# Contexto KEV/IODA nas features: só valores com idade conhecida dentro
+# destes limites; stale/desconhecido -> None, nunca zero. Sem uso em
+# probabilidade, baseline, shadow, índice ou alertas.
+CONTEXT_MAX_AGE_HOURS = {"kev": 6.0, "ioda": 2.0}
+
+
+def _iso_epoch(value):
+    ts = timestamp(value) if isinstance(value, str) else None
+    if ts is not None:
+        return ts.isoformat()
+    if finite(value):
+        from datetime import datetime, timezone
+        return datetime.fromtimestamp(value, timezone.utc).isoformat()
+    return None
+
+
+def _quality_features(quality, detail):
+    stale = sorted(quality.get("stale") or [])
+    degraded = quality.get("degraded") if isinstance(quality.get("degraded"), dict) else {}
+    return {
+        "quality_coverage": _feature(quality.get("coverage")),
+        "quality_status": "provisional" if quality.get("provisional") else "complete",
+        "quality_stale": ",".join(stale) if stale else "none",
+        "quality_stale_n": len(stale),
+        "quality_carried": ",".join(sorted(quality.get("carried") or [])) or "none",
+        "quality_unavailable": ",".join(sorted(quality.get("unavailable") or [])) or "none",
+        "quality_degraded_news_weight": _feature(degraded.get("news")),
+        "gdelt_age_hours": _feature(detail.get("gdelt_age_hours")),
+        "gdelt_weight": _feature(detail.get("gdelt_weight_factor")),
+        "headline_domains": _feature(quality.get("headline_domains")),
+        "headline_top_domain_share": _feature(quality.get("headline_top_domain_share")),
+    }
+
+
+def _context_features(now):
+    """KEV/IODA já recolhidos, com fetched_at/idade/denominadores.
+
+    Stale ou idade desconhecida devolve valores None (ausência nunca é
+    zero medido); fetched_at/idade/estado ficam para auditoria.
+    """
+    now_ts = now.timestamp()
+    kev = state.get("cyber_kev") if isinstance(state.get("cyber_kev"), dict) else {}
+    kev_age = cache_age_hours(kev.get("fetched_at"), now_ts)
+    kev_fresh = bool(kev) and kev_age is not None and kev_age <= CONTEXT_MAX_AGE_HOURS["kev"]
+    ioda = state.get("ioda") if isinstance(state.get("ioda"), list) else []
+    ioda_age = cache_age_hours(state.get("ioda_fetched_at"), now_ts)
+    ioda_fresh = ioda_age is not None and ioda_age <= CONTEXT_MAX_AGE_HOURS["ioda"]
+    scores = [r.get("score") for r in ioda if isinstance(r, dict) and finite(r.get("score"))]
+    return {
+        "kev_status": "fresh" if kev_fresh else "stale" if kev_age is not None else "unknown",
+        "kev_fetched_at": _iso_epoch(kev.get("fetched_at")),
+        "kev_age_hours": kev_age,
+        "kev_total": _feature(kev.get("total")) if kev_fresh else None,
+        "kev_new7": _feature(kev.get("new7")) if kev_fresh else None,
+        "kev_new30": _feature(kev.get("new30")) if kev_fresh else None,
+        "kev_baseline_week": _feature(kev.get("baseline_week")) if kev_fresh else None,
+        "kev_ratio": _feature(kev.get("ratio")) if kev_fresh else None,
+        "kev_ransomware30": _feature(kev.get("ransomware30")) if kev_fresh else None,
+        "ioda_status": "fresh" if ioda_fresh else "stale" if ioda_age is not None else "unknown",
+        "ioda_fetched_at": _iso_epoch(state.get("ioda_fetched_at")),
+        "ioda_age_hours": ioda_age,
+        "ioda_countries_n": len(ioda) if ioda_fresh else None,
+        "ioda_limit": 10,
+        "ioda_bad_n": sum(1 for v in scores if v > 50000) if ioda_fresh else None,
+        "ioda_max_score": _feature(max(scores)) if ioda_fresh and scores else None,
+    }
+
+
 def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_complete=None, quake_observed_at=None):
     """Registo prospetivo: previsões diárias com probabilidade, linha de base e resolução."""
     quality = quality or {}
@@ -60,11 +142,35 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
     provisional = bool(quality.get("provisional"))
     detail = (state.get("tension") or {}).get("detail") or {}
 
+    quality_features = _quality_features(quality, detail)
+    context_features = _context_features(now)
+
+    def degraded_ok():
+        """Índice completo, ou provisional dentro do gate declarado."""
+        if not provisional:
+            return True
+        coverage = quality.get("coverage")
+        if not finite(coverage) or coverage < DEGRADED_MIN_COVERAGE:
+            return False
+        if quality.get("unavailable"):
+            return False
+        weight = detail.get("gdelt_weight_factor")
+        if "news" in stale and not (finite(weight) and weight > 0):
+            return False
+        return True
+
+    def quota_fresh():
+        age = detail.get("gdelt_age_hours")
+        return ("news" not in stale and finite(detail.get("news_share30"))
+                and (age is None or (finite(age) and age <= QUOTA_TIMELINE_MAX_AGE_HOURS)))
+
     def usable(prefix):
-        # The global index requires full coverage. Other questions need only
-        # their own relevant observations, not the unrelated availability of a source.
+        # Fase 30: tensao7/composto7 emitem/resolvem sob degradação
+        # declarada (gate acima); quota30 fica suspensa até a timeline
+        # GDELT estar fresca. Outras perguntas só precisam das suas
+        # observações relevantes, como antes.
         if prefix in ("tensao7", "composto7"):
-            return not provisional
+            return degraded_ok()
         if prefix == "sismo7":
             return quake_complete is not None or "disasters" not in stale
         if prefix in ("petroleo7", "drawdown7"):
@@ -72,8 +178,32 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
         if prefix in ("guerra7", "pais1"):
             return "war" not in stale
         if prefix == "quota30":
-            return "news" not in stale and detail.get("news_share30") is not None
+            return quota_fresh()
         return not provisional
+
+    def block_reason(prefix, f):
+        """Motivo exacto do bloqueio diário, ou None se pode emitir."""
+        if prefix == "quota30":
+            if not finite(detail.get("news_share30")):
+                return "missing_news_share30"
+            if not quota_fresh():
+                return "quota30_suspended_stale_timeline"
+            return None
+        if prefix in ("tensao7", "composto7") and not degraded_ok():
+            return "provisional_index_below_degraded_gate"
+        if not usable(prefix):
+            relevant = {"sismo7": "disasters", "petroleo7": "markets",
+                        "drawdown7": "markets", "guerra7": "war", "pais1": "war"}.get(prefix)
+            return f"stale:{relevant}" if relevant else "provisional_index"
+        if prefix == "petroleo7" and (not finite(f.get("oil_from")) or f["oil_from"] <= 0):
+            return "missing_oil_from"
+        if prefix == "guerra7" and (not finite(f.get("war_from")) or f["war_from"] <= 0):
+            return "missing_war_from"
+        if prefix == "drawdown7" and not finite(detail.get("markets_drawdown")):
+            return "missing_markets_drawdown"
+        if prefix == "pais1" and f.get("prob") is None:
+            return "no_country_anomaly"
+        return None
 
     series = list(state.get("forecast_observations") or state.get("series") or [])
     # Anomalia por país a partir dos eventos de conflito ativos (War Map),
@@ -83,6 +213,8 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
         if e.get("country"):
             by_country[e["country"]] = by_country.get(e["country"], 0) + 1
     series.append({"t": now.isoformat(), "index": None if provisional else index, "v": FORMULA_VERSION,
+                   "coverage": quality.get("coverage"), "provisional": provisional,
+                   "stale": sorted(stale),
                    "conflict": sum(1 for n in news if n.get("cat") == "Conflito") if "news" not in stale else None,
                    "countries": by_country if "war" not in stale else None,
                    "m6": sum(1 for q in quakes if q["mag"] >= 6) if usable("sismo7") else None})
@@ -152,7 +284,10 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
                      "backfill_days": _feature(backfill.get("days")),
                      "backfill_m6_total": _feature(backfill.get("m6_total")),
                      "backfill_from": _feature_text(backfill.get("from")),
-                     "backfill_to": _feature_text(backfill.get("to"))}})
+                     "backfill_to": _feature_text(backfill.get("to")),
+                     "backfill_window_days": _feature(backfill.get("window_days")),
+                     "rate_denominator_days": _feature(backfill.get("window_days") or backfill.get("days")),
+                     "backfill_fetched_at": _feature_text(backfill.get("fetched_at"))}})
     # hot ausente: a fórmula histórica usa 0 (prob inalterada), mas a
     # feature crua fica None — ausência não é um zero medido.
     composite = state.get("composite") if isinstance(state.get("composite"), dict) else {}
@@ -187,6 +322,17 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
             "features": {"country_events_today": _feature(top.get("today")),
                          "country_anomaly_z": _feature(top.get("z"))}})
 
+    if not anomalies:
+        # Candidato diário bloqueado registado: sem anomalia não há alvo
+        # nem probabilidade (None, nunca zero inventado).
+        candidates.append({
+            "id": f"pais1-{today}", "created": now.isoformat(), "horizon_days": 1,
+            "question": "País com maior anomalia volta a ter eventos de conflito ativo amanhã?",
+            "prob": None, "baseline": None,
+            "resolve_at": (now + timedelta(days=1)).isoformat(), "outcome": None,
+            "country": None,
+            "features": {"country_events_today": None, "country_anomaly_z": None}})
+
     # Previsões ligadas ao índice: conflitos ativos, drawdown e quota de manchetes
     esc_raw = detail.get("war_escalation")
     esc = esc_raw if finite(esc_raw) and esc_raw else 1
@@ -217,32 +363,71 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
         "features": {"news_share30": _feature(share_raw),
                      "news_share30_used": share_raw if finite(share_raw) else 0,
                      "share_threshold_pct": 14}})
+    # Fase 30: features de qualidade/contexto em todos os candidatos,
+    # sem entrar em nenhuma probabilidade.
+    for f in candidates:
+        f["features"] = {**f["features"], **quality_features, **context_features}
+    registry = {c["id"]: c for c in state.get("forecast_candidates") or []
+                if isinstance(c, dict) and isinstance(c.get("id"), str)}
     for f in candidates:
         prefix = f["id"].split("-")[0]
-        if f["id"] in prior_ids or not usable(prefix):
+        reason = block_reason(prefix, f)
+        issued = reason is None and f["id"] not in prior_ids
+        if issued:
+            f["model_version"] = model_version_for(prefix)
+            f["formula_version"] = FORMULA_VERSION
+            # Shadow pré-registado (fase 29): registado na emissão, nunca
+            # substitui prob/baseline nem alimenta alertas ou o índice.
+            f["shadow_version"] = SHADOW_VERSION
+            f["shadow_probs"] = {"ensemble_mean": round((f["prob"] + f["baseline"]) / 2, 4)}
+            forecasts.append(f)
+        # Registo diário de candidatos emitidos/bloqueados (fase 30):
+        # denominador honesto de emissão, com motivo, features e
+        # qualidade. Emitido é terminal no dia; bloqueado guarda a
+        # verificação mais recente. Não alimenta índice/alertas/probs.
+        previous = registry.get(f["id"])
+        if previous and previous.get("status") == "issued" and not issued:
             continue
-        if prefix == "petroleo7" and (not finite(f.get("oil_from")) or f["oil_from"] <= 0):
-            continue
-        if prefix == "guerra7" and (not finite(f.get("war_from")) or f["war_from"] <= 0):
-            continue  # percent increase from zero is undefined
-        if prefix == "drawdown7" and not finite(detail.get("markets_drawdown")):
-            continue
-        f["model_version"] = MODEL_VERSION
-        f["formula_version"] = FORMULA_VERSION
-        # Shadow pré-registado (fase 29): registado na emissão, nunca
-        # substitui prob/baseline nem alimenta alertas ou o índice.
-        f["shadow_version"] = SHADOW_VERSION
-        f["shadow_probs"] = {"ensemble_mean": round((f["prob"] + f["baseline"]) / 2, 4)}
-        forecasts.append(f)
+        if f["id"] in prior_ids and not issued:
+            # Já emitido hoje: registar a emissão real, não o candidato
+            # recalculado agora (prob/features podem ter mudado).
+            real = next((x for x in forecasts if x["id"] == f["id"]), f)
+            f = {**f, "prob": real.get("prob"), "baseline": real.get("baseline"),
+                 "features": real.get("features") or f["features"]}
+        registry[f["id"]] = {
+            "id": f["id"], "topic": prefix, "date": today,
+            "status": "issued" if issued or f["id"] in prior_ids else "blocked",
+            "reason": None if issued or f["id"] in prior_ids else reason,
+            "checked_at": now.isoformat(),
+            "prob": f.get("prob"), "baseline": f.get("baseline"),
+            "model_version": model_version_for(prefix),
+            "formula_version": FORMULA_VERSION,
+            "features": f["features"],
+            "quality": {"coverage": quality.get("coverage"),
+                        "provisional": provisional, "stale": sorted(stale),
+                        "carried": quality.get("carried") or [],
+                        "unavailable": quality.get("unavailable") or [],
+                        "degraded": quality.get("degraded") or {},
+                        "gdelt_age_hours": detail.get("gdelt_age_hours"),
+                        "gdelt_weight": detail.get("gdelt_weight_factor")}}
+    state["forecast_candidates"] = sorted(
+        registry.values(), key=lambda c: (c.get("date") or "", c.get("id") or ""))[-800:]
     # Resolução das previsões vencidas
     for f in forecasts:
         due = timestamp(f.get("resolve_at"))
         if f["outcome"] is None and not f.get("indeterminate") and due is not None and now >= due:
+            prefix = f["id"].split("-")[0]
             if now - due > timedelta(hours=2):
                 f["indeterminate"] = True
-                f["resolution_reason"] = "resolution window missed"
+                # Motivo explícito: suspensão/gate não é resolução falsa.
+                f["resolution_reason"] = (
+                    "quota30 suspended: stale GDELT timeline"
+                    if prefix == "quota30" and not usable(prefix)
+                    else "degraded gate not met at resolution"
+                    if prefix in ("tensao7", "composto7") and not usable(prefix)
+                    else "resolution window missed")
+                f["resolution_quality"] = dict(quality_features)
                 continue
-            prefix = f["id"].split("-")[0]
             if prefix in ("tensao7", "composto7") and f.get("formula_version", FORMULA_VERSION) != FORMULA_VERSION:
                 f.update(indeterminate=True, resolution_reason="index formula changed")
                 continue
@@ -263,7 +448,11 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
                     continue
                 f["outcome"] = int(oil_now > f["oil_from"] * 1.03)
             elif f["id"].startswith("composto7"):
-                f["outcome"] = 1 if index >= (f.get("index_from") or 0) + 10 else 0
+                if not finite(f.get("index_from")) or not finite(index):
+                    f.update(indeterminate=True,
+                             resolution_reason="missing index comparison baseline")
+                    continue
+                f["outcome"] = 1 if index >= f["index_from"] + 10 else 0
             elif f["id"].startswith("guerra7"):
                 cur = ((state.get("tension") or {}).get("detail") or {}).get("war24_events")
                 if not finite(cur) or not finite(f.get("war_from")) or f["war_from"] <= 0:
@@ -276,11 +465,16 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
                     continue
                 f["outcome"] = int(cur > 15)
             elif f["id"].startswith("quota30"):
-                cur = ((state.get("tension") or {}).get("detail") or {}).get("news_share30") or 0
+                cur = detail.get("news_share30")
+                if not finite(cur):
+                    continue  # ausência nunca resolve como quota zero
                 f["outcome"] = 1 if cur > 14 else 0
             elif f["id"].startswith("pais1"):
                 f["outcome"] = 1 if by_country.get(f.get("country"), 0) > 0 else 0
             if f["outcome"] is not None:
+                f["resolution_quality"] = {**quality_features,
+                                            "index": _feature(index),
+                                            "news_share30": _feature(detail.get("news_share30"))}
                 f["resolved_at"] = now.isoformat()
                 f["brier"] = round((f["prob"] - f["outcome"]) ** 2, 4)
                 f["brier_baseline"] = round((f["baseline"] - f["outcome"]) ** 2, 4)

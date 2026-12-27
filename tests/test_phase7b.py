@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from osint_mundo.forecast_eval import calibration as review_forecasts
-from osint_mundo.forecast_eval import daily_index_prior
+from osint_mundo.forecast_eval import daily_index_prior, model_version_for
 from osint_mundo.storage import read_forecast_archive, record_snapshot
 
 START = datetime(2026, 12, 1, tzinfo=timezone.utc)
@@ -18,7 +18,7 @@ def forecast(day, horizon=7, topic="sismo7", **changes):
     start = START + timedelta(days=day)
     end = start + timedelta(days=horizon)
     return {"id": f"{topic}-{day}", "created": start.isoformat(), "resolve_at": end.isoformat(),
-            "resolved_at": end.isoformat(), "model_version": 2, "formula_version": 4,
+            "resolved_at": end.isoformat(), "model_version": model_version_for(topic), "formula_version": 4,
             "horizon_days": horizon, "prob": .7, "baseline": .5, "outcome": 1, **changes}
 
 
@@ -42,7 +42,7 @@ def test_nonoverlap_selected_without_using_outcomes():
 
 def test_horizon_formula_model_and_country_not_pooled():
     rows = [forecast(0), forecast(1, horizon=1), forecast(2, formula_version=5),
-            forecast(3, model_version=3), forecast(4, topic="pais1", country="PT"),
+            forecast(3, model_version=99), forecast(4, topic="pais1", country="PT"),
             forecast(5, topic="pais1", country="ES")]
     result = calibration(rows)
     assert len(result["cohorts"]) == 6 and result["legacy_count"] == 1

@@ -7,10 +7,10 @@ from unittest.mock import patch
 
 from osint_mundo import forecast
 from osint_mundo.forecast_eval import (
-    MODEL_VERSION,
     calibration,
     daily_index_prior,
     earthquake_observation,
+    model_version_for,
     seismic_outcome,
 )
 from osint_mundo.history import FORMULA_VERSION
@@ -23,7 +23,7 @@ END = START + timedelta(days=7)
 
 def issuance(prefix="sismo7", **changes):
     return {"id": prefix + "-2026-12-01", "created": START.isoformat(),
-            "resolve_at": END.isoformat(), "model_version": MODEL_VERSION,
+            "resolve_at": END.isoformat(), "model_version": model_version_for(prefix),
             "formula_version": FORMULA_VERSION, "prob": .7, "baseline": .5,
             "outcome": None, **changes}
 

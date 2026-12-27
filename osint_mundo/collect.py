@@ -37,6 +37,7 @@ from .review_queue import refresh_queue
 from .seismic import compare_catalogues, parse_catalog
 from .signals import update_signals
 from .simulated_alerts import update_simulated_alerts
+from .source_cache import cache_age_hours, cache_fresh, record_cache
 from .source_health import NEWS_MAX_AGE, TIMELINE_MAX_AGE, ship_data_fresh
 from .state import cache_ready, lock, state
 from .storage import prepare_archive_search, read_forecast_archive, record_snapshot, save_cache
@@ -102,17 +103,28 @@ def collect():
     except Exception as e:
         errors.append(f"GDACS: {e}")
     eonet = None
-    try:
-        with observe("dataset", "eonet") as observation:
-            # The API's uncapped open-event response is counted independently from
-            # its first 30 display rows. The deployed v4 still uses that sample.
-            events, eonet = parse_catalogue(fetch_json(EONET_API, timeout=30))
-            eonet["fetched"] = time.time()
-            fetched_ok.add("events")
-            observation.count = eonet["unique_events"]
-            observation.result = "empty" if not observation.count else "ok"
-    except Exception as e:
-        errors.append(f"EONET: {e}")
+    cached_eonet = state.get("eonet_coverage") if isinstance(state.get("eonet_coverage"), dict) else {}
+    if cache_fresh("eonet", cached_eonet.get("fetched"), time.time()) and state.get("events") is not None:
+        # Cache de cortesia declarada (TTL 1 h): idade/contadores no
+        # estado; fora do TTL pede-se outra vez, stale nunca escondido.
+        events, eonet = list(state.get("events") or []), dict(cached_eonet)
+        fetched_ok.add("events")
+        record_cache(state, "eonet", True, eonet.get("fetched"), time.time())
+    else:
+        try:
+            with observe("dataset", "eonet") as observation:
+                # The API's uncapped open-event response is counted independently from
+                # its first 30 display rows. The deployed v4 still uses that sample.
+                events, eonet = parse_catalogue(fetch_json(EONET_API, timeout=30))
+                eonet["fetched"] = time.time()
+                fetched_ok.add("events")
+                observation.count = eonet["unique_events"]
+                observation.result = "empty" if not observation.count else "ok"
+            record_cache(state, "eonet", False, eonet.get("fetched"), time.time())
+        except Exception as e:
+            errors.append(f"EONET: {e}")
+            eonet = dict(cached_eonet) or None  # idade visível; stale assinalado
+            record_cache(state, "eonet", False, cached_eonet.get("fetched"), time.time())
     quotes = {}
     for symbol, name in [("^GSPC", "S&P 500"), ("^DJI", "Dow Jones"), ("^IXIC", "Nasdaq"),
                          ("CL=F", "Petróleo WTI"), ("GC=F", "Ouro"), ("EURUSD=X", "EUR/USD"),
@@ -128,15 +140,24 @@ def collect():
         except Exception as e:
             errors.append(f"Mercados {name}: {e}")
     kev = {}
-    try:
-        d = fetch_json("https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json", timeout=30)
-        kev = kev_stats(d.get("vulnerabilities", []))
+    cached_kev = state.get("cyber_kev") if isinstance(state.get("cyber_kev"), dict) else {}
+    if cache_fresh("kev", cached_kev.get("fetched_at"), time.time()) and cached_kev.get("total") is not None:
+        kev, cyber = dict(cached_kev), cached_kev.get("recent") or []
         fetched_ok.add("cyber")
-        cyber = kev["recent"]
-    except Exception as e:
-        errors.append(f"CISA: {e}")
-        kev = (state.get("cyber_kev") or {})
-        cyber = kev.get("recent") or []
+        record_cache(state, "kev", True, kev.get("fetched_at"), time.time())
+    else:
+        try:
+            d = fetch_json("https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json", timeout=30)
+            kev = kev_stats(d.get("vulnerabilities", []))
+            kev["fetched_at"] = time.time()
+            fetched_ok.add("cyber")
+            cyber = kev["recent"]
+            record_cache(state, "kev", False, kev["fetched_at"], time.time())
+        except Exception as e:
+            errors.append(f"CISA: {e}")
+            kev = dict(cached_kev)
+            cyber = kev.get("recent") or []
+            record_cache(state, "kev", False, kev.get("fetched_at"), time.time())
     cyber_panel = collect_cyber_panel(state, errors)
     extra = collect_extra(errors)
     seismic = compare_catalogues(quakes if "quakes" in fetched_ok else None,
@@ -315,6 +336,16 @@ def collect():
     quality["headline_domains"] = len([d for d in _domains if d])
     quality["headline_top_domain_share"] = round(
         max(_domains.values()) / len(news), 3) if news else None
+    quality["source_cache"] = {
+        src: {"age_hours": cache_age_hours(
+                  (kev.get("fetched_at") if src == "kev" else
+                   extra.get("ioda_fetched_at", state.get("ioda_fetched_at")) if src == "ioda" else
+                   (eonet or {}).get("fetched")), time.time()),
+              "ttl_hours": (state.get("source_cache") or {}).get(src, {}).get("ttl_hours"),
+              "status": (state.get("source_cache") or {}).get(src, {}).get("status"),
+              "hits": (state.get("source_cache") or {}).get(src, {}).get("hits"),
+              "misses": (state.get("source_cache") or {}).get(src, {}).get("misses")}
+        for src in ("kev", "ioda", "eonet")}
     index = round(sum(parts.values()))
     shadow = shadow_score(parts, index, quality, eonet, strong, orange_red)
     level = "Baixo" if index < 30 else "Moderado" if index < 50 else "Elevado" if index < 70 else "Severo"
@@ -480,6 +511,10 @@ def loop():
     archive_schedule = {}
     while True:
         started = time.monotonic()
+        try:
+            backfill()  # gate interno: só refresca com janela >30 dias
+        except Exception:
+            logger.exception("Falha no backfill")
         try:
             with observe("collector", "main") as operation:
                 operation.result = collect()
