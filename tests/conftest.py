@@ -63,6 +63,14 @@ def make_state(now=NOW):
                        "prob": 0.4, "baseline": 0.35, "outcome": None,
                        "resolve_at": (now + timedelta(days=7)).isoformat()}],
         "forecast_score": {"resolved": 0, "open": 1, "brier": None, "brier_baseline": None},
+        "forecast_candidates": [
+            {"id": "tensao7-" + now.date().isoformat(), "topic": "tensao7",
+             "date": now.date().isoformat(), "status": "issued", "reason": None,
+             "prob": 0.4, "baseline": 0.35, "features": {"quality_coverage": 96.2}},
+            {"id": "quota30-" + now.date().isoformat(), "topic": "quota30",
+             "date": now.date().isoformat(), "status": "blocked",
+             "reason": "quota30_suspended_stale_timeline",
+             "prob": 0.6, "baseline": 0.25, "features": {"news_share30": 13.19}}],
         "signals": [{"name": "Petroleiros em Hormuz", "value": 12, "z": 0.5}],
         "composite": {"hot": 0, "domains": []},
         "electricity_offers": {

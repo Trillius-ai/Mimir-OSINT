@@ -335,6 +335,27 @@ def _check_forecasts_signals(iss, state):
             elif _num(f.get("prob")) and _num(f.get("brier")):
                 if abs(f["brier"] - (f["prob"] - f["outcome"]) ** 2) > 0.001:
                     iss.erro("forecasts", f"[{i}] brier incoerente com prob/outcome")
+    # Fase 30: registo diário de candidatos emitidos/bloqueados.
+    for i, c in enumerate(_rows(iss, state, "forecast_candidates")):
+        if c.get("status") not in ("issued", "blocked"):
+            iss.erro("forecast_candidates", f"[{i}] status inválido: {c.get('status')!r}")
+        if c.get("status") == "blocked" and not c.get("reason"):
+            iss.erro("forecast_candidates", f"[{i}] bloqueado sem motivo")
+        if c.get("status") == "issued" and c.get("reason"):
+            iss.erro("forecast_candidates", f"[{i}] emitido com motivo de bloqueio")
+        for k in ("prob", "baseline"):
+            if c.get(k) is not None and not (_num(c[k]) and 0 <= c[k] <= 1):
+                iss.erro("forecast_candidates", f"[{i}] {k} fora de 0..1: {c.get(k)!r}")
+        features = c.get("features")
+        if features is not None and not isinstance(features, dict):
+            iss.erro("forecast_candidates", f"[{i}] features devia ser objeto")
+        elif isinstance(features, dict):
+            for name, value in features.items():
+                if value is None or (isinstance(value, str) and value):
+                    continue
+                if not _num(value):
+                    iss.erro("forecast_candidates",
+                             f"[{i}] features.{name} não finito: {value!r}")
     score = state.get("forecast_score")
     if isinstance(score, dict):
         for k in ("brier", "brier_baseline"):

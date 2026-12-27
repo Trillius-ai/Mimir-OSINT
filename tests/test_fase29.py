@@ -60,10 +60,12 @@ def test_golden_prob_baseline_unchanged_with_features_and_shadow(monkeypatch):
         assert f["shadow_version"] == 1
         assert f["shadow_probs"] == {"ensemble_mean": shadow}, topic
         assert isinstance(f["features"], dict) and f["features"], topic
-    assert issued["tensao7"]["features"] == {
-        "index": 60, "index_threshold": 50, "base_rate": 0.5,
-        "base_rate_source": "daily_index_prior", "daily_n": 8,
-        "daily_above_threshold_n": 4}
+    # Fase 30 acrescenta quality/contexto às features; os valores
+    # específicos da pergunta e as probs golden ficam iguais.
+    for key, value in {"index": 60, "index_threshold": 50, "base_rate": 0.5,
+                       "base_rate_source": "daily_index_prior", "daily_n": 8,
+                       "daily_above_threshold_n": 4}.items():
+        assert issued["tensao7"]["features"][key] == value
     assert issued["sismo7"]["features"]["rate_source"] == "backfill_m6_per_day"
     assert issued["sismo7"]["features"]["backfill_days"] == 180
     assert issued["sismo7"]["features"]["backfill_from"] == "2026-06-30"
@@ -118,7 +120,7 @@ def _shadow_row(day, **changes):
 
 def _cohort(rows, as_of=None):
     result = calibration(rows, as_of=as_of or START + timedelta(days=900))
-    assert result["evaluation_version"] == EVALUATION_VERSION == 5
+    assert result["evaluation_version"] == EVALUATION_VERSION == 6
     assert result["validated"] is False
     assert result["log_loss_epsilon"] == LOG_LOSS_EPSILON == 1e-6
     return result["cohorts"][0]

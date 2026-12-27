@@ -469,6 +469,9 @@ def test_forecast_calibration_and_analytical_notices(page_factory):
     assert "shadow n=2/2" in calibration_text and "shadow abstém-se" in calibration_text
     assert "ΔBrier" not in calibration_text
     assert page.locator("#forecast-archive").get_attribute("href") == "/api/forecasts"
+    fscore = page.locator("#fscore").inner_text()
+    assert "1 emitidos / 1 bloqueados" in fscore
+    assert "Quota30 suspensa" in fscore
     assert not errors, errors
 
 

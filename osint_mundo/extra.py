@@ -8,6 +8,7 @@ from .fetch import fetch, fetch_json
 from .military import summarize_military
 from .operations import observe
 from .seismic import parse_catalog
+from .source_cache import cache_fresh, record_cache
 from .state import state
 
 
@@ -132,16 +133,24 @@ def collect_extra(errors):
             observation.result = "empty" if not out["emsc"] else "ok"
     except Exception as e:
         errors.append(f"EMSC: {e}")
-    try:
-        now = int(time.time())
-        d = fetch_json(f"https://api.ioda.inetintel.cc.gatech.edu/v2/outages/summary?entityType=country&from={now-86400}&until={now}&limit=10", timeout=60)
-        rows = d.get("data") or []
-        out["ioda"] = sorted(
-            [{"country": r.get("entity", {}).get("name") or r.get("entity", {}).get("code"),
-              "score": (r.get("scores") or {}).get("overall") or r.get("score")} for r in rows if (r.get("scores") or {}).get("overall") or r.get("score")],
-            key=lambda x: -(x["score"] or 0))[:10]
-    except Exception as e:
-        errors.append(f"IODA: {e}")
+    if cache_fresh("ioda", state.get("ioda_fetched_at"), time.time()) and state.get("ioda") is not None:
+        out["ioda"] = list(state.get("ioda") or [])
+        out["ioda_fetched_at"] = state.get("ioda_fetched_at")
+        record_cache(state, "ioda", True, out["ioda_fetched_at"], time.time())
+    else:
+        try:
+            now = int(time.time())
+            d = fetch_json(f"https://api.ioda.inetintel.cc.gatech.edu/v2/outages/summary?entityType=country&from={now-86400}&until={now}&limit=10", timeout=60)
+            rows = d.get("data") or []
+            out["ioda"] = sorted(
+                [{"country": r.get("entity", {}).get("name") or r.get("entity", {}).get("code"),
+                  "score": (r.get("scores") or {}).get("overall") or r.get("score")} for r in rows if (r.get("scores") or {}).get("overall") or r.get("score")],
+                key=lambda x: -(x["score"] or 0))[:10]
+            out["ioda_fetched_at"] = time.time()
+            record_cache(state, "ioda", False, out["ioda_fetched_at"], time.time())
+        except Exception as e:
+            errors.append(f"IODA: {e}")
+            record_cache(state, "ioda", False, state.get("ioda_fetched_at"), time.time())
     try:
         kp = fetch_json("https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json", timeout=20)
         last = kp[-1] if kp else {}

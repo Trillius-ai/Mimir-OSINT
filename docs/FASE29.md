@@ -132,10 +132,14 @@ atrasam a acumulação. Até lá, a resposta honesta continua a ser
 
 ## Fontes futuras (fora desta fase)
 
-Sem rede nova nesta fase. Candidatas keyless a avaliar em fase própria,
-com termos/licença verificados antes de qualquer uso: IODA (outages),
-CISA KEV (o backfill existente já lê o feed KEV; qualquer uso novo em
-features seria decisão separada) e UCDP em CSV. Fora por exigirem
+Sem rede nova nesta fase. Correcção (auditoria 2026-12-27, fase 30):
+IODA e CISA KEV **já eram usados** no componente ciber do índice
+(`cyber.py`/`extra.py`: KEV novos 7/30d vs mediana, IODA com outlier
+log limitado) e no backfill — não são fontes novas nem devem ser
+duplicadas; a fase 30 só os expõe como features de contexto já
+recolhidas, sem uso em probabilidade. UCDP: a API exige token (não
+registar conta) e os downloads mensais são preliminares/com lag, por
+isso não servem para tempo real nem foram usados. Fora por exigirem
 registo/token/chave ou custo: ACLED, ReliefWeb, Cloudflare Radar, AIS,
 NASA FIRMS e Metaculus. Nenhuma conta foi registada nem token pedido
 para esta fase.

@@ -3,6 +3,20 @@ import math
 from datetime import datetime, timedelta, timezone
 
 MODEL_VERSION = 2
+# Fase 30: versão do modelo por tópico. Só as perguntas cujo regime de
+# emissão/resolução ou definição da taxa mudou sobem para v3 (tensao7 e
+# composto7 passam a emitir/resolver sob degradação declarada; sismo7
+# passa a usar taxa de backfill refrescada com denominador de janela
+# declarada). As restantes ficam em v2: probabilidades, baselines,
+# shadow e coortes existentes não são fragmentadas sem mudança real.
+TOPIC_MODEL_VERSIONS = {
+    "tensao7": 3, "composto7": 3, "sismo7": 3,
+    "petroleo7": 2, "pais1": 2, "guerra7": 2, "drawdown7": 2, "quota30": 2,
+}
+
+
+def model_version_for(topic):
+    return TOPIC_MODEL_VERSIONS.get(topic, MODEL_VERSION)
 
 
 def timestamp(raw):
@@ -86,7 +100,7 @@ MIN_DESCRIPTIVE_WINDOWS = 30
 MIN_DESCRIPTIVE_EACH_OUTCOME = 5
 MIN_REVIEWABLE_WINDOWS = 100
 MIN_REVIEWABLE_EACH_OUTCOME = 10
-EVALUATION_VERSION = 5
+EVALUATION_VERSION = 6  # fase 30: coortes correntes por tópico (v2/v3)
 # Fase 29: log loss com clip declarado. Sem clip, uma probabilidade 0/1
 # errada daria infinito e uma única janela dominaria a média; o epsilon
 # faz parte da definição da métrica e é exposto em cada bloco.
@@ -348,8 +362,9 @@ def calibration(forecasts, as_of=None):
         if not isinstance(f, dict):
             excluded += 1
             continue
-        legacy_count += f.get("model_version") != MODEL_VERSION
         fid = f.get("id")
+        topic = fid.split("-", 1)[0] if isinstance(fid, str) and "-" in fid else ""
+        legacy_count += f.get("model_version") != model_version_for(topic)
         if not isinstance(fid, str) or not fid:
             excluded += 1
             continue
@@ -383,7 +398,7 @@ def calibration(forecasts, as_of=None):
                    "non_overlapping": paired, "shadow": paired["shadow"],
                    "validated": False}
         summaries.append(summary)
-        if model == MODEL_VERSION:
+        if model == model_version_for(topic):
             current_topics.setdefault(topic, []).append(summary)
     # Backward-compatible topic view: retain counts, but do not pool unlike cohorts.
     groups = {}
@@ -405,7 +420,8 @@ def calibration(forecasts, as_of=None):
     verdicts = dict.fromkeys(("abstain", "descriptive", "reviewable"), 0)
     for summary in summaries:
         verdicts[summary["verdict"]] += 1
-    return {"model_version": MODEL_VERSION, "evaluation_version": EVALUATION_VERSION,
+    return {"model_version": MODEL_VERSION, "model_versions": dict(TOPIC_MODEL_VERSIONS),
+            "evaluation_version": EVALUATION_VERSION,
             "groups": groups, "cohorts": summaries, "legacy_count": legacy_count,
             "as_of": as_of.isoformat(),
             "excluded_records": excluded + len(conflicts), "conflicting_ids": len(conflicts),
