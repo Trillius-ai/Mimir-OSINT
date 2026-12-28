@@ -470,8 +470,10 @@ def test_forecast_calibration_and_analytical_notices(page_factory):
     assert "ΔBrier" not in calibration_text
     assert page.locator("#forecast-archive").get_attribute("href") == "/api/forecasts"
     fscore = page.locator("#fscore").inner_text()
-    assert "1 emitidos / 1 bloqueados" in fscore
-    assert "Quota30 suspensa" in fscore
+    assert "2 emitidos / 0 bloqueados" in fscore
+    assert "Quota30 GDELT aposentada" in fscore
+    assert "RSS: 20% (10/50, 6 domínios)" in fscore
+    assert "UCDP 26.0.10" in fscore
     assert not errors, errors
 
 

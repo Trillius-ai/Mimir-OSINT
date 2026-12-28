@@ -4,6 +4,7 @@ from urllib.parse import quote
 
 from .gdelt import GdeltDoc
 from .news import RSS_FEEDS, categorize, merge_news, parse_rss, prune_cached_news, safe_url
+from .rss_quota import compute_rss_quota
 from .source_health import NEWS_REFRESH, TIMELINE_REFRESH, due, number, run_source
 
 # RSS keeps its own two-hour schedule. DOC capacity goes to the daily series first.
@@ -106,16 +107,25 @@ def collect_headlines(previous, meta, rss_meta, fetch, clock, errors):
             news = gdelt.get(HEADLINES, endpoint="headlines", parser=lambda p: parse_headlines(p, clock()))
             if news:
                 fetched, source = headline["last_ok"], "gdelt"
+    rss_quota = previous.get("rss_quota") if isinstance(previous.get("rss_quota"), dict) else None
     if not news and (not stale or now - fetched >= NEWS_REFRESH):
-        rss = []
+        rss, attempted, ok, empty, failed = [], 0, 0, 0, 0
         for url, domain in RSS_FEEDS:
             status = rss_meta.setdefault(domain, {})
+            attempted += 1
             rows = run_source(status, domain, lambda: parse_rss(fetch(url, timeout=20), domain),
                               NEWS_REFRESH, NEWS_REFRESH, clock, allow_empty=True)
             if rows:
                 rss.extend(rows)
+                ok += 1
+            elif status.get("last_result") == "empty":
+                empty += 1
             elif status.get("last_attempt", 0) >= now and status.get("last_error"):
+                failed += 1
                 errors.append(f"RSS {domain}: {status['last_error']}")
+            else:
+                ok += 1  # cache de feed dentro do refresh, sem erro novo
         if rss:
+            rss_quota = compute_rss_quota(rss, attempted, ok, empty, failed, clock())
             news, source, fetched = merge_news(rss, stale), "rss", clock()
-    return news or stale, source, fetched, nc, gdelt.status()
+    return news or stale, source, fetched, nc, gdelt.status(), rss_quota

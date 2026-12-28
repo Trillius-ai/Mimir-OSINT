@@ -400,7 +400,9 @@ Mimir vêm hoje do JPL sem chave, por isso esta é opcional.
 ### UCDP — token de acesso (conflitos curados)
 
 A API do Uppsala Conflict Data Program exige token desde 2025; os
-downloads em massa continuam sem token.
+downloads em massa continuam sem token. Desde a fase 31 o Mimir usa o
+CSV mensal Candidate sem chave como chão/base rate com lag visível
+(`docs/FASE31.md`); o token abaixo só seria para a API.
 
 1. Lê <https://ucdp.uu.se/apidocs/> — lá está o email atual do
    responsável pela API e um modelo de mensagem.

@@ -11,7 +11,7 @@ MODEL_VERSION = 2
 # shadow e coortes existentes não são fragmentadas sem mudança real.
 TOPIC_MODEL_VERSIONS = {
     "tensao7": 3, "composto7": 3, "sismo7": 3,
-    "petroleo7": 2, "pais1": 2, "guerra7": 2, "drawdown7": 2, "quota30": 2,
+    "petroleo7": 2, "pais1": 2, "guerra7": 2, "drawdown7": 2, "quota30": 2, "quotarss7": 1,
 }
 
 
@@ -100,7 +100,7 @@ MIN_DESCRIPTIVE_WINDOWS = 30
 MIN_DESCRIPTIVE_EACH_OUTCOME = 5
 MIN_REVIEWABLE_WINDOWS = 100
 MIN_REVIEWABLE_EACH_OUTCOME = 10
-EVALUATION_VERSION = 6  # fase 30: coortes correntes por tópico (v2/v3)
+EVALUATION_VERSION = 7  # fase 31: quotarss7 v1; quota30 aposentada
 # Fase 29: log loss com clip declarado. Sem clip, uma probabilidade 0/1
 # errada daria infinito e uma única janela dominaria a média; o epsilon
 # faz parte da definição da métrica e é exposto em cada bloco.

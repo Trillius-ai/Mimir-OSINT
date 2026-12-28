@@ -11,6 +11,7 @@ from .forecast_eval import (
     timestamp,
 )
 from .history import FORMULA_VERSION
+from .rss_quota import rss_quota_fresh
 from .source_cache import cache_age_hours
 from .state import state
 
@@ -115,6 +116,9 @@ def _context_features(now):
     ioda_age = cache_age_hours(state.get("ioda_fetched_at"), now_ts)
     ioda_fresh = ioda_age is not None and ioda_age <= CONTEXT_MAX_AGE_HOURS["ioda"]
     scores = [r.get("score") for r in ioda if isinstance(r, dict) and finite(r.get("score"))]
+    ucdp = state.get("ucdp_candidate") if isinstance(state.get("ucdp_candidate"), dict) else {}
+    ucdp_age = cache_age_hours(ucdp.get("fetched_at"), now_ts)
+    ucdp_fresh = bool(ucdp) and ucdp_age is not None and ucdp_age <= 45 * 24
     return {
         "kev_status": "fresh" if kev_fresh else "stale" if kev_age is not None else "unknown",
         "kev_fetched_at": _iso_epoch(kev.get("fetched_at")),
@@ -132,6 +136,17 @@ def _context_features(now):
         "ioda_limit": 10,
         "ioda_bad_n": sum(1 for v in scores if v > 50000) if ioda_fresh else None,
         "ioda_max_score": _feature(max(scores)) if ioda_fresh and scores else None,
+        "ucdp_status": "fresh" if ucdp_fresh else "stale" if ucdp_age is not None else "unknown",
+        "ucdp_version": _feature_text(ucdp.get("version")) if ucdp_fresh else None,
+        "ucdp_fetched_at": _iso_epoch(ucdp.get("fetched_at")),
+        "ucdp_age_hours": ucdp_age,
+        "ucdp_period_from": _feature_text(ucdp.get("period_from")) if ucdp_fresh else None,
+        "ucdp_period_to": _feature_text(ucdp.get("period_to")) if ucdp_fresh else None,
+        "ucdp_lag_days": _feature(ucdp.get("lag_days")) if ucdp_fresh else None,
+        "ucdp_events_n": _feature(ucdp.get("events_n")) if ucdp_fresh else None,
+        "ucdp_events_per_day": _feature(ucdp.get("events_per_day")) if ucdp_fresh else None,
+        "ucdp_deaths_best": _feature(ucdp.get("deaths_best")) if ucdp_fresh else None,
+        "ucdp_countries_n": _feature(ucdp.get("countries_n")) if ucdp_fresh else None,
     }
 
 
@@ -178,16 +193,21 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
         if prefix in ("guerra7", "pais1"):
             return "war" not in stale
         if prefix == "quota30":
-            return quota_fresh()
+            return quota_fresh()  # só resolução de previsões antigas
+        if prefix == "quotarss7":
+            return rss_quota_fresh(state.get("rss_quota"), now.timestamp())
         return not provisional
 
     def block_reason(prefix, f):
         """Motivo exacto do bloqueio diário, ou None se pode emitir."""
-        if prefix == "quota30":
-            if not finite(detail.get("news_share30")):
-                return "missing_news_share30"
-            if not quota_fresh():
-                return "quota30_suspended_stale_timeline"
+        if prefix == "quotarss7":
+            quota = state.get("rss_quota") if isinstance(state.get("rss_quota"), dict) else {}
+            if not quota:
+                return "missing_rss_quota"
+            if not quota.get("sufficient"):
+                return "insufficient_rss_sample"
+            if not rss_quota_fresh(quota, now.timestamp()):
+                return "stale_rss_quota"
             return None
         if prefix in ("tensao7", "composto7") and not degraded_ok():
             return "provisional_index_below_degraded_gate"
@@ -354,15 +374,30 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
         "features": {"markets_drawdown": _feature(drawdown_raw),
                      "markets_drawdown_used": drawdown_raw if finite(drawdown_raw) else 0,
                      "drawdown_threshold_pct": 15}})
-    share_raw = detail.get("news_share30")
+    # Fase 31: quota30 aposentada (sem novos candidatos; antigas só
+    # resolvem com timeline GDELT fresca). quotarss7 é pergunta nova:
+    # share RSS única 24 h sobe >=5 pp em 7 dias, denominador auditável.
+    rssq = state.get("rss_quota") if isinstance(state.get("rss_quota"), dict) else {}
+    rss_share = rssq.get("share") if rss_quota_fresh(rssq, now.timestamp()) else None
     candidates.append({
-        "id": f"quota30-{today}", "created": now.isoformat(), "horizon_days": 7,
-        "question": "Quota de manchetes de conflito (30 dias) sobe acima de 14% em 7 dias?",
-        "prob": _clamp(0.2 + 0.04 * (share_raw or 0)), "baseline": 0.25,
+        "id": f"quotarss7-{today}", "created": now.isoformat(), "horizon_days": 7,
+        "question": "Quota RSS de manchetes de conflito (24 h) sobe 5+ pontos percentuais em 7 dias?",
+        "prob": 0.3 if finite(rss_share) else None, "baseline": 0.3 if finite(rss_share) else None,
         "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None,
-        "features": {"news_share30": _feature(share_raw),
-                     "news_share30_used": share_raw if finite(share_raw) else 0,
-                     "share_threshold_pct": 14}})
+        "rss_share_from": rss_share,
+        "features": {"rss_share": _feature(rss_share),
+                     "rss_conflict_n": _feature(rssq.get("conflict_n")),
+                     "rss_denominator": _feature(rssq.get("denominator")),
+                     "rss_domains": _feature(rssq.get("domains")),
+                     "rss_top_domain_share": _feature(rssq.get("top_domain_share")),
+                     "rss_duplicate_copies": _feature(rssq.get("duplicate_copies")),
+                     "rss_feeds_attempted": _feature(rssq.get("feeds_attempted")),
+                     "rss_feeds_ok": _feature(rssq.get("feeds_ok")),
+                     "rss_feeds_empty": _feature(rssq.get("feeds_empty")),
+                     "rss_feeds_error": _feature(rssq.get("feeds_error")),
+                     "rss_fetched_at": _feature_text(rssq.get("fetched_at")),
+                     "rss_method": _feature_text(rssq.get("method")),
+                     "rise_threshold_pp": 5}})
     # Fase 30: features de qualidade/contexto em todos os candidatos,
     # sem entrar em nenhuma probabilidade.
     for f in candidates:
@@ -421,7 +456,7 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
                 f["indeterminate"] = True
                 # Motivo explícito: suspensão/gate não é resolução falsa.
                 f["resolution_reason"] = (
-                    "quota30 suspended: stale GDELT timeline"
+                    "quota30 retired: stale GDELT timeline, never resolved on RSS/old share"
                     if prefix == "quota30" and not usable(prefix)
                     else "degraded gate not met at resolution"
                     if prefix in ("tensao7", "composto7") and not usable(prefix)
@@ -469,12 +504,19 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
                 if not finite(cur):
                     continue  # ausência nunca resolve como quota zero
                 f["outcome"] = 1 if cur > 14 else 0
+            elif f["id"].startswith("quotarss7"):
+                curq = state.get("rss_quota") if isinstance(state.get("rss_quota"), dict) else {}
+                cur = curq.get("share") if rss_quota_fresh(curq, now.timestamp()) else None
+                if not finite(cur) or not finite(f.get("rss_share_from")):
+                    continue
+                f["outcome"] = int(cur >= f["rss_share_from"] + 5)
             elif f["id"].startswith("pais1"):
                 f["outcome"] = 1 if by_country.get(f.get("country"), 0) > 0 else 0
             if f["outcome"] is not None:
                 f["resolution_quality"] = {**quality_features,
                                             "index": _feature(index),
-                                            "news_share30": _feature(detail.get("news_share30"))}
+                                            "news_share30": _feature(detail.get("news_share30")),
+                                            "rss_share": _feature((state.get("rss_quota") or {}).get("share"))}
                 f["resolved_at"] = now.isoformat()
                 f["brier"] = round((f["prob"] - f["outcome"]) ** 2, 4)
                 f["brier_baseline"] = round((f["baseline"] - f["outcome"]) ** 2, 4)

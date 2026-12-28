@@ -41,6 +41,7 @@ from .source_cache import cache_age_hours, cache_fresh, record_cache
 from .source_health import NEWS_MAX_AGE, TIMELINE_MAX_AGE, ship_data_fresh
 from .state import cache_ready, lock, state
 from .storage import prepare_archive_search, read_forecast_archive, record_snapshot, save_cache
+from .ucdp import collect_ucdp
 from .validate import validate_state
 from .war import collect_war
 from .weather import collect_weather
@@ -79,10 +80,10 @@ def collect():
     # Keep mutable collection metadata private until the normal locked commit.
     with lock:
         previous = {key: state.get(key) for key in
-                    ("news", "news_source", "news_fetched", "news_conflict_30d")}
+                    ("news", "news_source", "news_fetched", "news_conflict_30d", "rss_quota", "ucdp_candidate")}
         gdelt_meta = json.loads(json.dumps(state.get("gdelt_doc") or {}))
         rss_meta = json.loads(json.dumps(state.get("rss_status") or {}))
-    news, news_source, news_fetched, nc30, gdelt_status = collect_headlines(
+    news, news_source, news_fetched, nc30, gdelt_status, rss_quota = collect_headlines(
         previous, gdelt_meta, rss_meta, fetch, time.time, errors)
     news = score_news(news[:60])
     try:
@@ -168,6 +169,7 @@ def collect():
         extra["news_conflict_30d"] = nc30
     extra.update(collect_weather(errors, state.get("weather_status"), state.get("weather")))
     extra.update(collect_war(errors))
+    ucdp_candidate = collect_ucdp(previous.get("ucdp_candidate"), fetch, time.time(), errors)
     # Índice de tensão transparente, 0 a 100
     conflict = sum(1 for n in news if n["cat"] == "Conflito")
     strong = sum(1 for q in quakes if q["mag"] >= 6)
@@ -336,6 +338,8 @@ def collect():
     quality["headline_domains"] = len([d for d in _domains if d])
     quality["headline_top_domain_share"] = round(
         max(_domains.values()) / len(news), 3) if news else None
+    quality["rss_quota"] = rss_quota
+    quality["ucdp_candidate"] = ucdp_candidate
     quality["source_cache"] = {
         src: {"age_hours": cache_age_hours(
                   (kev.get("fetched_at") if src == "kev" else
@@ -386,6 +390,7 @@ def collect():
                                        "markets_ret3m": round(avg_ret3, 1),
                                        "news_share30": nc30.get("share"),
                                        "news_articles30": nc30.get("articles"),
+                                       "rss_quota": rss_quota, "ucdp_candidate": ucdp_candidate,
                                        "gdelt_age_hours": round(nc_age / 3600, 1) if nc_age is not None else None,
                                        "gdelt_weight_factor": gdelt_factor,
                                        "news_points_raw": round(news_points_raw, 2),
@@ -412,6 +417,8 @@ def collect():
         state["rss_status"] = rss_meta
         state["news_source"] = news_source
         state["news_fetched"] = news_fetched
+        state["rss_quota"] = rss_quota
+        state["ucdp_candidate"] = ucdp_candidate
         state["errors"] = [friendly_error(e) for e in errors]
         # Histórico instrumentado: parts, inputs, frescura/stale por
         # componente e versão da fórmula (history.py). A API emagrece-o.
