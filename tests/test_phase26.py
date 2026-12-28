@@ -84,7 +84,7 @@ def test_request_budget_and_rss_independence(monkeypatch):
     prev = {}
     for step in range(48):
         now = NOW + timedelta(minutes=step * 30)
-        rows, source, fetched, series, _ = collect(now, meta, rss, prev)
+        rows, source, fetched, series, _, _quota = collect(now, meta, rss, prev)
         if source == "gdelt":
             assert len(rows) == 30
         prev = dict(news=rows, news_source=source, news_fetched=fetched, news_conflict_30d=series)
@@ -192,7 +192,7 @@ def test_retry_limit_cannot_be_reset_by_rss(monkeypatch):
     monkeypatch.setattr(gdelt, "fetch_json", request)
     meta, rss = {}, {}
     for hour in range(0, 28, 2):
-        _, source, _, series, status = collect(NOW + timedelta(hours=hour), meta, rss)
+        _, source, _, series, status, _quota = collect(NOW + timedelta(hours=hour), meta, rss)
         assert not series and source == "rss" and status["state"] == "limitado"
         assert status["retry_at"] == NOW.timestamp() + 100000
     assert calls == [TIMELINE]

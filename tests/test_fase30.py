@@ -74,11 +74,12 @@ def test_degraded_emission_and_quota_suspension(monkeypatch):
     assert feats["ioda_status"] == "fresh"
     assert feats["ioda_countries_n"] == 2 and feats["ioda_bad_n"] == 1
     assert feats["ioda_limit"] == 10
-    # quota30 suspensa explícita: não emite, candidato bloqueado c/ motivo.
-    assert "quota30" not in issued
-    assert candidates["quota30"]["status"] == "blocked"
-    assert candidates["quota30"]["reason"] == "quota30_suspended_stale_timeline"
-    assert candidates["quota30"]["quality"]["coverage"] == 96.2
+    # Fase 31: quota30 aposentada; quotarss7 bloqueada sem quota RSS.
+    assert "quota30" not in issued and "quota30" not in candidates
+    assert candidates["quotarss7"]["status"] == "blocked"
+    assert candidates["quotarss7"]["reason"] == "missing_rss_quota"
+    assert candidates["quotarss7"]["prob"] is None
+    assert candidates["quotarss7"]["quality"]["coverage"] == 96.2
     assert candidates["tensao7"]["status"] == "issued"
     assert candidates["tensao7"]["reason"] is None
     # Denominador diário completo: 8 candidatos registados.
@@ -90,7 +91,7 @@ def test_golden_probs_and_versions_non_bumped(monkeypatch):
     state["tension"]["detail"].update(gdelt_age_hours=2, gdelt_weight_factor=1.0)
     issued, _ = _run(state, monkeypatch, quality=COMPLETE)
     expected = {"petroleo7": (0.44, 2), "pais1": (0.79, 2), "guerra7": (0.36, 2),
-                "drawdown7": (0.75, 2), "quota30": (0.6, 2),
+                "drawdown7": (0.75, 2),
                 "tensao7": (0.639, 3), "composto7": (0.41, 3), "sismo7": (0.753, 3)}
     assert set(issued) == set(expected)
     for topic, (prob, version) in expected.items():
@@ -136,7 +137,7 @@ def test_degraded_resolution_and_quota_never_resolves_false(monkeypatch):
     forecast.update_forecasts(later, 60, [], [], [], DEGRADED, quake_complete=True)
     quota = {f["id"]: f for f in state["forecasts"]}["quota30-2026-12-20"]
     assert quota["outcome"] is None and quota["indeterminate"] is True
-    assert quota["resolution_reason"] == "quota30 suspended: stale GDELT timeline"
+    assert "quota30 retired" in quota["resolution_reason"]
 
 
 def test_candidate_registry_blocked_then_issued_and_no_anomaly(monkeypatch):

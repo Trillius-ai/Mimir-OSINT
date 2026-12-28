@@ -51,7 +51,6 @@ def test_golden_prob_baseline_unchanged_with_features_and_shadow(monkeypatch):
         "pais1": (0.79, 0.5, 0.645),
         "guerra7": (0.36, 0.3, 0.33),
         "drawdown7": (0.75, 0.2, 0.475),
-        "quota30": (0.6, 0.25, 0.425),
     }
     assert set(issued) == set(expected)
     for topic, (prob, baseline, shadow) in expected.items():
@@ -72,7 +71,7 @@ def test_golden_prob_baseline_unchanged_with_features_and_shadow(monkeypatch):
     assert issued["petroleo7"]["features"]["composite_hot"] == 2
     assert issued["guerra7"]["features"]["war_escalation"] == 1.4
     assert issued["drawdown7"]["features"]["markets_drawdown"] == 20
-    assert issued["quota30"]["features"]["news_share30"] == 10
+    assert "quota30" not in issued  # aposentada na fase 31
     assert issued["pais1"]["features"]["country_events_today"] == 3
 
 
@@ -120,7 +119,7 @@ def _shadow_row(day, **changes):
 
 def _cohort(rows, as_of=None):
     result = calibration(rows, as_of=as_of or START + timedelta(days=900))
-    assert result["evaluation_version"] == EVALUATION_VERSION == 6
+    assert result["evaluation_version"] == EVALUATION_VERSION == 7
     assert result["validated"] is False
     assert result["log_loss_epsilon"] == LOG_LOSS_EPSILON == 1e-6
     return result["cohorts"][0]

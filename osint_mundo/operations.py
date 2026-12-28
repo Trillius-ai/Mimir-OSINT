@@ -20,7 +20,7 @@ eonet.gsfc.nasa.gov feeds.bbci.co.uk gamma-api.polymarket.com impact.netarx.com
 marine-api.open-meteo.com news.un.org query1.finance.yahoo.com services.swpc.noaa.gov
 ssd-api.jpl.nasa.gov www.aljazeera.com www.cisa.gov www.fao.org www.gdacs.org
 www.jornaldenegocios.pt feeds.elpais.com www.federalreserve.gov
-www.omie.es www.seismicportal.eu www.rtp.pt www.theguardian.com www.ecb.europa.eu
+ucdp.uu.se www.omie.es www.seismicportal.eu www.rtp.pt www.theguardian.com www.ecb.europa.eu
 www.who.int
 """.split())
 COLLECTORS = frozenset({"main", "context", "aircraft", "ships", "local_ai", "archive_startup"})
@@ -29,7 +29,7 @@ DATASETS = frozenset({"usgs", "emsc", "eonet", "gdelt_doc", "gdelt_headlines", "
                       "migr_asyappctza", "bbc.com", "aljazeera.com", "news.un.org",
                       "jornaldenegocios.pt", "elpais.com", "federalreserve.gov",
                       "rtp.pt", "theguardian.com", "ecb.europa.eu",
-                      "who.int", "ec.europa.eu"})
+                      "who.int", "ec.europa.eu", "ucdp_candidate"})
 LABELS = {"http": HOSTS, "collector": COLLECTORS, "dataset": DATASETS}
 OUTCOMES = frozenset({"ok", "empty", "partial", "skipped", "rate_limited",
                       "http_4xx", "http_5xx", "http_other", "timeout",
