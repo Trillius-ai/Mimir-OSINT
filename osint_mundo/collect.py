@@ -30,6 +30,7 @@ from .maturity_summary import schedule as schedule_maturity
 from .military import hot_baseline, military_points, stats_from_display
 from .notices import update_notices
 from .operations import observe
+from .opportunities import update_opportunities
 from .quality import apply_quality, gdelt_weight_factor
 from .reliability import refresh_reliability
 from .review_assistant import refresh_assistant
@@ -440,6 +441,9 @@ def collect():
         update_signals(datetime.now(timezone.utc), index, news, markets)
         update_forecasts(datetime.now(timezone.utc), index, news, forecast_quakes, war24, quality=quality,
                          quake_complete=quake_complete, quake_observed_at=quake_observed_at)
+        # Fase 32: hipóteses sombra (sem execução/alertas) a partir de
+        # sinais já medidos neste ciclo; ausência bloqueia, nunca zero.
+        update_opportunities(state, datetime.now(timezone.utc))
         state["analytical_notices"] = update_notices(state["history"], state.get("analytical_notices"))
         state["simulated_alerts"] = update_simulated_alerts(state, state.get("simulated_alerts"), datetime.now(timezone.utc).isoformat())
         state["updated"] = datetime.now(timezone.utc).isoformat()
