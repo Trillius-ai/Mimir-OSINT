@@ -100,7 +100,7 @@ MIN_DESCRIPTIVE_WINDOWS = 30
 MIN_DESCRIPTIVE_EACH_OUTCOME = 5
 MIN_REVIEWABLE_WINDOWS = 100
 MIN_REVIEWABLE_EACH_OUTCOME = 10
-EVALUATION_VERSION = 7  # fase 31: quotarss7 v1; quota30 aposentada
+EVALUATION_VERSION = 8  # fase 32: relógio de precisão por coorte
 # Fase 29: log loss com clip declarado. Sem clip, uma probabilidade 0/1
 # errada daria infinito e uma única janela dominaria a média; o epsilon
 # faz parte da definição da métrica e é exposto em cada bloco.
@@ -420,6 +420,18 @@ def calibration(forecasts, as_of=None):
     verdicts = dict.fromkeys(("abstain", "descriptive", "reviewable"), 0)
     for summary in summaries:
         verdicts[summary["verdict"]] += 1
+        # Fase 32: relógio honesto — dias mínimos até descritivo se cada
+        # janela não sobreposta resolver e houver diversidade; não é
+        # promessa de precisão nem de data (resultados podem não variar).
+        remaining = (summary.get("remaining_to_descriptive") or {}).get("windows") or 0
+        horizon = summary.get("horizon_days") or 0
+        summary["precision_clock"] = {
+            "remaining_windows": remaining, "horizon_days": horizon,
+            "min_days_to_descriptive": round(remaining * horizon, 1) if remaining else 0,
+            "needs_outcome_diversity": bool(
+                (summary.get("remaining_to_descriptive") or {}).get("positives")
+                or (summary.get("remaining_to_descriptive") or {}).get("negatives")),
+            "validated": False}
     return {"model_version": MODEL_VERSION, "model_versions": dict(TOPIC_MODEL_VERSIONS),
             "evaluation_version": EVALUATION_VERSION,
             "groups": groups, "cohorts": summaries, "legacy_count": legacy_count,

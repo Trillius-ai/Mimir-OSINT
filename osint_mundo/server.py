@@ -295,6 +295,8 @@ class Handler(BaseHTTPRequestHandler):
                 # a UI só precisa dos dias recentes.
                 if isinstance(slim.get("forecast_candidates"), list):
                     slim["forecast_candidates"] = slim["forecast_candidates"][-16:]
+                if isinstance(slim.get("opportunity_ledger"), list):
+                    slim["opportunity_ledger"] = slim["opportunity_ledger"][-45:]
             body = json.dumps(slim).encode()
             headers = list(no_store)
             if "gzip" in (self.headers.get("Accept-Encoding") or ""):

@@ -111,8 +111,35 @@ def synthesis_metrics(cache, audit=False):
                 reviewed=reviewed, unsupported=unsupported, unsupported_rate=ratio(unsupported, reviewed))
 
 
+def budget_verdict(result):
+    """Fase 32: qualidade mensurável e custo sem sacrificar o PRAGMA.
+
+    Sem chamadas extra ao Ollama: lê só agregados já registados. Veredicto
+    abstém-se até haver ciclos e revisões suficientes; recomendação de
+    ritmo é conservadora (1 pedido/modelo, cache) e nunca sobe sozinha.
+    """
+    history = result.get("history") or {}
+    cycles = history.get("cycles") or 0
+    synthesis = result.get("synthesis") or {}
+    dossiers = result.get("dossiers") or {}
+    reviewed = synthesis.get("reviewed") or 0
+    compared = sum((dossiers.get(k) or {}).get("compared") or 0
+                   for k in ("supports", "contradicts"))
+    enough = cycles >= 30 and (reviewed + compared) >= 30
+    return {"verdict": "descriptive" if enough else "abstain",
+            "validated": False, "cycles": cycles,
+            "reviewed_claims": reviewed, "compared_dossiers": compared,
+            "remaining": {"cycles": max(0, 30 - cycles),
+                          "reviews": max(0, 30 - reviewed - compared)},
+            "unsupported_rate": synthesis.get("unsupported_rate"),
+            "candidate_coverage": dossiers.get("candidate_coverage"),
+            "cost_policy": {"extra_ollama_calls": 0, "concurrency": 1,
+                            "keep_alive_min": 5, "context": 4096,
+                            "raise_budget_automatically": False}}
+
+
 def report(cache, audit=False):
-    result = dict(version=1, factual_verification=False, affects_risk=False)
+    result = dict(version=2, factual_verification=False, affects_risk=False)
     for name, function, args in (("dossiers", dossier_metrics, (cache.parent,)),
                                  ("synthesis", synthesis_metrics, (cache, audit))):
         try:
@@ -121,6 +148,7 @@ def report(cache, audit=False):
             result[name] = dict(status="unavailable")
     from .ai_metrics_history import summary
     result["history"] = summary(cache)
+    result["budget"] = budget_verdict(result)
     return result
 
 

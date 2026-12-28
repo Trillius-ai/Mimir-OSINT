@@ -119,7 +119,7 @@ def _shadow_row(day, **changes):
 
 def _cohort(rows, as_of=None):
     result = calibration(rows, as_of=as_of or START + timedelta(days=900))
-    assert result["evaluation_version"] == EVALUATION_VERSION == 7
+    assert result["evaluation_version"] == EVALUATION_VERSION == 8
     assert result["validated"] is False
     assert result["log_loss_epsilon"] == LOG_LOSS_EPSILON == 1e-6
     return result["cohorts"][0]
