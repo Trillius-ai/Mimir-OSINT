@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 from .extra import parse_omie
 from .fetch import fetch, fetch_json
-from .market_assets import MARKET_ASSETS, MARKET_ASSET_SOURCES
+from .market_assets import MARKET_ASSET_SOURCES, MARKET_ASSETS
 from .source_health import retry_after
 
 WINDOW_DAYS = 365
