@@ -1,3 +1,4 @@
+"""Recolha principal de 30 em 30 minutos e índice de tensão."""
 import copy
 import json
 import logging
