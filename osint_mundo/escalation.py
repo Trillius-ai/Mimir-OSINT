@@ -629,6 +629,27 @@ def build_chains(events, now):
         scored = chain_score(rows, now)
         strikes = [e for e in rows if e["kind"] == "strike"]
         domains = sorted({d for e in rows for d in e.get("domains") or []})
+        # Fase 43: sequência agrupada por dia/tipo para UI. Relatos
+        # distintos do mesmo strike no mesmo dia (manchetes diferentes,
+        # Jaccard abaixo do dedupe) apareciam repetidos muitas vezes;
+        # agrupar conta eventos/relatos/dominios sem apagar o raw
+        # `sequence` auditável.
+        grouped = {}
+        for event in rows:
+            day = str(event["ts"])[:10]
+            key = (day, event["kind"])
+            bucket = grouped.setdefault(key, {
+                "date": day, "kind": event["kind"], "events_n": 0,
+                "reports_n": 0, "domains": set(), "titles": []})
+            bucket["events_n"] += 1
+            bucket["reports_n"] += event.get("reports", 1)
+            bucket["domains"].update(event.get("domains") or [])
+            if len(bucket["titles"]) < 3:
+                bucket["titles"].append(event["title"])
+        sequence_grouped = [
+            {**bucket, "domains": sorted(bucket["domains"]),
+             "domains_n": len(bucket["domains"])}
+            for _, bucket in sorted(grouped.items())]
         chains.append({
             "actor": actor, "target": target,
             "score": scored["score"], "raw_points": scored["raw_points"],
@@ -638,6 +659,7 @@ def build_chains(events, now):
             "sequence": [{"kind": e["kind"], "ts": e["ts"],
                           "title": e["title"], "reports": e.get("reports", 1),
                           "domains": e.get("domains") or []} for e in rows],
+            "sequence_grouped": sequence_grouped,
             "components": scored["components"],
             "events_n": len(rows),
             "precursors_n": len(rows) - len(strikes),

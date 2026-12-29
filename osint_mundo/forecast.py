@@ -108,6 +108,63 @@ def _feature_text(value):
     return value if isinstance(value, str) and value else None
 
 
+def forecast_lifecycle_status(forecast, now):
+    """Estado de ciclo de vida para UI/API (fase 43).
+
+    Só previsões com vencimento futuro, sem outcome e não
+    indeterminadas são activas. Expiradas à espera de evidência (graça
+    de 72 h), resolvidas sim/não e indeterminadas saem da lista
+    principal e ficam no arquivo auditável — nunca são apagadas, para
+    Brier/calibração continuarem reproduzíveis.
+    """
+    if not isinstance(forecast, dict):
+        return "archive"
+    if forecast.get("outcome") in (0, 1):
+        return "resolved_yes" if forecast["outcome"] == 1 else "resolved_no"
+    if forecast.get("indeterminate"):
+        return "indeterminate"
+    due = timestamp(forecast.get("resolve_at"))
+    if due is None or due <= now:
+        return "expired_pending_resolution"
+    return "active"
+
+
+def _lifecycle_summary(forecasts, now):
+    rows = []
+    for forecast in forecasts:
+        status = forecast_lifecycle_status(forecast, now)
+        forecast["lifecycle_status"] = status
+        forecast["topic"] = str(forecast.get("id", "")).split("-")[0]
+        rows.append((status, forecast))
+    active = [f for status, f in rows if status == "active"]
+    archive = [f for status, f in rows if status != "active"]
+    active_topics = sorted({f["topic"] for f in active if f["topic"]})
+    # Substituta devida: tópico conhecido sem nenhuma activa futura.
+    # Os candidatos diários já geram a substituta no ciclo seguinte (ou
+    # no mesmo dia, se ainda não emitida); aqui só se declara a falta,
+    # sem inventar probabilidade quando o candidato está bloqueado.
+    known_topics = sorted({f["topic"] for _, f in rows if f["topic"]})
+    replacement_due = [topic for topic in known_topics
+                       if topic not in active_topics]
+    next_resolution = min((f["resolve_at"] for f in active
+                           if f.get("resolve_at")), default=None)
+    return {
+        "version": 1,
+        "active_n": len(active),
+        "archive_n": len(archive),
+        "resolved_yes_n": sum(s == "resolved_yes" for s, _ in rows),
+        "resolved_no_n": sum(s == "resolved_no" for s, _ in rows),
+        "indeterminate_n": sum(s == "indeterminate" for s, _ in rows),
+        "expired_pending_n": sum(s == "expired_pending_resolution"
+                                 for s, _ in rows),
+        "active_topics": active_topics,
+        "replacement_due_topics": replacement_due,
+        "next_resolution_at": next_resolution,
+        "archive_preserved": True,
+        "alerts": False,
+    }
+
+
 # Fase 30: gate de degradação declarada para tensao7/composto7. Antes,
 # qualquer provisional (ex.: timeline GDELT stale com peso 0,25 e
 # cobertura 96,2%) bloqueava emissão e resolução indefinidamente:
@@ -639,6 +696,11 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
                 if prefix == "quota30" else
                 "no valid archived resolution observation within ±12h of deadline")
             f["resolution_quality"] = dict(quality_features)
+            f["resolution_evidence"] = {
+                "outcome": None, "method": "indeterminate_no_evidence_v1",
+                "reason": f["resolution_reason"],
+                "deadline": f.get("resolve_at"),
+                "observation_at": None, "lag_hours": None}
             continue
         f["outcome"] = outcome
         f["resolution_observation_at"] = observed.isoformat()
@@ -652,13 +714,37 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
                                     "news_share30": _feature(detail.get("news_share30")),
                                     "rss_share": _feature((state.get("rss_quota") or {}).get("share"))}
         f["resolved_at"] = now.isoformat()
+        f["resolution_evidence"] = {
+            "outcome": outcome, "method": f["resolution_method"],
+            "reason": None, "deadline": f.get("resolve_at"),
+            "observation_at": f["resolution_observation_at"],
+            "lag_hours": f["resolution_observation_lag_hours"]}
         f["brier"] = round((f["prob"] - f["outcome"]) ** 2, 4)
         f["brier_baseline"] = round((f["baseline"] - f["outcome"]) ** 2, 4)
+    # Fase 43: substitutas sem duplicar. Candidato emitido hoje para um
+    # tópico cuja emissão anterior já expirou/resolveu fica ligado a ela
+    # (replacement_for); tópicos sem activa ficam declarados em
+    # replacement_due_topics até o candidato diário emitir ou desbloquear.
+    for f in forecasts:
+        if not str(f.get("id", "")).endswith("-" + today):
+            continue
+        prefix = f["id"].split("-")[0]
+        previous = [x for x in forecasts if x is not f
+                    and str(x.get("id", "")).startswith(prefix + "-")
+                    and forecast_lifecycle_status(x, now) != "active"]
+        if previous:
+            latest = max(previous, key=lambda x: x.get("resolve_at") or "")
+            f["replacement_for"] = latest["id"]
     state["forecasts"] = forecasts[-400:]
+    state["forecast_lifecycle"] = _lifecycle_summary(
+        state["forecasts"], now)
     done = [f for f in forecasts if f["outcome"] is not None and finite(f.get("brier")) and finite(f.get("brier_baseline"))]
     state["forecast_score"] = {
         "scope": "legacy_mixed_recent_registry",
         "resolved": len(done), "open": sum(f["outcome"] is None and not f.get("indeterminate") for f in forecasts),
+        "active": state["forecast_lifecycle"]["active_n"],
+        "archive": state["forecast_lifecycle"]["archive_n"],
+        "expired_pending": state["forecast_lifecycle"]["expired_pending_n"],
         "indeterminate": sum(bool(f.get("indeterminate")) for f in forecasts),
         "brier": round(sum(f["brier"] for f in done) / len(done), 4) if done else None,
         "brier_baseline": round(sum(f["brier_baseline"] for f in done) / len(done), 4) if done else None}

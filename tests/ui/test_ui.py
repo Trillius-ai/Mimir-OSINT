@@ -706,7 +706,9 @@ def test_forecast_tab_denominators_and_next_resolutions(page_factory, nome):
     assert "24/24 abstêm-se" in fscore
     nxt = page.locator("#forecast-next").inner_text()
     assert "Próximas resoluções: 1 nas 24 h" in nxt
-    assert "3 em 7 dias" in nxt and "3 em aberto" in nxt
+    assert "3 em 7 dias" in nxt and "3 activas futuras" in nxt
+    assert "Activas futuras (3)" in page.locator("#forecast-active-title").inner_text()
+    assert "Arquivo resolvidas/indeterminadas (0)" in page.locator("#forecast-archive-title").inner_text()
     forecasts = page.locator("#forecasts").inner_text()
     assert "(+5 pp)" in forecasts and "(-10 pp)" in forecasts
     assert "24/24 coortes abstêm-se" in page.locator(
