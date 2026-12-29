@@ -691,6 +691,33 @@ def test_forecast_shadow_delta_only_when_shadow_descriptive(page_factory):
     assert not errors, errors
 
 
+@pytest.mark.parametrize("nome", list(VIEWPORTS))
+def test_forecast_tab_denominators_and_next_resolutions(page_factory, nome):
+    """Fase 38: denominadores, baseline vs modelo, abstain, proximas
+    resolucoes e escalada legiveis sem overflow em qualquer ecra."""
+    viewport, touch = VIEWPORTS[nome]
+    page, errors = page_factory(viewport, touch=touch)
+    page.click('button[data-tab="previsoes"]')
+    page.wait_for_timeout(350)
+    fscore = page.locator("#fscore").inner_text()
+    assert "35/90" in fscore and "indeterminadas 18" in fscore
+    assert "Brier legado misto modelo 0.3177 vs baseline 0.3014" in fscore
+    assert "pior" in fscore and "precisão não provada" in fscore
+    assert "24/24 abstêm-se" in fscore
+    nxt = page.locator("#forecast-next").inner_text()
+    assert "Próximas resoluções: 1 nas 24 h" in nxt
+    assert "3 em 7 dias" in nxt and "3 em aberto" in nxt
+    forecasts = page.locator("#forecasts").inner_text()
+    assert "(+5 pp)" in forecasts and "(-10 pp)" in forecasts
+    assert "24/24 coortes abstêm-se" in page.locator(
+        "#calibration-title").inner_text()
+    esc = page.locator("#escalation-status").inner_text()
+    assert "sem ligação 10" in esc and "cadeias 1" in esc
+    assert "bloqueadas 1" in esc and "abstain (faltam 30 janelas)" in esc
+    assert _overflow_x(page) <= 1
+    assert not errors, errors
+
+
 def _wait_for_offline_snapshot(page):
     for _ in range(50):
         state = page.evaluate("""async () => {
