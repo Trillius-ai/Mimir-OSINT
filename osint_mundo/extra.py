@@ -5,6 +5,7 @@ import time
 import urllib.request
 
 from .fetch import fetch, fetch_json
+from .market_assets import MARKET_ASSETS
 from .military import summarize_military
 from .operations import observe
 from .seismic import parse_catalog
@@ -283,11 +284,15 @@ def collect_extra(errors):
     # Histórico diário 1 ano para o gráfico passado + projeção 120 dias (Mercados).
     # Só de 6 em 6 horas: é dado diário, não precisa de mais.
     old_hist = state.get("market_history") or {}
-    if time.time() - old_hist.get("fetched", 0) > 6 * 3600 or "S&P 500" not in (old_hist.get("series") or {}):
-        series = {}
-        for symbol, name in [("CL=F", "Petróleo WTI"), ("NG=F", "Gás natural"),
-                             ("ZW=F", "Trigo"), ("^GSPC", "S&P 500"),
-                             ("^DJI", "Dow Jones"), ("^IXIC", "Nasdaq"), ("^VIX", "VIX")]:
+    old_series = old_hist.get("series") or {}
+    # Fase 44: os 10 activos do registo canonico; falta de qualquer um
+    # (ex.: Ouro/EUR-USD/Bitcoin, fora do grafico ate aqui) refresca ja,
+    # sem esperar 6 h, e falha parcial preserva a serie antiga.
+    if (time.time() - old_hist.get("fetched", 0) > 6 * 3600
+            or any(asset.name not in old_series for asset in MARKET_ASSETS)):
+        series = dict(old_series)
+        for asset in MARKET_ASSETS:
+            symbol, name = asset.symbol, asset.name
             try:
                 d = fetch_json("https://query1.finance.yahoo.com/v8/finance/chart/"
                                + urllib.request.quote(symbol) + "?range=1y&interval=1d", timeout=20)
@@ -296,9 +301,15 @@ def collect_extra(errors):
                 closes = (res.get("indicators", {}).get("quote") or [{}])[0].get("close") or []
                 pts = [[int(t), round(float(c), 4)] for t, c in zip(ts, closes) if c]
                 if len(pts) > 30:
-                    series[name] = pts[-260:]
+                    series[name] = pts[-366:]
             except Exception as e:
                 errors.append(f"Histórico {name}: {e}")
         if series:
-            out["market_history"] = {"fetched": time.time(), "series": series}
+            out["market_history"] = {
+                "fetched": time.time(), "series": series,
+                "coverage": {asset.name: len(series.get(asset.name) or [])
+                             for asset in MARKET_ASSETS},
+                "assets_n": len(MARKET_ASSETS),
+                "assets_present_n": sum(asset.name in series
+                                        for asset in MARKET_ASSETS)}
     return out

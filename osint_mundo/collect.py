@@ -29,6 +29,7 @@ from .impact_queue import refresh_impacts
 from .impact_summary import summarize
 from .intelligence import invalidate_intelligence
 from .local_risk import local_risk, local_risks
+from .market_assets import MARKET_ASSETS
 from .maturity_summary import schedule as schedule_maturity
 from .military import hot_baseline, military_points, stats_from_display
 from .notices import update_notices
@@ -132,9 +133,8 @@ def collect():
             eonet = dict(cached_eonet) or None  # idade visível; stale assinalado
             record_cache(state, "eonet", False, cached_eonet.get("fetched"), time.time())
     quotes = {}
-    for symbol, name in [("^GSPC", "S&P 500"), ("^DJI", "Dow Jones"), ("^IXIC", "Nasdaq"),
-                         ("CL=F", "Petróleo WTI"), ("GC=F", "Ouro"), ("EURUSD=X", "EUR/USD"),
-                         ("BTC-USD", "Bitcoin"), ("^VIX", "VIX"), ("NG=F", "Gás natural"), ("ZW=F", "Trigo")]:
+    for asset in MARKET_ASSETS:
+        symbol, name = asset.symbol, asset.name
         quotes[symbol] = None
         try:
             d = fetch_json("https://query1.finance.yahoo.com/v8/finance/chart/"

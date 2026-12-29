@@ -122,6 +122,12 @@ def test_importer_spacing_cache_resume_and_429_stop():
                                   sleep=sleeps.append, clock=lambda: 1000.0)
     state = importer.step(datetime(2026, 12, 29, tzinfo=timezone.utc),
                           max_requests=8)
+    # Fase 44: 10 activos de mercado; 8 pedidos nao chegam ao OMIE.
+    assert state["status"] == "running" and importer.requests == 8
+    importer = HistoricalImporter(state, fake_json, fake_text,
+                                  sleep=sleeps.append, clock=lambda: 1000.0)
+    state = importer.step(datetime(2026, 12, 29, tzinfo=timezone.utc),
+                          max_requests=8)
     assert state["status"] == "rate_limited" and state["retry_at"] == 1120.0
     assert sleeps and all(gap == 2.0 for gap in sleeps)
     assert state["sources"]["usgs_m6"]["status"] == "complete"

@@ -70,7 +70,7 @@ def test_summarize_log_loss_delta():
     assert summary["log_loss_delta"] < 0
 
 
-def test_importer_v2_wti_provenance_hash_usgs_revisions():
+def test_importer_v3_wti_provenance_hash_usgs_revisions():
     calls = []
 
     def fake_json(url, timeout=45):
@@ -95,11 +95,11 @@ def test_importer_v2_wti_provenance_hash_usgs_revisions():
     importer = HistoricalImporter({}, fake_json, fake_text,
                                   sleep=lambda _: None, clock=lambda: 1000.0)
     state = importer.step(datetime(2026, 12, 29, tzinfo=timezone.utc),
-                          max_requests=4)
+                          max_requests=8)  # fase44: WTI e o 5.o pedido
     assert any("CL%3DF" in url for url in calls)
     assert not any("BZ%3DF" in url for url in calls)
     wti = state["sources"]["markets_wti"]
-    assert wti["unit"] == "sessions" and wti["schema_version"] == 2
+    assert wti["unit"] == "sessions" and wti["schema_version"] == 3
     assert wti["provenance"]["url"].endswith("CL%3DF?range=1y&interval=1d")
     assert len(wti["provenance"]["dataset_hash"]) == 64
     usgs = state["sources"]["usgs_m6"]
@@ -127,4 +127,4 @@ def test_update_markets_aligned_metadata_and_logloss():
     assert cohort["summary"]["resolved"] > 0
     assert cohort["summary"]["log_loss"] is not None
     assert result["import_coverage"]["markets_wti"]["unit"] == "sessions"
-    assert result["version"] == 2 and not result["validated"]
+    assert result["version"] == 3 and not result["validated"]

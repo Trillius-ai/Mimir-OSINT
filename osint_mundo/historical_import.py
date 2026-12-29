@@ -12,16 +12,21 @@ import json
 import time
 from datetime import date, datetime, timedelta, timezone
 from urllib.error import HTTPError
+from urllib.parse import quote
 
 from .extra import parse_omie
 from .fetch import fetch, fetch_json
+from .market_assets import MARKET_ASSETS, MARKET_ASSET_SOURCES
 from .source_health import retry_after
 
 WINDOW_DAYS = 365
 REFRESH_AFTER_DAYS = 30
 REQUEST_GAP_SECONDS = 2.0
 MAX_REQUESTS_PER_STEP = 8
-SCHEMA_VERSION = 2  # fase 41: proveniencia/hash/sessoes/WTI/revisoes USGS
+SCHEMA_VERSION = 3  # fase 44: backfill dos 10 activos de mercado
+# Fontes v2 completas continuam validas na v3 (mesma janela/formato);
+# so os activos novos sao pedidos, sem refetch nem gasto de rate limit.
+COMPATIBLE_SCHEMA_VERSIONS = (2, 3)
 
 
 def _months(start, end):
@@ -119,7 +124,7 @@ class HistoricalImporter:
     def _done(self, source, window):
         item = (self.state.get("sources") or {}).get(source) or {}
         return (item.get("window") == window and item.get("status") == "complete"
-                and item.get("schema_version") == SCHEMA_VERSION)
+                and item.get("schema_version") in COMPATIBLE_SCHEMA_VERSIONS)
 
     def _store(self, source, window, daily, start, end, provenance,
                unit="calendar_days", events=None):
@@ -149,11 +154,15 @@ class HistoricalImporter:
             self.state = {"window": window, "sources": {}, "status": "running",
                           "schema_version": SCHEMA_VERSION}
         elif self.state.get("schema_version") != SCHEMA_VERSION:
-            # Fase 41: fontes completas v1 nao tem proveniencia/hash/
-            # revisoes nem WTI; reimportar espacado. OMIE preserva
-            # daily/cursor (linhas enriquecidas sem refetch em _omie).
+            # v1 nao tinha proveniencia/hash/revisoes: reimportar, OMIE
+            # preserva daily/cursor. v2->v3 (fase 44) so acrescenta os
+            # activos de mercado em falta: fontes completas ficam em
+            # cache, sem refetch (rate limit).
             sources = self.state.get("sources") or {}
-            keep = {k: v for k, v in sources.items() if k == "omie_pt"}
+            if self.state.get("schema_version") in COMPATIBLE_SCHEMA_VERSIONS:
+                keep = sources
+            else:
+                keep = {k: v for k, v in sources.items() if k == "omie_pt"}
             self.state = {**self.state, "sources": keep, "status": "running",
                           "schema_version": SCHEMA_VERSION,
                           "upgraded_from_schema": self.state.get("schema_version")}
@@ -161,13 +170,16 @@ class HistoricalImporter:
             self.state["status"] = "rate_limited_wait"
             return self.state
         self.state.pop("retry_at", None)
-        jobs = [
-            ("usgs_m6", lambda: self._usgs(start, end), "calendar_days"),
-            ("markets_spx", lambda: self._yahoo("%5EGSPC", start, end), "sessions"),
-            # WTI (CL=F), nao Brent: alinha com a pergunta live petroleo7.
-            ("markets_wti", lambda: self._yahoo("CL%3DF", start, end), "sessions"),
-            ("cisa_kev", lambda: self._kev(start, end), "calendar_days"),
-        ]
+        # Fase 44: todos os activos do grafico/live (10), nao so S&P/WTI.
+        # Maximo 8 pedidos/passo continua: o resto fica para o ciclo
+        # seguinte, com checkpoint das fontes concluidas.
+        jobs = [("usgs_m6", lambda: self._usgs(start, end), "calendar_days")]
+        jobs += [(asset.source,
+                  (lambda asset=asset: self._yahoo(
+                      quote(asset.symbol, safe=""), start, end)),
+                  asset.unit) for asset in MARKET_ASSETS]
+        jobs.append(("cisa_kev", lambda: self._kev(start, end),
+                     "calendar_days"))
         try:
             for source, job, unit in jobs:
                 if self.requests >= max_requests:
@@ -194,7 +206,7 @@ class HistoricalImporter:
             return self.state
         sources = self.state.get("sources") or {}
         complete = all((sources.get(s) or {}).get("status") == "complete"
-                       for s in ("usgs_m6", "markets_spx", "markets_wti",
+                       for s in ("usgs_m6", *MARKET_ASSET_SOURCES,
                                  "cisa_kev", "omie_pt"))
         self.state.update(status="complete" if complete else "running",
                           updated_at=now.isoformat(),

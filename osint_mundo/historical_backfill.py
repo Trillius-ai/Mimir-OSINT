@@ -16,7 +16,9 @@ import json
 import math
 from datetime import datetime, timedelta, timezone
 
-VERSION = 2  # fase 41: sessoes/log-loss/proveniencia/alinhamento
+from .market_assets import MARKET_ASSETS
+
+VERSION = 3  # fase 44: cobertura backfill dos 10 activos de mercado
 COHORT_KIND = "backfill_walk_forward"
 MIN_WINDOWS = 30
 MIN_EACH_OUTCOME = 5
@@ -605,6 +607,36 @@ def update_historical_backfill(state, now):
     if isinstance(reputation, dict):
         adjudications = reputation.get("adjudications") or []
     rating = source_rating_as_of(adjudications, now.isoformat())
+    # Fase 44: denominador explicito do stock market -- quantos dos 10
+    # activos do grafico/live tem backfill, com sessoes observadas vs
+    # esperadas por activo. Coortes so onde ha pergunta definida
+    # (drawdown7/petroleo7); os restantes sao cobertura, nao previsao.
+    market_assets = {}
+    for asset in MARKET_ASSETS:
+        item = imported_sources.get(asset.source) or {}
+        market_assets[asset.key] = {
+            "name": asset.name, "symbol": asset.symbol,
+            "source": asset.source, "unit": asset.unit,
+            "status": item.get("status") or "missing",
+            "observed_days": item.get("observed_days"),
+            "expected_days": item.get("expected_days"),
+            "coverage": item.get("coverage"),
+            "provenance": item.get("provenance"),
+            "cohort": {"spx": "drawdown7", "wti": "petroleo7"}.get(asset.key)}
+    market_backfill = {
+        "assets_n": len(MARKET_ASSETS),
+        "complete_n": sum(a["status"] == "complete"
+                          for a in market_assets.values()),
+        "missing": [a["name"] for a in market_assets.values()
+                    if a["status"] != "complete"],
+        "observed_total": sum(a["observed_days"] or 0
+                              for a in market_assets.values()),
+        "expected_total": sum(a["expected_days"] or 0
+                              for a in market_assets.values()),
+        "assets": market_assets,
+        "cohorts_defined": ["drawdown7", "petroleo7"],
+        "note": "cobertura ultimo ano por activo; coorte so com pergunta "
+                "definida, restantes nao geram previsao"}
     result = {
         "version": VERSION, "shadow": True, "validated": False,
         "cohort_kind": COHORT_KIND, "alerts": False,
@@ -619,6 +651,7 @@ def update_historical_backfill(state, now):
         "source_rating_as_of": rating,
         "feasibility": SOURCE_FEASIBILITY,
         "import_status": imported.get("status"),
+        "market_backfill": market_backfill,
         "import_coverage": {
             name: {"status": item.get("status"), "unit": item.get("unit"),
                    "schema_version": item.get("schema_version"),
