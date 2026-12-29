@@ -851,6 +851,10 @@ def test_mercados_range_temporal_e_projecao_opcional(page_factory, nome):
 
     # Fixture: 60 fechos reais diários. 1A mostra todos; 1M filtra por
     # timestamp (32 pontos inclusive), sem inventar nem pedir novos dados.
+    # Fase 44: selector cobre os 10 activos live/backfill.
+    options = page.locator("#essasset option").all_inner_texts()
+    assert len(options) == 10, options
+    assert {"Ouro", "EUR/USD", "Bitcoin"} <= set(options)
     assert page.locator('[data-ess-range="366"]').get_attribute(
         "aria-pressed") == "true"
     assert "60 fechos reais" in page.locator("#esschartinfo").inner_text()
