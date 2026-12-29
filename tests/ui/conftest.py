@@ -153,6 +153,14 @@ def _ui_state(now):
              "accuracy_shrunk": None, "wilson95": None,
              "adjudicated": {"resolved": 0},
              "flags": ["adjudicacoes_insuficientes"]}]}
+    st["historical_backfill"] = {
+        "version": 1, "shadow": True, "validated": False, "window_days": 180,
+        "denominators": {"resolved_n": 21, "indeterminate_n": 1,
+                         "adjudicated_resolved_n": 0},
+        "cohorts": {"sismo7": {"summary": {"resolved": 21, "positives": 18,
+                                           "negatives": 3, "indeterminate": 0,
+                                           "brier": 0.2, "baseline_brier": 0.21,
+                                           "verdict": "abstain"}}}}
     st["anomalies"] = [{"country": "Pakistan", "today": 58, "z": None},
                        {"country": "Ukraine", "today": 31, "z": 2.4}]
     st["signals"] = [{"name": "Petroleiros em Hormuz", "value": 12, "z": 0.5, "extra": ""},

@@ -22,6 +22,8 @@ from .extra import collect_extra
 from .fetch import fetch, fetch_json, friendly_error
 from .forecast import update_forecasts
 from .headline_sources import collect_headlines
+from .historical_backfill import update_historical_backfill
+from .historical_import import HistoricalImporter, import_due
 from .history import FORMULA_VERSION, append_history, build_entry
 from .impact_queue import refresh_impacts
 from .impact_summary import summarize
@@ -451,6 +453,8 @@ def collect():
         # Fase 39: cotacao de fontes em sombra; nao altera indice,
         # previsoes, escalada nem alertas, e nao exclui fonte nenhuma.
         update_source_rating(state, datetime.now(timezone.utc))
+        # Fase 40: backfill walk-forward sombra, coortes separadas.
+        update_historical_backfill(state, datetime.now(timezone.utc))
         state["analytical_notices"] = update_notices(state["history"], state.get("analytical_notices"))
         state["simulated_alerts"] = update_simulated_alerts(state, state.get("simulated_alerts"), datetime.now(timezone.utc).isoformat())
         state["updated"] = datetime.now(timezone.utc).isoformat()
@@ -533,6 +537,17 @@ def loop():
             backfill()  # gate interno: só refresca com janela >30 dias
         except Exception:
             logger.exception("Falha no backfill")
+        try:
+            # Fase 40: ultimo ano, max 8 pedidos/ciclo, espacados,
+            # checkpoint/resume e paragem em 429. Fetch fora do lock.
+            with lock:
+                checkpoint = copy.deepcopy(state.get("historical_import") or {})
+            if import_due(checkpoint, datetime.now(timezone.utc)):
+                checkpoint = HistoricalImporter(checkpoint).step()
+                with lock:
+                    state["historical_import"] = checkpoint
+        except Exception:
+            logger.exception("Falha no import historico")
         try:
             with observe("collector", "main") as operation:
                 operation.result = collect()
