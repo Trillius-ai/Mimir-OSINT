@@ -16,7 +16,7 @@ import json
 import math
 from datetime import datetime, timedelta, timezone
 
-VERSION = 1
+VERSION = 2  # fase 41: sessoes/log-loss/proveniencia/alinhamento
 COHORT_KIND = "backfill_walk_forward"
 MIN_WINDOWS = 30
 MIN_EACH_OUTCOME = 5
@@ -135,6 +135,17 @@ def _brier(rows, key):
     return round(sum((r[key] - r["outcome"]) ** 2 for r in rows) / len(rows), 4) if rows else None
 
 
+def _log_loss(rows, key):
+    if not rows:
+        return None
+    total = 0.0
+    for row in rows:
+        p = min(0.999, max(0.001, row[key]))
+        total += -(row["outcome"] * math.log(p)
+                   + (1 - row["outcome"]) * math.log(1 - p))
+    return round(total / len(rows), 4)
+
+
 def summarize(rows):
     resolved = [r for r in rows if r.get("outcome") in (0, 1)]
     positives = sum(r["outcome"] for r in resolved)
@@ -152,6 +163,14 @@ def summarize(rows):
         "positives": positives, "negatives": negatives,
         "brier": _brier(resolved, "prob"),
         "baseline_brier": _brier(resolved, "baseline"),
+        "log_loss": _log_loss(resolved, "prob"),
+        "baseline_log_loss": _log_loss(resolved, "baseline"),
+        "brier_delta": (round(_brier(resolved, "prob")
+                              - _brier(resolved, "baseline"), 4)
+                        if resolved else None),
+        "log_loss_delta": (round(_log_loss(resolved, "prob")
+                                 - _log_loss(resolved, "baseline"), 4)
+                           if resolved else None),
         "verdict": "abstain" if reasons else "descriptive_backfill_only",
         "abstain_reasons": reasons,
         "validated": False,
@@ -228,6 +247,7 @@ def daily_series_walk_forward(topic, daily, horizon_days, prob_fn,
                              row.get("value"),
                              dataset_version=row.get("dataset_version"),
                              provenance_url=row.get("provenance_url"),
+                             fetched_at=row.get("fetched_at"),
                              complete=row.get("complete"))
         if record:
             obs.append(record)
@@ -251,6 +271,97 @@ def daily_series_walk_forward(topic, daily, horizon_days, prob_fn,
         return result, available, None
 
     return walk_forward(topic, obs, issues, horizon_days, feature, outcome)
+
+
+def session_series_walk_forward(topic, sessions, horizon_sessions, prob_fn,
+                                outcome_fn, min_history_sessions=30):
+    """Walk-forward por sessoes de mercado (fase 41).
+
+    Emite no fecho da sessao i, resolve na sessao i+horizon (5 sessoes
+    ~ 7 dias de calendario), janelas nao sobrepostas em sessoes.
+    outcome_fn(future_values, history_values) -> outcome|None; menos
+    de horizon sessoes futuras, sessao incompleta ou buraco >10 dias
+    de calendario = indeterminado, nunca zero.
+    """
+    obs = []
+    for row in sessions:
+        record = observation(
+            topic, f"{row.get('date')}T00:00:00+00:00",
+            row.get("available_at") or f"{row.get('date')}T23:59:59+00:00",
+            row.get("value"), dataset_version=row.get("dataset_version"),
+            provenance_url=row.get("provenance_url"),
+            fetched_at=row.get("fetched_at"), complete=row.get("complete"))
+        if record:
+            obs.append(record)
+    obs.sort(key=lambda o: o["event_at"])
+    rows, index = [], 0
+    while index < len(obs):
+        history = obs[:index + 1]
+        issued = parse_ts(obs[index]["available_at"])
+        if len(history) < min_history_sessions:
+            index += 1
+            continue
+        built = prob_fn([o["value"] for o in history])
+        future = obs[index + 1:index + 1 + horizon_sessions]
+        deadline = (parse_ts(future[-1]["available_at"]) if future
+                    else issued + timedelta(days=7))
+        if built is None:
+            rows.append({"id": f"{topic}-bf-{obs[index]['event_at'][:10]}",
+                         "topic": topic, "cohort_kind": COHORT_KIND,
+                         "status": "blocked", "created": issued.isoformat(),
+                         "resolve_at": deadline.isoformat(), "outcome": None,
+                         "prob": None, "baseline": None, "features": {}})
+            index += horizon_sessions
+            continue
+        prob, baseline, features = built
+        gaps = [(parse_ts(b["event_at"]) - parse_ts(a["event_at"])).days
+                for a, b in zip([obs[index]] + future, future)]
+        if (len(future) < horizon_sessions
+                or any(o.get("complete") is False for o in future)
+                or any(gap > 10 for gap in gaps)):
+            outcome, reason = None, "incomplete_future_sessions"
+        else:
+            outcome = outcome_fn([o["value"] for o in future],
+                                 [o["value"] for o in history])
+            reason = None if outcome in (0, 1) else "indeterminate_coverage"
+            if outcome not in (0, 1):
+                outcome = None
+        rows.append({
+            "id": f"{topic}-bf-{obs[index]['event_at'][:10]}", "topic": topic,
+            "cohort_kind": COHORT_KIND, "status": "issued",
+            "created": issued.isoformat(), "resolve_at": deadline.isoformat(),
+            "horizon_sessions": horizon_sessions,
+            "horizon_calendar_days": (deadline - issued).days,
+            "prob": _clamp(prob), "baseline": _clamp(baseline),
+            "features": features, "outcome": outcome,
+            "resolution_available_at": (future[-1]["available_at"]
+                                        if outcome is not None else None),
+            "resolution_reason": reason,
+            "history_n": len(history),
+            "history_max_available_at": max(o["available_at"] for o in history),
+            "future_sessions_n": len(future)})
+        index += horizon_sessions
+    return {"topic": topic, "cohort_kind": COHORT_KIND, "rows": rows,
+            "summary": summarize([r for r in rows if r["status"] == "issued"])}
+
+
+def empirical_session_baseline(values, outcome_fn, horizon_sessions=5,
+                               prior=0.3, strength=10):
+    """Baseline empirica as-of: janelas passadas nao sobrepostas cuja
+    resolucao ja era conhecivel a emissao, Beta(prior, strength)."""
+    outcomes = []
+    index = 0
+    while index + horizon_sessions < len(values):
+        result = outcome_fn(values[index + 1:index + 1 + horizon_sessions],
+                            values[:index + 1])
+        if result in (0, 1):
+            outcomes.append(result)
+        index += horizon_sessions
+    baseline = (sum(outcomes) + prior * strength) / (len(outcomes) + strength)
+    return baseline, {"baseline_windows_n": len(outcomes),
+                      "baseline_windows_yes": sum(outcomes),
+                      "baseline_prior": prior, "baseline_strength": strength,
+                      "baseline_method": "empirical_nonoverlap_sessions_beta"}
 
 
 def source_rating_as_of(adjudications, cutoff):
@@ -329,7 +440,10 @@ def _complete_daily(backfill, field):
                      "available_at": day.date().isoformat() + "T23:59:59+00:00",
                      "complete": True,
                      "dataset_version": backfill.get("fetched_at"),
-                     "provenance_url": None})
+                     "provenance_url": ("https://earthquake.usgs.gov/fdsnws/event/1/query"
+                                        if field == "m6" else
+                                        "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"),
+                     "fetched_at": backfill.get("fetched_at")})
         day += timedelta(days=1)
     return rows
 
@@ -344,6 +458,37 @@ def _rate_probability(values):
             {"history_days": len(values), "history_events": sum(values),
              "recent30_events": sum(recent),
              "method": "poisson_rate_recent30_shrunk50"})
+
+
+COHORT_META = {
+    "sismo7": {
+        "question": "Pelo menos um sismo M6+ no mundo nos próximos 7 dias?",
+        "live_equivalent": "sismo7", "alignment": "same_question_different_model",
+        "model": "poisson_rate_recent30_shrunk50",
+        "baseline": "poisson_long_rate"},
+    "kev7": {
+        "question": "Pelo menos uma entrada CISA KEV nos próximos 7 dias?",
+        "live_equivalent": None, "alignment": "research_only_no_live_equivalent",
+        "model": "poisson_rate_recent30_shrunk50",
+        "baseline": "poisson_long_rate"},
+    "petroleo7": {
+        "question": "Petróleo WTI sobe mais de 3% em 5 sessões (~7 dias)?",
+        "live_equivalent": "petroleo7",
+        "alignment": "same_question_session_horizon",
+        "model": "volatility_shrunk50_to_empirical_baseline",
+        "baseline": "empirical_nonoverlap_sessions_beta"},
+    "drawdown7": {
+        "question": "Drawdown do S&P 500 (pico 6 meses) além de 15% em 5 sessões?",
+        "live_equivalent": "drawdown7",
+        "alignment": "partial_single_index_vs_live_average_indices",
+        "model": "volatility_shrunk50_to_empirical_baseline",
+        "baseline": "empirical_nonoverlap_sessions_beta"},
+    "energia7": {
+        "question": "Preço OMIE PT atinge 1,5x mediana 90d nos próximos 7 dias?",
+        "live_equivalent": None, "alignment": "research_only_no_live_equivalent",
+        "model": "recent30_vs_median90_shrunk",
+        "baseline": "fixed_prior_0.15_labelled"},
+}
 
 
 def update_historical_backfill(state, now):
@@ -364,39 +509,68 @@ def update_historical_backfill(state, now):
             lambda future, history=None: int(sum(future) > 0), min_history_days=30)
         cohorts[topic] = {"summary": result["summary"],
                           "rows": result["rows"][-30:],
-                          "daily_n": len(daily),
+                          "daily_n": len(daily), "unit": "calendar_days",
+                          **COHORT_META[topic],
                           "from": daily[0]["date"] if daily else None,
                           "to": daily[-1]["date"] if daily else None}
     imported = state.get("historical_import") if isinstance(state.get("historical_import"), dict) else {}
     imported_sources = imported.get("sources") or {}
     def imported_daily(source, field):
+        item = imported_sources.get(source) or {}
+        provenance = item.get("provenance") if isinstance(item.get("provenance"), dict) else {}
         rows = []
-        for row in (imported_sources.get(source) or {}).get("daily") or []:
+        for row in item.get("daily") or []:
             if isinstance(row, dict) and _finite(row.get(field)):
-                rows.append({"date": row.get("date"), "value": row[field],
-                             "available_at": str(row.get("date")) + "T23:59:59+00:00",
-                             "complete": row.get("complete", True)})
+                rows.append({
+                    "date": row.get("date"), "value": row[field],
+                    "available_at": row.get("available_at")
+                    or str(row.get("date")) + "T23:59:59+00:00",
+                    "complete": row.get("complete", True),
+                    "dataset_version": row.get("dataset_version")
+                    or provenance.get("dataset_version"),
+                    "provenance_url": row.get("provenance_url")
+                    or provenance.get("url"),
+                    "fetched_at": item.get("fetched_at")})
         return rows
-    def price_probability(values):
-        returns = [abs(values[i] / values[i-1] - 1) for i in range(1, len(values)) if values[i-1]]
-        vol = sum(returns[-30:]) / max(1, len(returns[-30:]))
-        baseline = 0.10
-        model = min(0.6, max(0.03, baseline + vol * 4))
-        return model, baseline, {"history_days": len(values), "mean_abs_return30": round(vol, 5),
-                                 "method": "volatility_shrunk_to_fixed_baseline"}
-    for topic, source, field, outcome in (
-            ("drawdown7", "markets_spx", "close",
-             lambda future, history: int(min(future) <= 0.97 * history[-1])),
-            ("petroleo7", "markets_oil", "close",
-             lambda future, history: int(max(future) >= 1.08 * history[-1]
-                                         or min(future) <= 0.92 * history[-1]))):
-        daily = imported_daily(source, field)
+    def oil_outcome(future, history):
+        # Live: WTI > +3% no vencimento (nao maximo intra-janela).
+        return int(future[-1] > 1.03 * history[-1])
+
+    def drawdown_outcome(future, history):
+        # Parcial: limiar live 15%, mas so S&P vs media de indices live.
+        peak = max(history[-126:] + future)
+        return int(peak > 0 and (peak - future[-1]) / peak > 0.15)
+
+    def price_probability(outcome, prior):
+        def build(values):
+            returns = [abs(values[i] / values[i - 1] - 1)
+                       for i in range(1, len(values)) if values[i - 1]]
+            vol = sum(returns[-30:]) / max(1, len(returns[-30:]))
+            baseline, base_features = empirical_session_baseline(
+                values, outcome, 5, prior=prior)
+            raw = min(0.6, max(0.03, baseline + vol * 4))
+            model = 0.5 * raw + 0.5 * baseline
+            return model, baseline, {
+                "history_sessions": len(values),
+                "mean_abs_return30": round(vol, 5),
+                "raw_probability": round(raw, 4),
+                "method": "volatility_shrunk50_to_empirical_baseline",
+                **base_features}
+        return build
+
+    for topic, source, outcome, prior in (
+            ("drawdown7", "markets_spx", drawdown_outcome, 0.2),
+            ("petroleo7", "markets_wti", oil_outcome, 0.3)):
+        daily = imported_daily(source, "close")
         if len(daily) >= 60:
-            result = daily_series_walk_forward(topic, daily, 7, price_probability,
-                                               outcome, min_history_days=30)
-            cohorts[topic] = {"summary": result["summary"], "rows": result["rows"][-30:],
-                              "daily_n": len(daily), "from": daily[0]["date"],
-                              "to": daily[-1]["date"]}
+            result = session_series_walk_forward(
+                topic, daily, 5, price_probability(outcome, prior), outcome,
+                min_history_sessions=30)
+            cohorts[topic] = {"summary": result["summary"],
+                              "rows": result["rows"][-30:],
+                              "daily_n": len(daily), "unit": "sessions",
+                              "horizon_sessions": 5, **COHORT_META[topic],
+                              "from": daily[0]["date"], "to": daily[-1]["date"]}
     energy = imported_daily("omie_pt", "pt_avg")
     if len(energy) >= 60:
         def energy_probability(values):
@@ -412,8 +586,9 @@ def update_historical_backfill(state, now):
             lambda future, history: int(max(future) >= 1.5 * sorted(history[-90:])[len(history[-90:])//2]),
             min_history_days=30)
         cohorts["energia7"] = {"summary": result["summary"], "rows": result["rows"][-30:],
-                               "daily_n": len(energy), "from": energy[0]["date"],
-                               "to": energy[-1]["date"]}
+                               "daily_n": len(energy), "unit": "calendar_days",
+                               **COHORT_META["energia7"],
+                               "from": energy[0]["date"], "to": energy[-1]["date"]}
     # Sismo/KEV preferem janela importada 365d quando completa.
     for topic, source, field in (("sismo7", "usgs_m6", "m6"), ("kev7", "cisa_kev", "kev")):
         daily = imported_daily(source, field)
@@ -422,8 +597,9 @@ def update_historical_backfill(state, now):
                                                lambda future, history=None: int(sum(future) > 0),
                                                min_history_days=30)
             cohorts[topic] = {"summary": result["summary"], "rows": result["rows"][-30:],
-                              "daily_n": len(daily), "from": daily[0]["date"],
-                              "to": daily[-1]["date"]}
+                              "daily_n": len(daily), "unit": "calendar_days",
+                              **COHORT_META[topic],
+                              "from": daily[0]["date"], "to": daily[-1]["date"]}
     adjudications = []
     reputation = state.get("source_reputation")
     if isinstance(reputation, dict):
@@ -436,18 +612,23 @@ def update_historical_backfill(state, now):
         "affects_escalation": False, "automatic_exclusion": False,
         "snapshot_fetched_at": backfill.get("fetched_at"),
         "window_days": backfill.get("window_days"),
-        "revision_caveat": "available_at=fim do dia; revisoes de catalogo "
-                           "posteriores nao reconstruidas do snapshot",
+        "revision_caveat": "USGS dia atrasado ate max(updated) actual; "
+                           "revisoes intermédias/merges/deletes e magnitude "
+                           "as-of nao reconstruidos; Yahoo snapshot actual",
         "cohorts": cohorts,
         "source_rating_as_of": rating,
         "feasibility": SOURCE_FEASIBILITY,
         "import_status": imported.get("status"),
-        "import_coverage": {name: {"status": item.get("status"),
-                                    "observed_days": item.get("observed_days"),
-                                    "expected_days": item.get("expected_days"),
-                                    "coverage": item.get("coverage"),
-                                    "missing_n": len(item.get("missing") or [])}
-                            for name, item in imported_sources.items()},
+        "import_coverage": {
+            name: {"status": item.get("status"), "unit": item.get("unit"),
+                   "schema_version": item.get("schema_version"),
+                   "observed_days": item.get("observed_days"),
+                   "expected_days": item.get("expected_days"),
+                   "coverage": item.get("coverage"),
+                   "missing_n": len(item.get("missing") or []),
+                   "events_n": len(item.get("events") or []),
+                   "provenance": item.get("provenance")}
+            for name, item in imported_sources.items()},
         "deferred_sources": {
             "gdelt_timeline": "breaker/orcamento existentes; nao contornado",
             "ucdp_candidate": "agregado actual retrospectivo; sem versoes as-of",
