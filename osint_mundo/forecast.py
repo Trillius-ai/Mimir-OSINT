@@ -40,6 +40,59 @@ def _clamp(p):
 # subconjunto shadow passar sozinho os limiares da fase 28.
 SHADOW_VERSION = 1
 
+# Fase 34: calibração empírica conservadora. Auditoria 2026-12-29:
+# drawdown7 prob média 0,444 com 0/7 positivos e petroleo7 0,440 com
+# 1/6, ambos piores que baseline em Brier/log-loss (amostras sobrepostas,
+# logo só sinal de sobreconfiança, não prova). A heurística crua passa a
+# encolher 50% para baseline empírica Beta: prior = baseline constante
+# histórica com força declarada + desfechos anteriores NÃO sobrepostos
+# já resolvidos à emissão. Sem desfechos, baseline=constante e o
+# shrinkage continua a reduzir variância da heurística.
+PRIOR_STRENGTH = 20.0
+PRIOR_STRENGTH_PAIS1 = 10.0
+SHRINKAGE_MODEL_WEIGHT = 0.5
+
+
+def _prior_outcomes(forecasts, prefix, now):
+    """Desfechos conhecidos à emissão, janelas não sobrepostas apenas."""
+    rows = []
+    for f in forecasts or []:
+        if not isinstance(f, dict) or not str(f.get("id", "")).startswith(prefix + "-"):
+            continue
+        start, end = timestamp(f.get("created")), timestamp(f.get("resolve_at"))
+        resolved = timestamp(f.get("resolved_at"))
+        if (start is None or end is None or end <= start or resolved is None
+                or resolved > now or f.get("outcome") not in (0, 1)
+                or type(f.get("outcome")) is not int):
+            continue
+        rows.append((start, end, f["outcome"]))
+    chosen, occupied_until = [], None
+    for start, end, outcome in sorted(rows):
+        if occupied_until is None or start >= occupied_until:
+            chosen.append(outcome)
+            occupied_until = end
+    return chosen
+
+
+def _calibrate(forecasts, prefix, raw_prob, prior_baseline, now):
+    if not finite(raw_prob) or not finite(prior_baseline):
+        return raw_prob, prior_baseline, {}
+    outcomes = _prior_outcomes(forecasts, prefix, now)
+    strength = PRIOR_STRENGTH_PAIS1 if prefix == "pais1" else PRIOR_STRENGTH
+    empirical = (sum(outcomes) + prior_baseline * strength) / (len(outcomes) + strength)
+    prob = _clamp(SHRINKAGE_MODEL_WEIGHT * raw_prob
+                  + (1 - SHRINKAGE_MODEL_WEIGHT) * empirical)
+    return prob, round(empirical, 4), {
+        "calibration_method": "beta_empirical_baseline_shrinkage_v1",
+        "raw_probability": raw_prob,
+        "prior_baseline_constant": prior_baseline,
+        "prior_strength": strength,
+        "prior_nonoverlap_n": len(outcomes),
+        "prior_nonoverlap_yes": sum(outcomes),
+        "empirical_baseline": round(empirical, 4),
+        "shrinkage_model_weight": SHRINKAGE_MODEL_WEIGHT,
+    }
+
 
 def _feature(value):
     """Valor exacto da emissão, ou None quando ausente/inválido.
@@ -232,7 +285,21 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
     for e in (war24 or []):
         if e.get("country"):
             by_country[e["country"]] = by_country.get(e["country"], 0) + 1
+    rssq_now = state.get("rss_quota") if isinstance(state.get("rss_quota"), dict) else {}
+    oil_now = (state.get("signal_series") or [{}])[-1].get("oil")
     series.append({"t": now.isoformat(), "index": None if provisional else index, "v": FORMULA_VERSION,
+                   # Fase 34: observação de resolução arquivada. index_observed
+                   # guarda o valor mesmo provisional; o gate de qualidade
+                   # decide na resolução. Ausência/stale relevante = None.
+                   "index_observed": _feature(index),
+                   "war24_events": _feature(detail.get("war24_events")) if "war" not in stale else None,
+                   "markets_drawdown": _feature(detail.get("markets_drawdown")) if "markets" not in stale else None,
+                   "oil": _feature(oil_now) if "markets" not in stale else None,
+                   "rss_share": _feature(rssq_now.get("share")) if rss_quota_fresh(rssq_now, now.timestamp()) else None,
+                   "rss_denominator": _feature(rssq_now.get("denominator")) if rss_quota_fresh(rssq_now, now.timestamp()) else None,
+                   "news_share30": _feature(detail.get("news_share30")) if quota_fresh() else None,
+                   "unavailable": sorted(quality.get("unavailable") or []),
+                   "degraded": quality.get("degraded") or {},
                    "coverage": quality.get("coverage"), "provisional": provisional,
                    "stale": sorted(stale),
                    "conflict": sum(1 for n in news if n.get("cat") == "Conflito") if "news" not in stale else None,
@@ -292,10 +359,25 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
     backfill = state.get("backfill") if isinstance(state.get("backfill"), dict) else {}
     bf = backfill.get("m6_per_day")
     rate = bf if finite(bf) and bf >= 0 else 0.35
+    poisson_prob = _clamp(1 - math.exp(-rate * 7))
+    # Fase 34: Poisson assume independência e sobrestima com clustering/
+    # réplicas. Produção 2026-12-29: 66 M6+/180d -> Poisson 92,3%, mas
+    # janelas empíricas não sobrepostas de 7d foram 21/25=84,0%.
+    # Baseline = taxa empírica Beta (prior Poisson, força 10 janelas);
+    # prob = shrinkage 50% Poisson->empírica. Sem daily, mantém Poisson.
+    daily_m6 = [d.get("m6") for d in (backfill.get("daily") or [])
+                if isinstance(d, dict) and finite(d.get("m6"))]
+    windows = [sum(daily_m6[i:i + 7]) > 0 for i in range(0, len(daily_m6) - 6, 7)]
+    if windows:
+        empirical = (sum(windows) + poisson_prob * 10) / (len(windows) + 10)
+        sismo_prob = _clamp(0.5 * poisson_prob + 0.5 * empirical)
+        sismo_baseline = round(empirical, 4)
+    else:
+        sismo_prob = sismo_baseline = poisson_prob
     candidates.append({
         "id": f"sismo7-{today}", "created": now.isoformat(), "horizon_days": 7,
         "question": "Pelo menos um sismo M6+ no mundo nos próximos 7 dias?",
-        "prob": _clamp(1 - math.exp(-rate * 7)), "baseline": _clamp(1 - math.exp(-rate * 7)),
+        "prob": sismo_prob, "baseline": sismo_baseline,
         "resolve_at": (now + timedelta(days=7)).isoformat(), "outcome": None,
         "watch_m6_from": now.isoformat(),
         "features": {"m6_per_day_rate": rate,
@@ -307,7 +389,14 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
                      "backfill_to": _feature_text(backfill.get("to")),
                      "backfill_window_days": _feature(backfill.get("window_days")),
                      "rate_denominator_days": _feature(backfill.get("window_days") or backfill.get("days")),
-                     "backfill_fetched_at": _feature_text(backfill.get("fetched_at"))}})
+                     "backfill_fetched_at": _feature_text(backfill.get("fetched_at")),
+                     "calibration_method": "empirical_7d_windows_beta_shrinkage_v1" if windows else "poisson_fallback_no_daily",
+                     "raw_probability": poisson_prob,
+                     "empirical_windows_n": len(windows),
+                     "empirical_windows_yes": sum(windows),
+                     "empirical_baseline": sismo_baseline if windows else None,
+                     "prior_strength": 10 if windows else None,
+                     "shrinkage_model_weight": 0.5 if windows else None}})
     # hot ausente: a fórmula histórica usa 0 (prob inalterada), mas a
     # feature crua fica None — ausência não é um zero medido.
     composite = state.get("composite") if isinstance(state.get("composite"), dict) else {}
@@ -391,6 +480,8 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
                      "rss_domains": _feature(rssq.get("domains")),
                      "rss_top_domain_share": _feature(rssq.get("top_domain_share")),
                      "rss_duplicate_copies": _feature(rssq.get("duplicate_copies")),
+                     "rss_near_duplicate_copies": _feature(rssq.get("near_duplicate_copies")),
+                     "rss_effective_denominator": _feature(rssq.get("effective_denominator")),
                      "rss_feeds_attempted": _feature(rssq.get("feeds_attempted")),
                      "rss_feeds_ok": _feature(rssq.get("feeds_ok")),
                      "rss_feeds_empty": _feature(rssq.get("feeds_empty")),
@@ -398,6 +489,16 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
                      "rss_fetched_at": _feature_text(rssq.get("fetched_at")),
                      "rss_method": _feature_text(rssq.get("method")),
                      "rise_threshold_pp": 5}})
+    # Fase 34: shrinkage empírico nas heurísticas (tensao7 já é ensemble
+    # prior/persistência; sismo7 calibrado por janelas acima).
+    for f in candidates:
+        prefix = f["id"].split("-")[0]
+        if prefix in ("tensao7", "sismo7") or f.get("prob") is None:
+            continue
+        prob, baseline, calibration = _calibrate(
+            forecasts, prefix, f["prob"], f["baseline"], now)
+        f["prob"], f["baseline"] = prob, baseline
+        f["features"].update(calibration)
     # Fase 30: features de qualidade/contexto em todos os candidatos,
     # sem entrar em nenhuma probabilidade.
     for f in candidates:
@@ -447,79 +548,112 @@ def update_forecasts(now, index, news, quakes, war24=None, quality=None, quake_c
                         "gdelt_weight": detail.get("gdelt_weight_factor")}}
     state["forecast_candidates"] = sorted(
         registry.values(), key=lambda c: (c.get("date") or "", c.get("id") or ""))[-800:]
-    # Resolução das previsões vencidas
+    # Resolução das previsões vencidas. Fase 34: a graça antiga de 2 h
+    # perdia desfechos por downtime/deploy/formula change (13/18
+    # indeterminadas em produção eram "resolution window missed").
+    # Agora cada ciclo arquiva a observação de resolução e uma previsão
+    # vencida resolve com a observação válida mais próxima do vencimento
+    # dentro de ±12 h, processável até 72 h depois. Sem observação
+    # válida nesse intervalo continua indeterminada: ausência nunca é
+    # zero nem desfecho inventado.
+    def archived_outcome(f, prefix, due):
+        rows = []
+        for row in series:
+            observed = timestamp(row.get("t"))
+            if observed is None or abs((observed - due).total_seconds()) > 12 * 3600:
+                continue
+            rows.append((abs((observed - due).total_seconds()), observed > due, observed, row))
+        for _, _, observed, row in sorted(rows, key=lambda x: (x[0], x[1])):
+            stale_row = set(row.get("stale") or [])
+            coverage = row.get("coverage")
+            coverage = 100 if coverage is None else coverage
+            if prefix in ("tensao7", "composto7"):
+                value = row.get("index_observed", row.get("index"))
+                if (row.get("v") != f.get("formula_version", FORMULA_VERSION)
+                        or not finite(value) or not finite(coverage) or coverage < 90
+                        or row.get("unavailable") or not stale_row <= {"news"}):
+                    continue
+                outcome = int(value > 50) if prefix == "tensao7" else None
+                if prefix == "composto7":
+                    if not finite(f.get("index_from")):
+                        return None, None, "missing index comparison baseline"
+                    outcome = int(value >= f["index_from"] + 10)
+            elif prefix == "petroleo7":
+                value = row.get("oil")
+                if "markets" in stale_row or not finite(value):
+                    continue
+                if not finite(f.get("oil_from")) or f["oil_from"] <= 0:
+                    return None, None, "missing or zero comparison baseline"
+                outcome = int(value > f["oil_from"] * 1.03)
+            elif prefix == "guerra7":
+                value = row.get("war24_events")
+                if "war" in stale_row or not finite(value):
+                    continue
+                if not finite(f.get("war_from")) or f["war_from"] <= 0:
+                    return None, None, "missing or zero comparison baseline"
+                outcome = int(value >= f["war_from"] * 1.2)
+            elif prefix == "drawdown7":
+                value = row.get("markets_drawdown")
+                if "markets" in stale_row or not finite(value):
+                    continue
+                outcome = int(value > 15)
+            elif prefix == "quotarss7":
+                value = row.get("rss_share")
+                if not finite(value):
+                    continue
+                if not finite(f.get("rss_share_from")):
+                    return None, None, "missing or zero comparison baseline"
+                outcome = int(value >= f["rss_share_from"] + 5)
+            elif prefix == "quota30":
+                value = row.get("news_share30")
+                if "news" in stale_row or not finite(value):
+                    continue
+                outcome = int(value > 14)
+            elif prefix == "pais1":
+                countries = row.get("countries")
+                if "war" in stale_row or not isinstance(countries, dict):
+                    continue
+                outcome = int(countries.get(f.get("country"), 0) > 0)
+            else:
+                continue
+            return outcome, observed, None
+        return None, None, None
+
     for f in forecasts:
         due = timestamp(f.get("resolve_at"))
-        if f["outcome"] is None and not f.get("indeterminate") and due is not None and now >= due:
-            prefix = f["id"].split("-")[0]
-            if now - due > timedelta(hours=2):
-                f["indeterminate"] = True
-                # Motivo explícito: suspensão/gate não é resolução falsa.
-                f["resolution_reason"] = (
-                    "quota30 retired: stale GDELT timeline, never resolved on RSS/old share"
-                    if prefix == "quota30" and not usable(prefix)
-                    else "degraded gate not met at resolution"
-                    if prefix in ("tensao7", "composto7") and not usable(prefix)
-                    else "resolution window missed")
-                f["resolution_quality"] = dict(quality_features)
-                continue
-            if prefix in ("tensao7", "composto7") and f.get("formula_version", FORMULA_VERSION) != FORMULA_VERSION:
-                f.update(indeterminate=True, resolution_reason="index formula changed")
-                continue
-            if prefix != "sismo7" and not usable(prefix):
-                continue  # wait for the missing source within the resolution window
-            if f["id"].startswith("tensao7"):
-                f["outcome"] = 1 if index > 50 else 0
-            elif f["id"].startswith("sismo7"):
-                outcome = seismic_outcome(f, series)
-                if outcome is None:
-                    # Later snapshots can fill gaps within the two-hour grace period.
-                    continue
-                f["outcome"] = outcome
-            elif f["id"].startswith("petroleo7"):
-                oil_now = (state.get("signal_series") or [{}])[-1].get("oil")
-                if not finite(oil_now) or not finite(f.get("oil_from")) or f["oil_from"] <= 0:
-                    f["indeterminate"] = True
-                    continue
-                f["outcome"] = int(oil_now > f["oil_from"] * 1.03)
-            elif f["id"].startswith("composto7"):
-                if not finite(f.get("index_from")) or not finite(index):
-                    f.update(indeterminate=True,
-                             resolution_reason="missing index comparison baseline")
-                    continue
-                f["outcome"] = 1 if index >= f["index_from"] + 10 else 0
-            elif f["id"].startswith("guerra7"):
-                cur = ((state.get("tension") or {}).get("detail") or {}).get("war24_events")
-                if not finite(cur) or not finite(f.get("war_from")) or f["war_from"] <= 0:
-                    f.update(indeterminate=True, resolution_reason="missing or zero comparison baseline")
-                    continue
-                f["outcome"] = int(cur >= f["war_from"] * 1.2)
-            elif f["id"].startswith("drawdown7"):
-                cur = detail.get("markets_drawdown")
-                if not finite(cur):
-                    continue
-                f["outcome"] = int(cur > 15)
-            elif f["id"].startswith("quota30"):
-                cur = detail.get("news_share30")
-                if not finite(cur):
-                    continue  # ausência nunca resolve como quota zero
-                f["outcome"] = 1 if cur > 14 else 0
-            elif f["id"].startswith("quotarss7"):
-                curq = state.get("rss_quota") if isinstance(state.get("rss_quota"), dict) else {}
-                cur = curq.get("share") if rss_quota_fresh(curq, now.timestamp()) else None
-                if not finite(cur) or not finite(f.get("rss_share_from")):
-                    continue
-                f["outcome"] = int(cur >= f["rss_share_from"] + 5)
-            elif f["id"].startswith("pais1"):
-                f["outcome"] = 1 if by_country.get(f.get("country"), 0) > 0 else 0
-            if f["outcome"] is not None:
-                f["resolution_quality"] = {**quality_features,
-                                            "index": _feature(index),
-                                            "news_share30": _feature(detail.get("news_share30")),
-                                            "rss_share": _feature((state.get("rss_quota") or {}).get("share"))}
-                f["resolved_at"] = now.isoformat()
-                f["brier"] = round((f["prob"] - f["outcome"]) ** 2, 4)
-                f["brier_baseline"] = round((f["baseline"] - f["outcome"]) ** 2, 4)
+        if f["outcome"] is not None or f.get("indeterminate") or due is None or now < due:
+            continue
+        prefix = f["id"].split("-")[0]
+        if prefix == "sismo7":
+            outcome = seismic_outcome(f, series)
+            observed = due if outcome is not None else None
+            reason = None
+        else:
+            outcome, observed, reason = archived_outcome(f, prefix, due)
+        if outcome is None:
+            if now <= due + timedelta(hours=72):
+                continue  # observação/evidência ainda pode chegar
+            f["indeterminate"] = True
+            f["resolution_reason"] = reason or (
+                "quota30 retired: no fresh GDELT timeline observation within ±12h of deadline"
+                if prefix == "quota30" else
+                "no valid archived resolution observation within ±12h of deadline")
+            f["resolution_quality"] = dict(quality_features)
+            continue
+        f["outcome"] = outcome
+        f["resolution_observation_at"] = observed.isoformat()
+        f["resolution_observation_lag_hours"] = round(
+            (observed - due).total_seconds() / 3600, 3)
+        f["resolution_method"] = (
+            "seismic_coverage_window_v1" if prefix == "sismo7"
+            else "archived_observation_nearest_deadline_v1")
+        f["resolution_quality"] = {**quality_features,
+                                    "index": _feature(index),
+                                    "news_share30": _feature(detail.get("news_share30")),
+                                    "rss_share": _feature((state.get("rss_quota") or {}).get("share"))}
+        f["resolved_at"] = now.isoformat()
+        f["brier"] = round((f["prob"] - f["outcome"]) ** 2, 4)
+        f["brier_baseline"] = round((f["baseline"] - f["outcome"]) ** 2, 4)
     state["forecasts"] = forecasts[-400:]
     done = [f for f in forecasts if f["outcome"] is not None and finite(f.get("brier")) and finite(f.get("brier_baseline"))]
     state["forecast_score"] = {

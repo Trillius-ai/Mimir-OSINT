@@ -88,8 +88,8 @@ def test_quotarss7_issues_with_ucdp_context_and_no_quota30(monkeypatch):
     issued = {f["id"].split("-")[0]: f for f in state["forecasts"]}
     assert "quota30" not in issued
     q = issued["quotarss7"]
-    assert q["prob"] == q["baseline"] == 0.3 and q["model_version"] == 1
-    assert model_version_for("quotarss7") == 1
+    assert q["prob"] == q["baseline"] == 0.3 and q["model_version"] == 2
+    assert model_version_for("quotarss7") == 2
     assert q["features"]["rss_denominator"] == 50 and q["features"]["rss_domains"] == 6
     assert q["features"]["ucdp_lag_days"] == 58 and q["features"]["ucdp_events_n"] == 1000
     # Resolução só com quota RSS fresca comparável (+5 pp).

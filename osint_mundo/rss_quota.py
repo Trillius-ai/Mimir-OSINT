@@ -5,6 +5,7 @@ antes do cap de exibição. Cópias exactas entre domínios contam uma vez no
 denominador e ficam registadas em duplicate_copies/domains. Sem amostra
 mínima, share=None (ausência nunca é zero).
 """
+import re
 from collections import Counter
 from datetime import datetime, timezone
 
@@ -33,6 +34,24 @@ def compute_rss_quota(rows, feeds_attempted, feeds_ok, feeds_empty, feeds_error,
         if row.get("cat") == "Conflito":
             conflict_domains[domain] += 1
     total = len(seen)
+    # Diagnóstico fase 34, sem mudar share/denominador v1: títulos quase
+    # iguais (Jaccard de tokens >=0,85) podem ser republicação/sindicação
+    # que a igualdade exacta não apanha. effective_denominator é só
+    # leitura de fiabilidade; quotarss7 continua definido sobre v1.
+    clusters = []
+    for key in seen:
+        tokens = {t for t in re.findall(r"[^\W_]+", key, flags=re.UNICODE) if len(t) >= 3}
+        if not tokens:
+            clusters.append(tokens)
+            continue
+        for cluster in clusters:
+            union = tokens | cluster
+            if union and len(tokens & cluster) / len(union) >= 0.85:
+                cluster |= tokens
+                break
+        else:
+            clusters.append(set(tokens))
+    near_duplicate_copies = total - len(clusters) if total else None
     conflict = sum(conflict_domains.values())
     sufficient = total >= MIN_DENOMINATOR and len(domains) >= MIN_DOMAINS
     return {
@@ -44,6 +63,9 @@ def compute_rss_quota(rows, feeds_attempted, feeds_ok, feeds_empty, feeds_error,
         "conflict_domain_counts": dict(sorted(conflict_domains.items())),
         "top_domain_share": round(max(domains.values()) / total, 3) if total else None,
         "duplicate_copies": duplicates,
+        "near_duplicate_copies": near_duplicate_copies,
+        "effective_denominator": len(clusters) if total else None,
+        "near_duplicate_method": "title_token_jaccard_ge_0.85_diagnostic_v1",
         "feeds_attempted": feeds_attempted, "feeds_ok": feeds_ok,
         "feeds_empty": feeds_empty, "feeds_error": feeds_error,
         "window_hours": 24, "min_denominator": MIN_DENOMINATOR,

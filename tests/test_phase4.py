@@ -72,6 +72,8 @@ class WindowTests(unittest.TestCase):
         f = issuance("tensao7", formula_version=1)
         with patch.object(forecast, "state", {"forecasts": [f]}):
             forecast.update_forecasts(END, 70, [], [], [], {"provisional": False})
+            self.assertFalse(f.get("indeterminate", False))  # fase34: espera observação arquivada
+            forecast.update_forecasts(END + timedelta(hours=73), 70, [], [], [], {"provisional": False})
         self.assertTrue(f["indeterminate"])
         self.assertIsNone(f["outcome"])
 
@@ -80,7 +82,7 @@ class WindowTests(unittest.TestCase):
         with patch.object(forecast, "state", {"forecasts": [f]}):
             forecast.update_forecasts(END, 50, [], [], [], {}, quake_complete=False)
             self.assertFalse(f.get("indeterminate", False))
-            forecast.update_forecasts(END + timedelta(hours=3), 50, [], [], [], {}, quake_complete=False)
+            forecast.update_forecasts(END + timedelta(hours=73), 50, [], [], [], {}, quake_complete=False)
         self.assertTrue(f["indeterminate"])
         self.assertIsNone(f["outcome"])
 
