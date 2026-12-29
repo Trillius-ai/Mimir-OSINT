@@ -135,6 +135,24 @@ def _ui_state(now):
                     "prob_7d_shadow": 0.02, "precursors_n": 0, "domains_n": 3,
                     "outcome_strike": True,
                     "sequence": [{"kind": "strike", "ts": iso(now)}]}]}
+    st["source_rating"] = {
+        "version": 1, "shadow": True, "automatic_exclusion": False,
+        "min_adjudicated": 20,
+        "denominators": {"registry_n": 12, "observed_n": 2,
+                         "headlines_n": 3, "clusters_n": 2,
+                         "adjudicated_sources_n": 0},
+        "states": {"insuficiente": 12},
+        "sources": [
+            {"domain": "bbc.com", "name": "BBC", "state": "insuficiente",
+             "headlines_n": 2, "cluster": "bbc", "primacy": "secondary",
+             "accuracy_shrunk": None, "wilson95": None,
+             "adjudicated": {"resolved": 0},
+             "flags": ["adjudicacoes_insuficientes"]},
+            {"domain": "rtp.pt", "name": "RTP", "state": "insuficiente",
+             "headlines_n": 1, "cluster": "rtp", "primacy": "secondary",
+             "accuracy_shrunk": None, "wilson95": None,
+             "adjudicated": {"resolved": 0},
+             "flags": ["adjudicacoes_insuficientes"]}]}
     st["anomalies"] = [{"country": "Pakistan", "today": 58, "z": None},
                        {"country": "Ukraine", "today": 31, "z": 2.4}]
     st["signals"] = [{"name": "Petroleiros em Hormuz", "value": 12, "z": 0.5, "extra": ""},
