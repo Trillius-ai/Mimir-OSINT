@@ -838,3 +838,48 @@ def test_pwa_503_serve_snapshot_marcado(page_factory, ui_server):
     assert result["header"] == "1"
     js_errors = [e for e in errors if "Failed to load resource" not in e]
     assert not js_errors, js_errors
+
+
+@pytest.mark.parametrize("nome", list(VIEWPORTS))
+def test_mercados_range_temporal_e_projecao_opcional(page_factory, nome):
+    viewport, touch = VIEWPORTS[nome]
+    page, errors = page_factory(viewport, touch=touch)
+    page.click('button[data-tab="mercados"]')
+    page.wait_for_timeout(350)
+
+    # Fixture: 60 fechos reais diários. 1A mostra todos; 1M filtra por
+    # timestamp (32 pontos inclusive), sem inventar nem pedir novos dados.
+    assert page.locator('[data-ess-range="366"]').get_attribute(
+        "aria-pressed") == "true"
+    assert "60 fechos reais" in page.locator("#esschartinfo").inner_text()
+    page.click('[data-ess-range="31"]')
+    assert page.locator('[data-ess-range="31"]').get_attribute(
+        "aria-pressed") == "true"
+    info_1m = page.locator("#esschartinfo").inner_text()
+    assert "1M" in info_1m and "32 fechos reais" in info_1m, info_1m
+    assert "120 dias" in info_1m
+
+    # Projecção é opcional e desaparece da legenda/info quando desligada.
+    page.uncheck("#essprojection")
+    info_sem = page.locator("#esschartinfo").inner_text()
+    assert "32 fechos reais" in info_sem and "120 dias" not in info_sem
+    assert "120" not in page.locator("#esschartlegend").inner_text()
+    page.check("#essprojection")
+    assert "120 dias" in page.locator("#esschartinfo").inner_text()
+
+    page.click('[data-ess-range="93"]')
+    assert "60 fechos reais" in page.locator("#esschartinfo").inner_text()
+    assert _canvas_painted(page, "#esschart") > 100
+    assert _overflow_x(page) <= 1, f"{nome}/mercados: overflow horizontal"
+    controls = page.evaluate("""() => {
+        const card = document.querySelector('#esschart').closest('.card');
+        const cr = card.getBoundingClientRect();
+        return [...card.querySelectorAll('.ess-controls button, .ess-controls select, .ess-controls input')]
+            .map(el => { const r = el.getBoundingClientRect();
+                         return {left: r.left, right: r.right, width: r.width,
+                                 cardLeft: cr.left, cardRight: cr.right}; });
+    }""")
+    assert controls and all(
+        c["width"] > 0 and c["left"] >= c["cardLeft"] - 1
+        and c["right"] <= c["cardRight"] + 1 for c in controls), controls
+    assert not errors, f"{nome}: erros de consola/JS: {errors}"

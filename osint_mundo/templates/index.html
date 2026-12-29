@@ -86,6 +86,14 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{padding:7px 0;border
 .filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .filters button{background:transparent;color:var(--mut);border:1px solid var(--line);border-radius:3px;padding:8px 14px;cursor:pointer;font:inherit;font-size:12.5px;min-height:40px;text-transform:uppercase;letter-spacing:1px}
 .filters button.on{background:rgba(0,255,136,.15);color:var(--acc);border-color:var(--acc)}
+.ess-controls{display:flex;gap:8px 12px;flex-wrap:wrap;align-items:center;margin:6px 0;min-width:0}
+.ess-controls label{display:inline-flex;gap:6px;align-items:center;min-width:0}
+.ess-range{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center}
+.ess-range button{background:transparent;color:var(--mut);border:1px solid var(--line);border-radius:3px;padding:7px 10px;cursor:pointer;font:inherit;font-size:12px;min-height:38px;min-width:42px}
+.ess-range button.on{background:rgba(0,255,136,.15);color:var(--acc);border-color:var(--acc)}
+.ess-projection{cursor:pointer;white-space:nowrap}
+.ess-projection input{width:18px;height:18px;accent-color:#00ff88}
+#esschartinfo{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}
 input[type=search]{width:100%;padding:12px 14px;border-radius:4px;border:1px solid var(--line);background:#02100a;color:var(--txt);font:inherit;font-size:15px;margin-bottom:12px}
 input[type=search]:focus{outline:1px solid var(--acc)}
 canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a;border:1px solid var(--line)}
@@ -396,13 +404,16 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <div class="card"><h2>Eletricidade doméstica // ofertas mais baratas</h2><ul id="offers-list"></ul>
 <p class="small">API Poupa Energia (ADENE), ofertas ativas avaliadas para tarifa simples, 4,6 kVA e 2.500 kWh/ano, sem impostos nem taxas. Estimativa para comparar, não é a fatura final.</p></div>
 <div class="card span2"><h2>Bens essenciais e índices // passado e valor potencial a 120 dias</h2>
-<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:6px 0">
+<div class="ess-controls">
 <label class="small">Bem <select id="essasset" onchange="drawEssChart()" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit">
 <option value="Petróleo WTI">Petróleo WTI</option><option value="Gás natural">Gás natural</option><option value="Trigo">Trigo</option><option value="S&P 500">S&P 500</option><option value="Dow Jones">Dow Jones</option><option value="Nasdaq">Nasdaq</option><option value="VIX">VIX</option></select></label>
+<span class="ess-range" role="group" aria-label="Intervalo temporal do gráfico">
+<button type="button" data-ess-range="31" aria-pressed="false" onclick="setEssRange(31)">1M</button><button type="button" data-ess-range="93" aria-pressed="false" onclick="setEssRange(93)">3M</button><button type="button" data-ess-range="186" aria-pressed="false" onclick="setEssRange(186)">6M</button><button type="button" class="on" data-ess-range="366" aria-pressed="true" onclick="setEssRange(366)">1A</button></span>
+<label class="small ess-projection"><input type="checkbox" id="essprojection" checked onchange="drawEssChart()"> Projeção 120 dias</label>
 <span class="small" id="esschartinfo"></span></div>
-<canvas id="esschart" width="1600" height="520" style="width:100%;height:auto"></canvas>
-<div class="legend"><span style="color:#00ff88">—</span> passado (1 ano, fechos diários Yahoo) · <span style="color:#ffd700">- -</span> trajetória central a 120 dias · banda = intervalo provável (±1 desvio da volatilidade histórica)</div>
-<p class="small">Projeção estatística, não previsão: deriva e volatilidade dos retornos diários do último ano, projetadas 120 dias. Serve para ver a ordem de grandeza e a incerteza, não para decidir compras.</p></div>
+<canvas id="esschart" width="1600" height="520" style="width:100%;height:auto" role="img" aria-label="Gráfico temporal de mercados"></canvas>
+<div class="legend" id="esschartlegend"><span style="color:#00ff88">—</span> passado (1 ano, fechos diários Yahoo) · <span style="color:#ffd700">- -</span> trajetória central a 120 dias · banda = intervalo provável (±1 desvio da volatilidade histórica)</div>
+<p class="small">Intervalo filtra os fechos diários reais já recolhidos (máx. 1 ano); não cria pontos. Projeção estatística opcional, não previsão: deriva e volatilidade dos retornos diários do último ano disponível, projetadas 120 dias. Serve para ver a ordem de grandeza e a incerteza, não para decidir compras.</p></div>
 <div class="card span2"><h2>Mercados de previsão // Polymarket geopolítica</h2><ul id="polymarket"></ul>
 <p class="small">Probabilidade implícita do mercado, ordenado por volume de 24 h. Só mercados com probabilidade entre 1% e 99%.</p></div></div>
 </section>
@@ -857,11 +868,11 @@ const I18N={'Visão geral':'Overview','Manchetes':'Headlines','Desastres':'Disas
 'Eventos estruturados GDELT com ator armado, sem manchetes. A codificação é ruidosa: vale o agregado por país.':'Structured GDELT events with an armed actor, no headlines. Coding is noisy: trust the country aggregate.',
 'Eletricidade OMIE Portugal, índice de preços alimentares FAO e movimentos de petróleo, gás e trigo. Entra no índice global como Bens essenciais (máx. 10) e no risco local.':'OMIE Portugal electricity, FAO food price index and oil, gas and wheat movements. Feeds the global index as Essentials (max 10) and local risk.',
 'API Poupa Energia (ADENE), ofertas ativas avaliadas para tarifa simples, 4,6 kVA e 2.500 kWh/ano, sem impostos nem taxas. Estimativa para comparar, não é a fatura final.':'Poupa Energia API (ADENE), active offers assessed for a simple tariff, 4.6 kVA and 2,500 kWh/year, excluding taxes and fees. Comparison estimate, not the final bill.',
-'Bem':'Asset','Petróleo WTI':'WTI oil','Gás natural':'Natural gas','Trigo':'Wheat',
+'Bem':'Asset','Petróleo WTI':'WTI oil','Gás natural':'Natural gas','Trigo':'Wheat','Projeção 120 dias':'120-day projection',
 'passado (1 ano, fechos diários Yahoo)':'past (1 year, Yahoo daily closes)',
 'trajetória central a 120 dias':'central 120-day trajectory',
 'banda = intervalo provável (±1 desvio da volatilidade histórica)':'band = likely range (±1 historical volatility deviation)',
-'Projeção estatística, não previsão: deriva e volatilidade dos retornos diários do último ano, projetadas 120 dias. Serve para ver a ordem de grandeza e a incerteza, não para decidir compras.':'Statistical projection, not a forecast: drift and volatility of daily returns over the last year, projected 120 days. For scale and uncertainty, not buying decisions.',
+'Intervalo filtra os fechos diários reais já recolhidos (máx. 1 ano); não cria pontos. Projeção estatística opcional, não previsão: deriva e volatilidade dos retornos diários do último ano disponível, projetadas 120 dias. Serve para ver a ordem de grandeza e a incerteza, não para decidir compras.':'Range filters real daily closes already collected (max. 1 year); it creates no points. Optional statistical projection, not a forecast: drift and volatility of daily returns over the last available year, projected 120 days. For scale and uncertainty, not buying decisions.',
 'Probabilidade implícita do mercado, ordenado por volume de 24 h. Só mercados com probabilidade entre 1% e 99%.':'Market-implied probability, sorted by 24 h volume. Only markets between 1% and 99%.',
 'Pressão ciber // índice (máx. 10)':'Cyber pressure // index (max 10)',
 'KEV: exploração ativa confirmada, novos 7 dias contra mediana semanal de 90 dias — semana normal vale ~1 de 2 pontos, sem saturação do top-10.':'KEV: confirmed active exploitation, new 7 days vs 90-day weekly median — a normal week is worth ~1 of 2 points, no top-10 saturation.',
@@ -1077,50 +1088,88 @@ function fitCanvas(cv){
  if(Math.abs(cv.width-W)>4||Math.abs(cv.height-H)>4){cv.width=W;cv.height=H;}
 }
 
-// Gráfico bens essenciais: passado 1 ano + projeção estatística 120 dias
+// Gráfico bens essenciais: intervalo real 1M/3M/6M/1A + projeção opcional 120 dias
+let ESS_RANGE_DAYS=366;
+function setEssRange(days){
+ ESS_RANGE_DAYS=days;
+ document.querySelectorAll('[data-ess-range]').forEach(btn=>{
+  const on=Number(btn.dataset.essRange)===days;
+  btn.classList.toggle('on',on);btn.setAttribute('aria-pressed',String(on));
+ });
+ drawEssChart();
+}
 function drawEssChart(){
  const cv=document.getElementById('esschart'); if(!cv||!DATA)return;
  fitCanvas(cv);
  const name=document.getElementById('essasset').value;
- const pts=((DATA.market_history||{}).series||{})[name]||[];
+ const allPts=(((DATA.market_history||{}).series||{})[name]||[])
+  .filter(p=>Array.isArray(p)&&Number.isFinite(Number(p[0]))&&Number.isFinite(Number(p[1]))&&Number(p[1])>0)
+  .map(p=>[Number(p[0]),Number(p[1])]).sort((a,b)=>a[0]-b[0]);
  const info=document.getElementById('esschartinfo');
+ const legend=document.getElementById('esschartlegend');
+ const showProjection=document.getElementById('essprojection')?.checked!==false;
  const ctx=cv.getContext('2d'),W=cv.width,H=cv.height,pad={l:Math.max(56,W*.055),r:24,t:18,b:Math.max(30,H*.11)};
  ctx.fillStyle='#010a05';ctx.fillRect(0,0,W,H);
- if(pts.length<30){info.textContent=L('A recolher histórico…','Collecting history…');return;}
+ if(allPts.length<2){info.textContent=L('A recolher histórico…','Collecting history…');return;}
+ const lastTs=allPts[allPts.length-1][0];
+ const cutoff=lastTs-ESS_RANGE_DAYS*86400;
+ let pts=allPts.filter(p=>p[0]>=cutoff);
+ if(pts.length<2)pts=allPts.slice(-2);
  const closes=pts.map(p=>p[1]),last=closes[closes.length-1];
- const rets=[];for(let i=1;i<closes.length;i++)rets.push(Math.log(closes[i]/closes[i-1]));
- const mu=rets.reduce((a,b)=>a+b,0)/rets.length;
- const sigma=Math.sqrt(rets.reduce((a,b)=>a+(b-mu)*(b-mu),0)/rets.length);
- const HZ=120,proj=[],up=[],dn=[];
- for(let t=0;t<=HZ;t++){const m=last*Math.exp((mu-sigma*sigma/2)*t),b=sigma*Math.sqrt(t);
-  proj.push(m);up.push(m*Math.exp(b));dn.push(m*Math.exp(-b));}
- const all=closes.concat(up,dn);let lo=Math.min(...all),hi=Math.max(...all);
+ const rangeLabel=ESS_RANGE_DAYS===31?'1M':ESS_RANGE_DAYS===93?'3M':ESS_RANGE_DAYS===186?'6M':'1A';
+ // A projecção mantém a metodologia anterior: estatísticas de todo o ano
+ // real disponível, mesmo quando a vista está reduzida a 1M/3M/6M.
+ const HZ=showProjection?120:0,proj=[],up=[],dn=[];
+ if(showProjection&&allPts.length>=30){
+  const full=allPts.map(p=>p[1]),rets=[];
+  for(let i=1;i<full.length;i++)rets.push(Math.log(full[i]/full[i-1]));
+  const mu=rets.reduce((a,b)=>a+b,0)/rets.length;
+  const sigma=Math.sqrt(rets.reduce((a,b)=>a+(b-mu)*(b-mu),0)/rets.length);
+  for(let t=0;t<=HZ;t++){const m=last*Math.exp((mu-sigma*sigma/2)*t),b=sigma*Math.sqrt(t);
+   proj.push(m);up.push(m*Math.exp(b));dn.push(m*Math.exp(-b));}
+ }
+ const hasProjection=proj.length===HZ+1&&HZ>0;
+ const all=closes.concat(hasProjection?up.concat(dn):[]);
+ let lo=Math.min(...all),hi=Math.max(...all);
  const span=(hi-lo)||1;lo-=span*.05;hi+=span*.05;
- const n=closes.length+HZ;
- const X=i=>pad.l+(W-pad.l-pad.r)*i/(n-1), Y=v=>pad.t+(H-pad.t-pad.b)*(1-(v-lo)/(hi-lo));
+ const n=closes.length+(hasProjection?HZ:0);
+ const X=i=>pad.l+(W-pad.l-pad.r)*(n===1?0:i/(n-1)), Y=v=>pad.t+(H-pad.t-pad.b)*(1-(v-lo)/(hi-lo));
  ctx.strokeStyle='rgba(0,255,136,.15)';ctx.fillStyle='#7fae94';ctx.font=Math.max(13,Math.round(H*.045))+'px monospace';
  for(let g=0;g<=4;g++){const v=lo+(hi-lo)*g/4,y=Y(v);
   ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(W-pad.r,y);ctx.stroke();
   ctx.fillText(v>=100?v.toFixed(0):v.toFixed(2),8,y+6);}
- const fmt=t=>new Date(t*1000).toLocaleDateString(LOC(),{month:'short',year:'2-digit'});
- ctx.fillText(fmt(pts[0][0]),pad.l,H-8);
- ctx.fillText(L('hoje','today'),X(closes.length-1)-20,H-8);
- ctx.fillText(L('+120 dias','+120 days'),W-pad.r-110,H-8);
- // banda
- ctx.fillStyle='rgba(255,215,0,.13)';ctx.beginPath();
- up.forEach((v,t)=>{const x=X(closes.length-1+t);t?ctx.lineTo(x,Y(v)):ctx.moveTo(x,Y(v));});
- for(let t=HZ;t>=0;t--)ctx.lineTo(X(closes.length-1+t),Y(dn[t]));
- ctx.closePath();ctx.fill();
- // passado
+ const fmtDate=t=>new Date(t*1000).toLocaleDateString(LOC(),{month:'short',year:'2-digit'});
+ ctx.fillText(fmtDate(pts[0][0]),pad.l,H-8);
+ const todayX=X(closes.length-1);
+ ctx.fillText(L('hoje','today'),Math.max(pad.l,Math.min(W-pad.r-48,todayX-20)),H-8);
+ if(hasProjection)ctx.fillText(L('+120 dias','+120 days'),W-pad.r-110,H-8);
+ if(hasProjection){
+  ctx.fillStyle='rgba(255,215,0,.13)';ctx.beginPath();
+  up.forEach((v,t)=>{const x=X(closes.length-1+t);t?ctx.lineTo(x,Y(v)):ctx.moveTo(x,Y(v));});
+  for(let t=HZ;t>=0;t--)ctx.lineTo(X(closes.length-1+t),Y(dn[t]));
+  ctx.closePath();ctx.fill();
+ }
  ctx.strokeStyle='#00ff88';ctx.lineWidth=2.5;ctx.shadowColor='#00ff88';ctx.shadowBlur=6;ctx.beginPath();
  closes.forEach((v,i)=>i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v)));ctx.stroke();
- // projeção central
- ctx.strokeStyle='#ffd700';ctx.shadowColor='#ffd700';ctx.setLineDash([10,8]);ctx.beginPath();
- proj.forEach((v,t)=>{const x=X(closes.length-1+t);t?ctx.lineTo(x,Y(v)):ctx.moveTo(x,Y(v));});ctx.stroke();
- ctx.setLineDash([]);ctx.shadowBlur=0;
+ if(hasProjection){
+  ctx.strokeStyle='#ffd700';ctx.shadowColor='#ffd700';ctx.setLineDash([10,8]);ctx.beginPath();
+  proj.forEach((v,t)=>{const x=X(closes.length-1+t);t?ctx.lineTo(x,Y(v)):ctx.moveTo(x,Y(v));});ctx.stroke();
+  ctx.setLineDash([]);
+ }
+ ctx.shadowBlur=0;
  const pct=v=>(v>=0?'+':'')+v.toFixed(1)+'%';
- const past=(last/closes[0]-1)*100,cent=(proj[HZ]/last-1)*100;
- info.innerHTML=`<b>${esc(tr(name))}</b> ${L('último fecho diário','last daily close')} <b>${fmt(last)}</b> · ${L('1 ano','1 year')} ${pct(past)} · ${L('a 120 dias: central','in 120 days: central')} <b>${proj[HZ].toLocaleString(LOC(),{maximumFractionDigits:2})}</b> (${pct(cent)}), ${L('provável entre','likely between')} ${dn[HZ].toLocaleString(LOC(),{maximumFractionDigits:2})} ${L('e','and')} ${up[HZ].toLocaleString(LOC(),{maximumFractionDigits:2})}`;
+ const past=(last/closes[0]-1)*100;
+ const pointsLabel=`${pts.length} ${L('fechos reais','real closes')}`;
+ let projectionText='';
+ if(hasProjection){
+  const cent=(proj[HZ]/last-1)*100;
+  projectionText=` · ${L('a 120 dias: central','in 120 days: central')} <b>${proj[HZ].toLocaleString(LOC(),{maximumFractionDigits:2})}</b> (${pct(cent)}), ${L('provável entre','likely between')} ${dn[HZ].toLocaleString(LOC(),{maximumFractionDigits:2})} ${L('e','and')} ${up[HZ].toLocaleString(LOC(),{maximumFractionDigits:2})}`;
+ }else if(showProjection){
+  projectionText=` · ${L('projecção indisponível: histórico insuficiente','projection unavailable: insufficient history')}`;
+ }
+ info.innerHTML=`<b>${esc(tr(name))}</b> ${rangeLabel} · ${pointsLabel} · ${L('último fecho diário','last daily close')} <b>${fmt(last)}</b> · ${rangeLabel} ${pct(past)}${projectionText}`;
+ if(legend)legend.innerHTML=`<span style="color:#00ff88">—</span> ${L('passado','past')} (${rangeLabel}, ${pointsLabel}, ${L('fechos diários Yahoo','Yahoo daily closes')})`+(hasProjection?` · <span style="color:#ffd700">- -</span> ${L('trajetória central a 120 dias','central 120-day trajectory')} · ${L('banda = intervalo provável (±1 desvio da volatilidade histórica de 1 ano)','band = likely range (±1 deviation from 1-year historical volatility)')}`:'');
+ cv.setAttribute('aria-label',`${tr(name)} ${rangeLabel}: ${pts.length} ${L('fechos reais','real closes')}${hasProjection?L(', com projecção estatística de 120 dias',', with 120-day statistical projection'):''}`);
 }
 
 // modo sentinela: roda separadores
