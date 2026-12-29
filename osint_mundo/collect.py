@@ -16,6 +16,7 @@ from .credibility import score_news
 from .cyber import collect_cyber_panel, cyber_points, kev_stats
 from .eonet import API as EONET_API
 from .eonet import disaster_points, parse_catalogue, shadow_score
+from .escalation import update_escalation
 from .evidence import archive_cycle
 from .extra import collect_extra
 from .fetch import fetch, fetch_json, friendly_error
@@ -444,6 +445,8 @@ def collect():
         # Fase 32: hipóteses sombra (sem execução/alertas) a partir de
         # sinais já medidos neste ciclo; ausência bloqueia, nunca zero.
         update_opportunities(state, datetime.now(timezone.utc))
+        # Fase 36: cadeia actor->alvo em sombra, sem alertas nem indice.
+        update_escalation(state, datetime.now(timezone.utc))
         state["analytical_notices"] = update_notices(state["history"], state.get("analytical_notices"))
         state["simulated_alerts"] = update_simulated_alerts(state, state.get("simulated_alerts"), datetime.now(timezone.utc).isoformat())
         state["updated"] = datetime.now(timezone.utc).isoformat()
