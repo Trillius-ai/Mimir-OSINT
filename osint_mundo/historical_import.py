@@ -7,6 +7,8 @@ Sem registo, sem contornar breaker GDELT: conflito/manchetes usam
 cobertura ja recolhida e declaram o denominador real.
 """
 import calendar
+import hashlib
+import json
 import time
 from datetime import date, datetime, timedelta, timezone
 from urllib.error import HTTPError
@@ -19,6 +21,7 @@ WINDOW_DAYS = 365
 REFRESH_AFTER_DAYS = 30
 REQUEST_GAP_SECONDS = 2.0
 MAX_REQUESTS_PER_STEP = 8
+SCHEMA_VERSION = 2  # fase 41: proveniencia/hash/sessoes/WTI/revisoes USGS
 
 
 def _months(start, end):
@@ -29,17 +32,46 @@ def _months(start, end):
         day = last + timedelta(days=1)
 
 
-def coverage(daily, start, end):
-    """Denominador por mes: dias esperados vs observados na janela."""
+def coverage(daily, start, end, unit="calendar_days"):
+    """Denominador por mes recortado a [start,end].
+
+    unit=sessions: esperado = dias uteis (seg-sex) recortados; feriados
+    de mercado nao sao conhecidos sem calendario oficial, por isso
+    complete fica None (desconhecido), nunca falso por feriado.
+    """
     observed = {r.get("date") for r in daily or [] if isinstance(r, dict)}
     rows = []
     for first, last in _months(start, end):
-        expected = (last - first).days + 1
-        got = sum((first + timedelta(days=i)).isoformat() in observed
-                  for i in range(expected))
-        rows.append({"month": first.strftime("%Y-%m"), "expected_days": expected,
-                     "observed_days": got, "complete": got == expected})
+        first, last = max(first, start), min(last, end)
+        days = [first + timedelta(days=i)
+                for i in range((last - first).days + 1)]
+        if unit == "sessions":
+            expected = sum(d.weekday() < 5 for d in days)
+            got = sum(d.isoformat() in observed for d in days)
+            rows.append({"month": first.strftime("%Y-%m"), "unit": unit,
+                         "expected_days": expected, "expected_weekdays": expected,
+                         "observed_days": got, "observed_sessions": got,
+                         "complete": None,
+                         "complete_basis": "holidays_unknown"})
+        else:
+            expected = len(days)
+            got = sum(d.isoformat() in observed for d in days)
+            rows.append({"month": first.strftime("%Y-%m"), "unit": unit,
+                         "expected_days": expected, "observed_days": got,
+                         "complete": got == expected})
     return rows
+
+
+def _hash(payload):
+    return hashlib.sha256(json.dumps(
+        payload, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _expected(start, end, unit):
+    if unit != "sessions":
+        return (end - start).days + 1
+    return sum((start + timedelta(days=i)).weekday() < 5
+               for i in range((end - start).days + 1))
 
 
 def _daily_counts(events, start, end, field):
@@ -62,7 +94,9 @@ def _yahoo_daily(payload, start, end):
         day = datetime.fromtimestamp(ts, timezone.utc).date()
         if start <= day <= end:
             rows.append({"date": day.isoformat(), "close": close,
-                         "complete": True})
+                         "complete": True,
+                         "available_at": day.isoformat() + "T23:59:59+00:00",
+                         "available_at_basis": "session_close_conservative_eod"})
     return rows
 
 
@@ -84,17 +118,26 @@ class HistoricalImporter:
 
     def _done(self, source, window):
         item = (self.state.get("sources") or {}).get(source) or {}
-        return item.get("window") == window and item.get("status") == "complete"
+        return (item.get("window") == window and item.get("status") == "complete"
+                and item.get("schema_version") == SCHEMA_VERSION)
 
-    def _store(self, source, window, daily, start, end, provenance):
+    def _store(self, source, window, daily, start, end, provenance,
+               unit="calendar_days", events=None):
         sources = self.state.setdefault("sources", {})
+        fetched = datetime.fromtimestamp(self.clock(), timezone.utc).isoformat()
+        if isinstance(provenance, str):
+            provenance = {"source": provenance}
+        provenance = {**provenance, "fetched_at": fetched,
+                      "dataset_hash": _hash(daily),
+                      "events_hash": _hash(events) if events is not None else None}
         sources[source] = {
             "status": "complete", "window": window, "daily": daily,
-            "coverage": coverage(daily, start, end),
+            "schema_version": SCHEMA_VERSION, "unit": unit,
+            "coverage": coverage(daily, start, end, unit),
             "observed_days": len(daily),
-            "expected_days": (end - start).days + 1,
-            "fetched_at": datetime.fromtimestamp(self.clock(), timezone.utc).isoformat(),
-            "provenance": provenance}
+            "expected_days": _expected(start, end, unit),
+            "fetched_at": fetched, "provenance": provenance,
+            "events": events}
 
     def step(self, now=None, max_requests=MAX_REQUESTS_PER_STEP):
         now = now or datetime.now(timezone.utc)
@@ -103,24 +146,38 @@ class HistoricalImporter:
         if self.state.get("window") != window:
             # Janela nova: cache antiga nao se mistura; checkpoint recomeca
             # mas so quando refresh devido (gate em import_due).
-            self.state = {"window": window, "sources": {}, "status": "running"}
+            self.state = {"window": window, "sources": {}, "status": "running",
+                          "schema_version": SCHEMA_VERSION}
+        elif self.state.get("schema_version") != SCHEMA_VERSION:
+            # Fase 41: fontes completas v1 nao tem proveniencia/hash/
+            # revisoes nem WTI; reimportar espacado. OMIE preserva
+            # daily/cursor (linhas enriquecidas sem refetch em _omie).
+            sources = self.state.get("sources") or {}
+            keep = {k: v for k, v in sources.items() if k == "omie_pt"}
+            self.state = {**self.state, "sources": keep, "status": "running",
+                          "schema_version": SCHEMA_VERSION,
+                          "upgraded_from_schema": self.state.get("schema_version")}
         if self.state.get("retry_at") and self.clock() < self.state["retry_at"]:
             self.state["status"] = "rate_limited_wait"
             return self.state
         self.state.pop("retry_at", None)
         jobs = [
-            ("usgs_m6", lambda: self._usgs(start, end)),
-            ("markets_spx", lambda: self._yahoo("%5EGSPC", start, end)),
-            ("markets_oil", lambda: self._yahoo("BZ%3DF", start, end)),
-            ("cisa_kev", lambda: self._kev(start, end)),
+            ("usgs_m6", lambda: self._usgs(start, end), "calendar_days"),
+            ("markets_spx", lambda: self._yahoo("%5EGSPC", start, end), "sessions"),
+            # WTI (CL=F), nao Brent: alinha com a pergunta live petroleo7.
+            ("markets_wti", lambda: self._yahoo("CL%3DF", start, end), "sessions"),
+            ("cisa_kev", lambda: self._kev(start, end), "calendar_days"),
         ]
         try:
-            for source, job in jobs:
+            for source, job, unit in jobs:
                 if self.requests >= max_requests:
                     break
                 if not self._done(source, window):
-                    daily, provenance = job()
-                    self._store(source, window, daily, start, end, provenance)
+                    result = job()
+                    daily, provenance = result[0], result[1]
+                    events = result[2] if len(result) > 2 else None
+                    self._store(source, window, daily, start, end, provenance,
+                                unit=unit, events=events)
             if self.requests < max_requests:
                 self._omie(start, end, window, max_requests)
         except HTTPError as error:
@@ -137,7 +194,7 @@ class HistoricalImporter:
             return self.state
         sources = self.state.get("sources") or {}
         complete = all((sources.get(s) or {}).get("status") == "complete"
-                       for s in ("usgs_m6", "markets_spx", "markets_oil",
+                       for s in ("usgs_m6", "markets_spx", "markets_wti",
                                  "cisa_kev", "omie_pt"))
         self.state.update(status="complete" if complete else "running",
                           updated_at=now.isoformat(),
@@ -145,35 +202,92 @@ class HistoricalImporter:
         return self.state
 
     def _usgs(self, start, end):
-        payload = self._request(
-            self.fetch_json,
-            "https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson"
-            f"&starttime={start}&endtime={end + timedelta(days=1)}"
-            "&minmagnitude=6&limit=20000", timeout=60)
-        days = [datetime.fromtimestamp(f["properties"]["time"] / 1000,
-                                       timezone.utc).date()
-                for f in payload.get("features", [])]
-        return _daily_counts(days, start, end, "m6"), "USGS FDSN M6+"
+        url = ("https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson"
+               f"&starttime={start}&endtime={end + timedelta(days=1)}"
+               "&minmagnitude=6&limit=20000")
+        payload = self._request(self.fetch_json, url, timeout=60)
+        events, days = [], []
+        for feature in payload.get("features", []):
+            props = feature.get("properties") or {}
+            try:
+                origin = datetime.fromtimestamp(props["time"] / 1000, timezone.utc)
+                updated = datetime.fromtimestamp(props["updated"] / 1000, timezone.utc)
+            except (KeyError, TypeError, ValueError, OSError):
+                continue
+            days.append(origin.date())
+            events.append({
+                "id": feature.get("id"), "event_at": origin.isoformat(),
+                "updated_at": updated.isoformat(), "mag": props.get("mag"),
+                "status": props.get("status"), "url": props.get("url"),
+                "available_at_basis": "usgs_updated_current_revision"})
+        daily = _daily_counts(days, start, end, "m6")
+        # Dia so fica conhecivel apos a ultima revisao actual dos seus
+        # eventos (conservador); dias zero: fim do dia, caveat snapshot.
+        latest = {}
+        for event in events:
+            day = event["event_at"][:10]
+            latest[day] = max(latest.get(day, ""), event["updated_at"])
+        for row in daily:
+            row["available_at"] = max(
+                row["date"] + "T23:59:59+00:00", latest.get(row["date"], ""))
+            row["available_at_basis"] = (
+                "max_usgs_updated_that_day" if row["date"] in latest
+                else "eod_snapshot_absence_caveat")
+            row["provenance_url"] = url
+        provenance = {
+            "source": "USGS FDSN M6+", "url": url,
+            "dataset_version": (payload.get("metadata") or {}).get("generated"),
+            "available_at_basis": "updated_of_current_revision",
+            "revision_history_complete": False,
+            "revision_caveat": "catalogo actual: revisoes intermédias, "
+                               "merges/deletes e magnitude as-of nao "
+                               "reconstruidos; dia atrasado ate updated"}
+        return daily, provenance, events
 
     def _yahoo(self, symbol, start, end):
-        payload = self._request(
-            self.fetch_json,
-            f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
-            "?range=1y&interval=1d", timeout=30)
-        return _yahoo_daily(payload, start, end), "Yahoo Finance daily close (nao oficial)"
+        url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
+               "?range=1y&interval=1d")
+        payload = self._request(self.fetch_json, url, timeout=30)
+        meta = (((payload.get("chart") or {}).get("result") or [{}])[0]
+                .get("meta") or {})
+        daily = _yahoo_daily(payload, start, end)
+        for row in daily:
+            row["provenance_url"] = url
+            row["dataset_version"] = meta.get("symbol") or symbol
+        return daily, {
+            "source": "Yahoo Finance daily close (nao oficial)", "url": url,
+            "dataset_version": meta.get("symbol") or symbol,
+            "currency": meta.get("currency"),
+            "exchange_timezone": meta.get("exchangeTimezoneName"),
+            "available_at_basis": "session_close_conservative_eod",
+            "revision_history_complete": False,
+            "revision_caveat": "snapshot actual; ajustes posteriores possiveis"}
 
     def _kev(self, start, end):
-        payload = self._request(
-            self.fetch_json,
-            "https://www.cisa.gov/sites/default/files/feeds/"
-            "known_exploited_vulnerabilities.json", timeout=30)
-        days = []
+        url = ("https://www.cisa.gov/sites/default/files/feeds/"
+               "known_exploited_vulnerabilities.json")
+        payload = self._request(self.fetch_json, url, timeout=30)
+        days, events = [], []
         for row in payload.get("vulnerabilities", []):
             try:
-                days.append(date.fromisoformat(row.get("dateAdded")))
+                added = date.fromisoformat(row.get("dateAdded"))
             except (TypeError, ValueError):
                 continue
-        return _daily_counts(days, start, end, "kev"), "CISA KEV dateAdded"
+            days.append(added)
+            events.append({"id": row.get("cveID"),
+                           "date_added": added.isoformat(),
+                           "url": url})
+        daily = _daily_counts(days, start, end, "kev")
+        for row in daily:
+            row["available_at"] = row["date"] + "T23:59:59+00:00"
+            row["available_at_basis"] = "date_added_eod_snapshot_caveat"
+            row["provenance_url"] = url
+        return daily, {
+            "source": "CISA KEV dateAdded", "url": url,
+            "dataset_version": payload.get("catalogVersion"),
+            "date_released": payload.get("dateReleased"),
+            "available_at_basis": "date_added_eod_snapshot_caveat",
+            "revision_history_complete": False}, events
 
     def _omie(self, start, end, window, max_requests):
         """Um ficheiro/dia: cursor persistido, meses concluidos em cache."""
@@ -181,7 +295,8 @@ class HistoricalImporter:
         item = sources.get("omie_pt") or {}
         if item.get("window") != window:
             item = {"status": "running", "window": window, "daily": [],
-                    "cursor": start.isoformat(), "missing": []}
+                    "cursor": start.isoformat(), "missing": [],
+                    "schema_version": SCHEMA_VERSION, "unit": "calendar_days"}
             sources["omie_pt"] = item
         if item.get("status") == "complete":
             return
@@ -199,16 +314,38 @@ class HistoricalImporter:
                     item["daily"].append({
                         "date": cursor.isoformat(),
                         "pt_avg": round(sum(pt) / len(pt), 3),
-                        "periods_n": len(pt), "complete": True})
+                        "periods_n": len(pt), "complete": True,
+                        "available_at": cursor.isoformat() + "T00:00:00+00:00",
+                        "available_at_basis": "day_ahead_published_previous_day_conservative_midnight",
+                        "provenance_url": "https://www.omie.es/en/file-download?parents%5B0%5D=marginalpdbc&filename=marginalpdbc_" + cursor.strftime("%Y%m%d") + ".1",
+                        "dataset_version": "marginalpdbc_" + cursor.strftime("%Y%m%d") + ".1"})
                 else:
                     item["missing"].append(cursor.isoformat())
             cursor += timedelta(days=1)
             item["cursor"] = cursor.isoformat()  # checkpoint por dia
+        # Enriquecer linhas v1 sem refetch (URL/versao deterministicos).
+        for row in item["daily"]:
+            day = date.fromisoformat(row["date"])
+            row.setdefault("available_at", row["date"] + "T00:00:00+00:00")
+            row.setdefault("available_at_basis",
+                           "day_ahead_published_previous_day_conservative_midnight")
+            row.setdefault("provenance_url",
+                           "https://www.omie.es/en/file-download?parents%5B0%5D=marginalpdbc&filename=marginalpdbc_" + day.strftime("%Y%m%d") + ".1")
+            row.setdefault("dataset_version",
+                           "marginalpdbc_" + day.strftime("%Y%m%d") + ".1")
         item["daily"].sort(key=lambda r: r["date"])
+        item["schema_version"] = SCHEMA_VERSION
+        item["unit"] = "calendar_days"
         item["coverage"] = coverage(item["daily"], start, end)
         item["observed_days"] = len(item["daily"])
         item["expected_days"] = (end - start).days + 1
-        item["provenance"] = "OMIE marginalpdbc day-ahead PT"
+        item["provenance"] = {
+            "source": "OMIE marginalpdbc day-ahead PT",
+            "url": "https://www.omie.es/en/file-download?parents%5B0%5D=marginalpdbc",
+            "dataset_version": "marginalpdbc_YYYYMMDD.1",
+            "dataset_hash": _hash(item["daily"]),
+            "available_at_basis": "day_ahead_published_previous_day_conservative_midnight",
+            "revision_history_complete": True}
         if cursor > end:
             item["status"] = "complete"
             item["fetched_at"] = datetime.fromtimestamp(
@@ -216,7 +353,8 @@ class HistoricalImporter:
 
 
 def import_due(checkpoint, now):
-    if not isinstance(checkpoint, dict) or checkpoint.get("status") != "complete":
+    if (not isinstance(checkpoint, dict) or checkpoint.get("status") != "complete"
+            or checkpoint.get("schema_version") != SCHEMA_VERSION):
         return True
     try:
         updated = datetime.fromisoformat(str(checkpoint.get("updated_at")).replace("Z", "+00:00"))
