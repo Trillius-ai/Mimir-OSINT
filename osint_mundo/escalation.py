@@ -1,4 +1,4 @@
-"""Fases 36-37: cadeia de escalada militar actor -> alvo, em modo sombra.
+"""Fases 36-38: cadeia de escalada militar actor -> alvo, em modo sombra.
 
 Liga precursores relatados em manchetes ja recolhidas (ameacas, diplomacia,
 bloqueio, movimentos navais/aereos, tankers, reconhecimento, exercicios,
@@ -8,6 +8,10 @@ regras sintaticas EN/PT (activa, passiva, nominal e movimento): sem relacao
 direccional explicita, ou com relacoes contraditorias, o evento fica
 unlinked em vez de arriscar a direccao invertida. O ledger v1 e reconstruido
 reanalisando os titulos guardados, sem duplicar eventos nem candidatos.
+A fase 38 remove o residuo dessa migracao: candidato blocked cujo par ja
+nao tem nenhum evento ligado (o evento caiu para unlinked em vez de ser
+corrigido) sai do ledger, mesmo ja carimbado com o parser actual;
+candidatos issued/resolved/superseded ficam sempre para auditoria.
 Nao cria fontes, alertas nem limiares de notificacao; nao altera o indice
 de tensao. A probabilidade e declarada nao calibrada e o veredicto fica
 abstain ate existirem janelas resolvidas suficientes. Ausencia de manchete
@@ -728,17 +732,25 @@ def _rebuild_stored_events(stored):
     return rebuilt, stats, corrected_pairs
 
 
-def _migrate_ledger(ledger, corrected_pairs, now):
-    """Migra candidatos v1 sem duplicar.
+def _migrate_ledger(ledger, corrected_pairs, now, linked_pairs=None):
+    """Migra candidatos v1 sem duplicar e limpa residuo blocked orfao.
 
     Bloqueado com direccao corrigida e removido (o candidato do par certo
     e criado no mesmo ciclo se a cadeia existir); emitido nao resolvido
     com direccao corrigida fica superseded/indeterminado para auditoria e
     nunca resolve contra o par errado; resolvido fica intacto. IDs
     duplicados fundem mantendo o estado mais avancado.
+
+    Fase 38: bloqueado cujo par nao tem nenhum evento ligado apos a
+    reconstrucao (o evento caiu para unlinked em vez de corrigido, e o
+    candidato chegou a ser carimbado com o parser actual) tambem e
+    removido — sem eventos nao ha cadeia que o sustente. So blocked sai:
+    issued (resolvido ou nao) e superseded ficam sempre auditaveis.
+    `linked_pairs=None` desliga a limpeza (chamadas sem eventos).
     """
-    stats = {"removed_blocked": 0, "superseded_issued": 0, "deduped": 0,
-             "stamped": 0}
+    stats = {"removed_blocked": 0, "removed_blocked_unlinked": 0,
+             "removed_blocked_ids": [], "superseded_issued": 0,
+             "deduped": 0, "stamped": 0}
     priority = {"superseded": 0, "blocked": 1, "issued": 2}
     by_id = {}
     for row in ledger or []:
@@ -757,14 +769,23 @@ def _migrate_ledger(ledger, corrected_pairs, now):
         by_id[row_id] = row
     migrated = []
     for row in by_id.values():
-        if row.get("parser_version") == PARSER_VERSION \
-                or row.get("outcome") is not None:
+        pair = (row.get("actor"), row.get("target"))
+        if linked_pairs is not None and row.get("status") == "blocked" \
+                and row.get("outcome") is None \
+                and pair not in linked_pairs \
+                and corrected_pairs.get(pair, pair) == pair:
+            stats["removed_blocked_unlinked"] += 1
+            if len(stats["removed_blocked_ids"]) < 20:
+                stats["removed_blocked_ids"].append(row.get("id"))
+            continue
+        if row.get("outcome") is not None:
             migrated.append(row)
             continue
-        pair = (row.get("actor"), row.get("target"))
         if pair in corrected_pairs and corrected_pairs[pair] != pair:
             if row.get("status") == "blocked":
                 stats["removed_blocked"] += 1
+                if len(stats["removed_blocked_ids"]) < 20:
+                    stats["removed_blocked_ids"].append(row.get("id"))
                 continue
             if row.get("status") == "issued":
                 row = dict(row)
@@ -777,6 +798,9 @@ def _migrate_ledger(ledger, corrected_pairs, now):
                 stats["superseded_issued"] += 1
                 migrated.append(row)
                 continue
+        if row.get("parser_version") == PARSER_VERSION:
+            migrated.append(row)
+            continue
         row = dict(row)
         row["parser_version"] = PARSER_VERSION
         stats["stamped"] += 1
@@ -797,7 +821,8 @@ def update_escalation(state, now):
     chains = build_chains(events, now)
     coverage = _coverage(state)
     ledger, ledger_migration = _migrate_ledger(
-        state.get("escalation_ledger") or [], corrected_pairs, now)
+        state.get("escalation_ledger") or [], corrected_pairs, now,
+        linked_pairs={(e["actor"], e["target"]) for e in events})
     migration["ledger"] = ledger_migration
     _resolve_ledger(ledger, events, coverage, now)
     known = {r.get("id") for r in ledger}

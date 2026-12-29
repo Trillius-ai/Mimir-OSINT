@@ -99,6 +99,42 @@ def _ui_state(now):
          "created": iso(now), "prob": 0.746, "baseline": 0.3, "outcome": None,
          "resolve_at": iso(now + timedelta(days=7))},
     ]
+    # Tab Previsoes com denominadores reais (auditoria fase 38): registo
+    # 35/90 resolvidas, Brier legado pior que baseline, coortes abstain,
+    # escalada com unlinked/blocked — sem prometer precisao.
+    st["forecasts"].append(
+        {"id": "petroleo7", "question": "Petróleo WTI sobe 5% em 7 dias?",
+         "created": iso(now), "prob": 0.2, "baseline": 0.3, "outcome": None,
+         "resolve_at": iso(now + timedelta(hours=12))})
+    st["forecast_score"] = {"resolved": 35, "open": 37, "indeterminate": 18,
+                            "brier": 0.3177, "brier_baseline": 0.3014}
+    st["forecast_calibration"] = {
+        "model_version": 2, "evaluation_version": 9, "validated": False,
+        "verdict_counts": {"abstain": 24, "descriptive": 0, "reviewable": 0},
+        "cohorts": [{"topic": "sismo7", "model_version": 2,
+                     "formula_version": 4, "horizon_days": 7, "resolved": 3,
+                     "indeterminate": 0, "verdict": "abstain",
+                     "remaining_to_descriptive": {"windows": 29,
+                                                  "positives": 5,
+                                                  "negatives": 4},
+                     "shadow": {"n": 1, "distinct_n": 1, "verdict": "abstain",
+                                "brier_delta": None},
+                     "non_overlapping": {"resolved": 1, "positives": 1,
+                                         "negatives": 0, "brier": 0.8874,
+                                         "baseline": 0.8874, "bins": []}}]}
+    st["military_escalation"] = {
+        "version": 2, "parser_version": 2, "mode": "shadow", "alerts": False,
+        "calibrated": False, "validated": False, "verdict": "abstain",
+        "denominators": {"headlines_scanned": 58, "typed": 18, "linked": 8,
+                         "unlinked": 10},
+        "chains_n": 1, "events_n": 8, "issued": 0, "blocked": 1,
+        "resolved": 0,
+        "remaining_to_descriptive": {"windows": 30, "positives": 5,
+                                     "negatives": 5},
+        "chains": [{"actor": "United States", "target": "Cuba", "score": 0.0,
+                    "prob_7d_shadow": 0.02, "precursors_n": 0, "domains_n": 3,
+                    "outcome_strike": True,
+                    "sequence": [{"kind": "strike", "ts": iso(now)}]}]}
     st["anomalies"] = [{"country": "Pakistan", "today": 58, "z": None},
                        {"country": "Ukraine", "today": 31, "z": 2.4}]
     st["signals"] = [{"name": "Petroleiros em Hormuz", "value": 12, "z": 0.5, "extra": ""},
