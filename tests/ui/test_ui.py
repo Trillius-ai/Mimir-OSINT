@@ -1,6 +1,6 @@
 """UI do Mimir em mobile, desktop e TV (Playwright, estado sintético).
 
-Cada viewport percorre as 8 tabs: clica, confirma painel visível, screenshot,
+Cada viewport percorre as 9 tabs: clica, confirma painel visível, screenshot,
 sem overflow horizontal e sem erros de consola. TV (≥1100px, inclui o
 browser da Samsung ~1280) não pode ter scroll da página; mobile tem de
 manter header/tabs utilizáveis e a grelha do Espaço sem transbordar.
@@ -11,7 +11,7 @@ from tests.ui.conftest import SCREENSHOTS
 
 pytestmark = pytest.mark.ui
 
-TABS = ["geral", "noticias", "desastres", "mercados",
+TABS = ["geral", "noticias", "eventos", "desastres", "mercados",
         "ciber", "previsoes", "espaco", "portugal"]
 
 VIEWPORTS = {
@@ -888,4 +888,28 @@ def test_mercados_range_temporal_e_projecao_opcional(page_factory, nome):
     assert controls and all(
         c["width"] > 0 and c["left"] >= c["cardLeft"] - 1
         and c["right"] <= c["cardRight"] + 1 for c in controls), controls
+    assert not errors, f"{nome}: erros de consola/JS: {errors}"
+
+
+@pytest.mark.parametrize("nome", list(VIEWPORTS))
+def test_eventos_mapa_perfis_chokepoints(page_factory, nome):
+    viewport, touch = VIEWPORTS[nome]
+    page, errors = page_factory(viewport, touch=touch)
+    page.click('button[data-tab="eventos"]')
+    page.wait_for_timeout(350)
+    assert page.locator("#panel-eventos").is_visible()
+    assert _canvas_painted(page, "#event-map") > 200
+    status = page.locator("#event-map-status").inner_text()
+    assert "sem localização" in status and "corroborados" in status
+    eventos = page.locator("#event-list").inner_text()
+    assert "Cuba" in eventos and "clusters independentes" in eventos
+    perfis = page.locator("#country-profiles").inner_text()
+    assert "Cuba" in perfis and "exposição PT insufficient" in perfis
+    chokepoints = page.locator("#chokepoints").inner_text()
+    assert "Estreito de Gibraltar" in chokepoints
+    assert "sem baseline" in chokepoints
+    page.select_option("#event-status", "corroborated")
+    page.wait_for_timeout(150)
+    assert "Cuba" in page.locator("#event-list").inner_text()
+    assert _overflow_x(page) <= 1, f"{nome}/eventos: overflow horizontal"
     assert not errors, f"{nome}: erros de consola/JS: {errors}"

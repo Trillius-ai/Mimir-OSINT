@@ -23,6 +23,7 @@ playwright_sync = pytest.importorskip(
     "playwright.sync_api", reason="Playwright não instalado (só dev/CI de UI)")
 
 from osint_mundo import state as state_mod  # noqa: E402
+from osint_mundo.event_map import update_event_map  # noqa: E402
 from osint_mundo.local_risk import local_risks  # noqa: E402
 from osint_mundo.server import Handler  # noqa: E402
 from tests.conftest import make_state  # noqa: E402
@@ -195,6 +196,19 @@ def _ui_state(now):
     st["ships"] = [{"mmsi": 123, "lat": 36.0, "lon": -6.0, "kind": "Combustível",
                     "name": "EXAMPLE TANKER", "sog": 12, "cog": 80, "length": 250,
                     "dest": "LISBON", "flag": "PT", "zone": "Portugal/Gibraltar"}]
+    st["escalation_events"] = [{
+        "actor": "United States", "target": "Cuba", "kind": "strike",
+        "title": "US strikes warehouses in Cuba", "ts": iso(now),
+        "sources": [{"url": "https://bbc.com/x", "domain": "bbc.com"},
+                    {"url": "https://theguardian.com/y",
+                     "domain": "theguardian.com"}]}]
+    st["war_events"] = [{
+        "a1": "Russia", "a2": "Ukraine", "root": "19", "mentions": 12,
+        "place": "Kharkiv, Ukraine", "country": "Ukraine",
+        "lat": 49.99, "lon": 36.23,
+        "ts": now.strftime("%Y%m%d%H%M%S"), "armed": True}]
+    st["ship_source_status"] = {"status": "ok"}
+    update_event_map(st, now)
     # Como em produção (collect.py): risco local canónico calculado no
     # servidor para todas as zonas; a UI já não contém a fórmula (23c).
     # Sem isto a fixture servia um estado que a recolha nunca produz e
