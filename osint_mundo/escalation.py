@@ -1,13 +1,18 @@
-"""Fase 36: cadeia de escalada militar actor -> alvo, em modo sombra.
+"""Fases 36-37: cadeia de escalada militar actor -> alvo, em modo sombra.
 
 Liga precursores relatados em manchetes ja recolhidas (ameacas, diplomacia,
 bloqueio, movimentos navais/aereos, tankers, reconhecimento, exercicios,
 logistica, medico e busca/salvamento) ao outcome strike do mesmo par
-actor/alvo. Nao cria fontes, alertas nem limiares de notificacao; nao altera
-o indice de tensao. A probabilidade e declarada nao calibrada e o veredicto
-fica abstain ate existirem janelas resolvidas suficientes. Ausencia de
-manchete nunca e tratada como zero: sem cobertura suficiente, o outcome
-expirado fica indeterminado.
+actor/alvo. A fase 37 substitui a heuristica "primeira mencao = actor" por
+regras sintaticas EN/PT (activa, passiva, nominal e movimento): sem relacao
+direccional explicita, ou com relacoes contraditorias, o evento fica
+unlinked em vez de arriscar a direccao invertida. O ledger v1 e reconstruido
+reanalisando os titulos guardados, sem duplicar eventos nem candidatos.
+Nao cria fontes, alertas nem limiares de notificacao; nao altera o indice
+de tensao. A probabilidade e declarada nao calibrada e o veredicto fica
+abstain ate existirem janelas resolvidas suficientes. Ausencia de manchete
+nunca e tratada como zero: sem cobertura suficiente, o outcome expirado
+fica indeterminado.
 """
 import hashlib
 import math
@@ -15,7 +20,8 @@ import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
-VERSION = 1
+VERSION = 2
+PARSER_VERSION = 2
 HORIZON_DAYS = 7
 BASELINE = 0.02
 HALF_LIFE_DAYS = 7.0
@@ -38,8 +44,9 @@ EVENT_WEIGHTS = {
 # hospital ship nao deve cair em naval generico, strike vence tudo.
 EVENT_PATTERNS = (
     ("strike", r"\b(airstrikes?|air strikes?|bomb(?:s|ed|ing)?|missile strikes?|"
+               r"(?:attacks?|strikes?) (?:on|against)|bombing of|"
                r"launched (?:an? )?(?:attack|strike)|attacked|struck|ataques? aereos?|"
-               r"bombarde\w*|atingiu|atacou)\b"),
+               r"ataques?|bombarde\w*|atingiu|atacou|atacad\w*)\b"),
     ("tanker", r"\b((?:aerial |air )?refuel\w*|tankers?|kc-?135|kc-?46|"
                r"reabastec\w* aereo)\b"),
     ("sar", r"\b(search and rescue|rescue aircraft|hc-?130j|busca e salvamento|"
@@ -50,47 +57,57 @@ EVENT_PATTERNS = (
               r"reconhecimento|voos? de vigilancia)\b"),
     ("exercise", r"\b(military exercises?|training exercises?|amphibious training|"
                  r"exercicios? militares?|treino anfibio)\b"),
-    ("blockade", r"\b(blockade|oil embargo|fuel embargo|bloqueio|embargo)\b"),
+    ("blockade", r"\b(blockade|oil embargo|fuel embargo|bloqueio|bloquead\w*|bloqueia\w*|embargo)\b"),
     ("naval", r"\b(warships?|naval (?:buildup|deployment|forces?|base)|destroyers?|"
               r"aircraft carriers?|submarines?|navios? de guerra|forcas navais)\b"),
     ("air", r"\b(fighter jets?|bombers?|military aircraft|air force deployment|"
             r"cacas?|bombardeiros?|aeronaves militares)\b"),
     ("logistics", r"\b(deploy(?:s|ed|ing|ment)? (?:troops|forces|hundreds|thousands)|"
-                  r"troop buildup|military buildup|additional forces|"
-                  r"reforcos militares|concentracao militar)\b"),
-    ("diplomatic", r"\b(severed diplomatic|expel\w* diplomats?|ultimatum|"
-                   r"ruptura diplomatica|expuls\w* diplomaticos)\b"),
-    ("threat", r"\b(threaten\w*|threats? of (?:military|attack)|warn\w* of (?:attack|war)|"
-               r"military action (?:against|may)|ameac\w*|ameacas?)\b"),
+                  r"(?:troops|forces) deploy\w*|troop buildup|military buildup|"
+                  r"additional forces|reforcos militares|concentracao militar|"
+                  r"(?:tropas|forcas)(?: \w+)? (?:desloca\w*|enviad\w*))\b"),
+    ("diplomatic", r"\b(severed diplomatic|expel\w*|ultimatum|"
+                   r"ruptura diplomatica|expuls\w*|ultimato)\b"),
+    ("threat", r"\b(threaten\w*|threats?|warn\w*|warnings?|"
+               r"vow\w* (?:an? )?(?:attack|strike|retaliat\w*|response)|"
+               r"military action (?:against|may)|ameac\w*|avis\w*)\b"),
 )
 # Aliases EN/PT. Nomes de lideres/orgaos contam como actor estatal apenas
 # quando aparecem no titulo; sem actor/alvo explicitos nao se inventa ligacao.
 ACTORS = {
-    "United States": r"united states|u\.s\.a?\.?|usa|us|american|pentagon|trump|"
-                     r"southern command|estados unidos|norte[- ]americano",
-    "Cuba": r"cuba|cuban|havana|cubano",
-    "Russia": r"russia|russian|moscow|russia|russo|moscovo",
-    "Ukraine": r"ukraine|ukrainian|kyiv|kiev|ucrania|ucraniano",
-    "China": r"china|chinese|beijing|chines|pequim",
-    "Taiwan": r"taiwan|taiwanese|taipei",
-    "Iran": r"iran|iranian|tehran|irao|iraniano|teerao",
-    "Israel": r"israel|israeli|israelita",
-    "North Korea": r"north korea|north korean|pyongyang|coreia do norte",
-    "South Korea": r"south korea|south korean|seoul|coreia do sul",
-    "Venezuela": r"venezuela|venezuelan|caracas|venezuelano",
-    "NATO": r"nato|otan",
-    "India": r"india|indian|new delhi",
-    "Pakistan": r"pakistan|pakistani|islamabad|paquistao",
-    "Turkey": r"turkey|turkish|ankara|turquia|turco",
-    "United Kingdom": r"united kingdom|britain|british|london|reino unido|britanico",
-    "France": r"france|french|paris|franca|frances",
-    "Germany": r"germany|german|berlin|alemanha|alemao",
-    "Poland": r"poland|polish|warsaw|polonia|polaco",
-    "Japan": r"japan|japanese|tokyo|japao|japones",
-    "Philippines": r"philippines|philippine|manila|filipinas",
-    "Yemen": r"yemen|yemeni|houthi|iemen",
-    "Lebanon": r"lebanon|lebanese|beirut|libano",
-    "Syria": r"syria|syrian|damascus|siria",
+    "United States": r"united states|estados unidos|u\.s\.a\.?|usa|u\.s\.|us|"
+                     r"americans?|norte[- ]americanos?|eua|pentagon|pentagono|"
+                     r"(?:donald )?trump|marco rubio|rubio|southern command|"
+                     r"white house|casa branca|washington",
+    "Cuba": r"cuba|cubans?|havana|cubanos?|(?:miguel )?diaz[- ]canel|"
+            r"raul castro|bruno rodriguez",
+    "Russia": r"russia|russians?|moscow|moscovo|russo|putin|kremlin",
+    "Ukraine": r"ukraine|ukrainians?|kyiv|kiev|ucrania|ucranianos?|zelenskyy?",
+    "China": r"china|chinese|beijing|pequim|chines(?:es)?|xi jinping|xi",
+    "Taiwan": r"taiwan|taiwanese|taipei|lai ching[- ]te",
+    "Iran": r"iran|iranians?|tehran|teerao|irao|iranianos?|khamenei|pezeshkian",
+    "Israel": r"israel|israelis?|israelitas?|netanyahu",
+    "North Korea": r"north korea|north koreans?|pyongyang|coreia do norte|"
+                   r"kim jong[- ]un",
+    "South Korea": r"south korea|south koreans?|seoul|coreia do sul|"
+                   r"lee jae[- ]myung",
+    "Venezuela": r"venezuela|venezuelans?|caracas|venezuelanos?|maduro",
+    "NATO": r"nato|otan|mark rutte|rutte",
+    "India": r"india|indians?|new delhi|narendra modi|modi",
+    "Pakistan": r"pakistan|pakistanis?|islamabad|paquistao|shehbaz sharif|"
+                r"asim munir",
+    "Turkey": r"turkey|turkish|ankara|turquia|turcos?|erdogan",
+    "United Kingdom": r"united kingdom|britain|british|london|reino unido|"
+                      r"britanicos?|keir starmer|starmer",
+    "France": r"france|french|paris|franca|frances(?:es)?|emmanuel macron|macron",
+    "Germany": r"germany|germans?|berlin|alemanha|alemaos?|friedrich merz|merz",
+    "Poland": r"poland|polish|warsaw|polonia|polacos?|donald tusk|tusk",
+    "Japan": r"japan|japanese|tokyo|japao|japones(?:es)?|sanae takaichi|takaichi",
+    "Philippines": r"philippines|philippine|manila|filipinas|"
+                   r"ferdinand marcos(?: jr\.?)?|marcos",
+    "Yemen": r"yemen|yemenis?|houthis?|iemen",
+    "Lebanon": r"lebanon|lebanese|beirut|libano|hezbollah",
+    "Syria": r"syria|syrians?|damascus|siria|ahmed al[- ]sharaa|al[- ]sharaa",
 }
 _ACTOR_RES = {name: re.compile(r"\b(?:" + pat + r")\b", re.I)
               for name, pat in ACTORS.items()}
@@ -125,25 +142,328 @@ def classify(title):
     return [kind for kind, pattern in _EVENT_RES if pattern.search(folded)]
 
 
-def actor_target(title):
-    """(actor, target) explicitos no titulo ou (None, None).
+def _mentions(title):
+    """Todas as mencoes actor/alvo com spans, sem sobreposicoes.
 
-    Primeira mencao = actor, primeira mencao distinta posterior = alvo.
-    E uma heuristica declarada: manchetes sem os dois lados ficam fora da
-    cadeia e contam no denominador de nao ligados.
+    "us" minusculo e pronome ingles, nao Estados Unidos; so "US"/"U.S."
+    contam. Aliases longos vencem aliases contidos (Donald Trump > Trump).
     """
     folded = _fold(title)
-    mentions = []
+    found = []
     for name, pattern in _ACTOR_RES.items():
-        match = pattern.search(folded)
-        if match:
-            mentions.append((match.start(), name))
-    mentions.sort()
-    if len({name for _, name in mentions}) < 2:
+        for match in pattern.finditer(folded):
+            text = match.group(0)
+            original = str(title)[match.start():match.end()]
+            if text == "us" and original != "US":
+                continue
+            if text == "xi" and original[:1].islower():
+                continue
+            found.append({"name": name, "start": match.start(),
+                          "end": match.end(), "text": text})
+    found.sort(key=lambda m: (m["start"], -(m["end"] - m["start"])))
+    mentions = []
+    for mention in found:
+        if any(mention["start"] < kept["end"] and kept["start"] < mention["end"]
+               for kept in mentions):
+            continue
+        mentions.append(mention)
+    return folded, mentions
+
+
+def _prep_before(folded, mention):
+    """Preposicao imediatamente antes da mencao (ultimas 3 palavras)."""
+    words = re.findall(r"[a-z']+", folded[max(0, mention["start"] - 32):mention["start"]])
+    return words[-3:] if words else []
+
+
+def actor_target(title, kind=None):
+    """(actor, target) por sintaxe explicita EN/PT ou (None, None).
+
+    Regras activas (X threatens/warns/attacks Y, X ameaca/avisa/ataca Y),
+    passivas (Y threatened/attacked by X, Y ameacada/atacada por X),
+    nominais (X threat against Y, threat by X against Y, ameaca de X
+    contra Y, ataque de X a Y) e de movimento (X warship near Y, navio de
+    X perto de Y). Sem relacao direccional, ou com relacoes contraditorias
+    no mesmo titulo, devolve (None, None): unlinked e preferivel a uma
+    direccao invertida. `kind` restringe as regras ao tipo primario do
+    evento, para uma ameaca subordinada nao competir com o strike
+    principal nem vice-versa.
+    """
+    folded, mentions = _mentions(title)
+    if len({m["name"] for m in mentions}) < 2:
         return None, None
-    actor = mentions[0][1]
-    target = next(name for _, name in mentions if name != actor)
-    return actor, target
+    if re.search(r"\b(exchange[sd]?|trade[sd]?|trocam|trocaram)\b[^.]{0,30}"
+                 r"\b(threats?|warnings?|ameacas?|avisos?)\b", folded) or \
+            re.search(r"\b(threaten|ameacam)\b[^.]{0,20}\beach other\b", folded):
+        return None, None
+    if re.search(r"\b(denies|denied|deny|nega|negou|desmente|desmentiu)\b"
+                 r"[^.]{0,40}\b(threaten\w*|warn\w*|attack\w*|ameac\w*|avis\w*|"
+                 r"atac\w*)\b", folded):
+        return None, None
+
+    candidates = set()
+
+    def add(actor, target):
+        if actor and target and actor != target:
+            candidates.add((actor, target))
+
+    def relevant(*kinds):
+        return kind is None or kind in kinds
+
+    def nearest_before(pos, max_gap=64):
+        before = [m for m in mentions if m["end"] <= pos and pos - m["end"] <= max_gap]
+        return before[-1] if before else None
+
+    def first_after(pos, exclude=None, max_gap=96):
+        for mention in mentions:
+            if mention["start"] >= pos and mention["start"] - pos <= max_gap \
+                    and mention["name"] != exclude:
+                return mention
+        return None
+
+    # Atribuicao de ameaca: "Cuba is a direct threat to US" e
+    # "Trump calls Cuba a direct threat to US" — a fonte da ameaca e Cuba,
+    # nao quem a denuncia. "Trump threat to Cuba" cai na regra nominal.
+    if relevant("threat"):
+        for noun in re.finditer(r"\b(threats?|ameacas?)\b", folded):
+            source = nearest_before(noun.start(), max_gap=28)
+            target = first_after(noun.end(), exclude=source["name"] if source else None)
+            if source and target:
+                between = folded[source["end"]:noun.start()]
+                prep = _prep_before(folded, target)
+                if re.search(r"\b(is|are|was|were|e|foi|direct|direta|a|an|uma)\b",
+                             between) and any(p in prep for p in
+                                              ("to", "against", "para", "contra")):
+                    add(source["name"], target["name"])
+            # "threat to Cuba from Trump" / "ameaca contra Cuba dos EUA"
+            after = [m for m in mentions if m["start"] >= noun.end()
+                     and m["start"] - noun.end() <= 80]
+            actor = target = None
+            for mention in after:
+                prep = _prep_before(folded, mention)
+                if any(p in prep for p in ("by", "from", "de", "do", "da", "dos",
+                                           "das", "pelos", "pelas", "pelo", "pela")):
+                    actor = actor or mention
+                elif any(p in prep for p in ("to", "against", "on", "para",
+                                             "contra", "a", "ao", "aos")):
+                    target = target or mention
+            if actor and target:
+                add(actor["name"], target["name"])
+        # "Cuba faces/under threat from Trump", "Cuba sob ameaca dos EUA"
+        for match in re.finditer(r"\b(faces?|facing|under|sob|enfrenta)\b"
+                                 r"[^.]{0,32}\b(threats?|ameacas?)\b", folded):
+            target = nearest_before(match.start(), max_gap=48)
+            actor = first_after(match.end(), exclude=target["name"] if target else None)
+            if target and actor:
+                add(actor["name"], target["name"])
+
+    # Passiva: alvo antes do participio, actor depois de by/from/por.
+    passive = (
+        (("threat",), r"threatened|warned|ameacad\w*|avisad\w*"),
+        (("strike",), r"attacked|bombed|struck|hit|targeted|atacad\w*|"
+                      r"bombardead\w*|atingid\w*"),
+        (("blockade",), r"blockaded|bloquead\w*"),
+        (("diplomatic",), r"expelled|expuls\w*"),
+        (("naval", "air", "recon", "logistics", "tanker", "sar", "medical",
+          "exercise"), r"watched|monitored|vigiad\w*|monitorizad\w*"),
+    )
+    for kinds, verbs in passive:
+        if not relevant(*kinds):
+            continue
+        for verb in re.finditer(r"\b(?:" + verbs + r")\b", folded):
+            target = nearest_before(verb.start(), max_gap=72)
+            actor = None
+            for mention in mentions:
+                if mention["start"] < verb.end() or mention["start"] - verb.end() > 64:
+                    continue
+                prep = _prep_before(folded, mention)
+                if any(p in prep for p in ("by", "from", "por", "pelos", "pelas",
+                                           "pelo", "pela", "de", "do", "da",
+                                           "dos", "das")):
+                    actor = mention
+                    break
+            if target and actor:
+                add(actor["name"], target["name"])
+
+    # Nominal: "Trump threat against Cuba", "US blockade of Cuba",
+    # "ameaca dos EUA contra Cuba", "ataque de Trump a Cuba",
+    # "warning from Cuba to US", "attack on Cuba by US".
+    nominal = (
+        (("threat",), r"threats?|warnings?|ameacas?|avisos?"),
+        (("strike",), r"attacks?|strikes?|airstrikes?|bombing|ataques?|"
+                      r"bombardeamentos?"),
+        (("blockade",), r"blockade|embargo|bloqueio"),
+        (("diplomatic",), r"ultimatum|ultimato"),
+    )
+    for kinds, nouns in nominal:
+        if not relevant(*kinds):
+            continue
+        for noun in re.finditer(r"\b(?:" + nouns + r")\b", folded):
+            before = nearest_before(noun.start(), max_gap=4)
+            after = [m for m in mentions if m["start"] >= noun.end()
+                     and m["start"] - noun.end() <= 88]
+            actor = before
+            target = None
+            for mention in after:
+                prep = _prep_before(folded, mention)
+                if actor is None and any(p in prep for p in
+                                         ("by", "from", "de", "do", "da", "dos",
+                                          "das", "pelos", "pelas", "pelo", "pela")):
+                    actor = mention
+                elif target is None and any(p in prep for p in
+                                            ("against", "on", "to", "of", "in", "contra",
+                                             "a", "ao", "aos", "para", "em")):
+                    target = mention
+            if actor and target:
+                add(actor["name"], target["name"])
+
+    # Activa: actor sujeito antes do verbo, alvo depois. "warns against
+    # attack by Cuba" nao liga: o alvo do aviso nao e Cuba.
+    active = (
+        (("threat",), r"threaten\w*|warn\w*|ameac\w*|avis\w*|"
+                      r"vow\w*|promet\w*"),
+        (("strike",), r"attack\w*|bomb\w*|strike[sd]?|struck|atac\w*|"
+                      r"bombarde\w*|ating\w*"),
+        (("blockade",), r"blockade[sd]?|blockading|bloqueia\w*|bloqueou"),
+        (("diplomatic",), r"expel\w*|sever\w*|expuls\w*|rompe\w*|rompeu"),
+    )
+    for kinds, verbs in active:
+        if not relevant(*kinds):
+            continue
+        for verb in re.finditer(r"\b(?:" + verbs + r")\b", folded):
+            actor = nearest_before(verb.start(), max_gap=56)
+            if not actor:
+                continue
+            # Sujeito tem de estar na mesma clausula: sem separador forte
+            # nem outro verbo de relacao entre actor e verbo.
+            between = folded[actor["end"]:verb.start()]
+            if re.search(r"[;:]", between) or re.search(
+                    r"\b(condemns?|rejects?|criticizes?|condena|rejeita|critica|"
+                    r"says?|said|diz|disse)\b", between):
+                continue
+            target = first_after(verb.end(), exclude=actor["name"], max_gap=88)
+            if not target:
+                continue
+            gap = folded[verb.end():target["start"]].strip()
+            if re.match(r"(against|contra)\b", gap):
+                continue
+            if re.search(r"\b(by|from|por|pelos|pelas|pelo|pela)\s*$", gap):
+                continue
+            add(actor["name"], target["name"])
+
+    # Movimento/asset: "US warship near Cuba", "navio dos EUA perto de
+    # Cuba", "tankers from US deploy near Cuba", locativo inicial
+    # "Near Cuba, US warship sails".
+    if relevant("naval", "air", "tanker", "recon", "exercise", "logistics",
+                "medical", "sar", "blockade"):
+        fronted = re.match(r"\s*(near|off|around|perto de|junto a|ao largo de)\s+",
+                           folded)
+        if fronted:
+            target = first_after(fronted.end(), max_gap=8)
+            actor = first_after(target["end"], exclude=target["name"]) if target else None
+            if target and actor:
+                add(actor["name"], target["name"])
+        assets = (r"warships?|destroyers?|carriers?|submarines?|tankers?|"
+                  r"fighter jets?|bombers?|aircraft|hospital ship|troops|forces|"
+                  r"exercises?|reconnaissance|surveillance|navios?|cacas?|"
+                  r"bombardeiros?|aeronaves|tropas|forcas|exercicios?|"
+                  r"reconhecimento|vigilancia")
+        for asset in re.finditer(r"\b(?:" + assets + r")\b", folded):
+            actor = nearest_before(asset.start(), max_gap=32)
+            if actor and re.search(r"\b(near|perto|junto|off|around)\b",
+                                   folded[actor["end"]:asset.start()]):
+                actor = None
+            if actor is None:
+                after = first_after(asset.end(), max_gap=32)
+                if after and any(p in _prep_before(folded, after)
+                                 for p in ("of", "from", "de", "do", "da",
+                                           "dos", "das")):
+                    actor = after
+            if not actor:
+                continue
+            for mention in mentions:
+                if mention["name"] == actor["name"] or mention["start"] < asset.end():
+                    continue
+                prep = _prep_before(folded, mention)
+                if any(p in prep for p in ("near", "toward", "towards", "around",
+                                           "off", "against", "for", "perto",
+                                           "junto", "contra", "para", "a",
+                                           "ao", "aos")) or \
+                        re.search(r"\b(near|toward|towards|around|off|against|"
+                                  r"perto|junto|contra|para)\b",
+                                  folded[asset.end():mention["start"]]):
+                    add(actor["name"], mention["name"])
+                    break
+        # Sujeito + movimento: "United States moves tankers for Cuba",
+        # "US increases reconnaissance flights around Cuba".
+        if not candidates:
+            first = mentions[0]
+            second = next((m for m in mentions[1:] if m["name"] != first["name"]),
+                          None)
+            if second and re.search(
+                    r"\b(deploy\w*|moves?|sends?|holds?|increases?|desloca\w*|"
+                    r"envia\w*|realiza\w*|aumenta\w*)\b",
+                    folded[first["end"]:second["start"]]) and \
+                    any(p in _prep_before(folded, second)
+                        for p in ("near", "toward", "towards", "around", "off",
+                                  "against", "for", "perto", "junto", "contra",
+                                  "para", "a", "ao", "aos")):
+                add(first["name"], second["name"])
+
+    if len(candidates) != 1:
+        return None, None
+    return next(iter(candidates))
+
+
+def _primary_kind(title, kinds):
+    """Tipo primario: ameaca de ataque nao e strike; aviso sobre strike
+    passado tambem nao. Strike consumado no verbo principal vence."""
+    if not kinds:
+        return None
+    folded = _fold(title)
+    if "threat" in kinds and re.match(
+            r"\s*(threats?|warnings?|ameacas?|avisos?)\b", folded):
+        return "threat"
+    if "threat" in kinds and "strike" in kinds:
+        threat = re.search(r"\b(threaten\w*|warn\w*|ameac\w*|avis\w*|vow\w*)\b",
+                           folded)
+        strike = re.search(r"\b(airstrikes?|air strikes?|attacks?|strikes?|"
+                           r"bombing|ataques?|bombardeamentos?)\b", folded)
+        consumed = re.search(r"\b(attacked|bombed|struck|hit|atacou|"
+                             r"bombardeou|atingiu)\b", folded)
+        if threat and strike and threat.start() < strike.start() and not consumed:
+            return "threat"
+    return kinds[0]
+
+
+def _classify_event(title):
+    """Tipos do evento com gates de contexto (hipotetico/natural)."""
+    folded = _fold(title)
+    kinds = classify(title)
+    # "threat/warning of attack" e ameaca, nao outcome strike.
+    if "strike" in kinds and re.search(
+            r"\b(threat\w*|warn\w*|vow\w*|fear\w*|risk|possible|planned|"
+            r"ameac\w*|avis\w*|risco|possivel)\b[^.]{0,40}"
+            r"\b(attacks?|strikes?|airstrikes?|ataques?)\b", folded) and \
+            not re.search(r"\b(attacked|bombed|struck|hit|atacou|bombardeou|"
+                          r"atingiu)\b", folded):
+        kinds = [k for k in kinds if k != "strike"]
+    # Aviso/ameaca de fenomeno natural nao e precursor militar.
+    if kinds == ["threat"] and re.search(
+            r"\b(hurricane|storm|flood\w*|earthquake|tsunami|wildfire|"
+            r"furacao|tempestade|cheias?|sismo|terramoto|incendio)\b", folded) and \
+            not re.search(r"\b(military|attack|war|retaliat\w*|strike|militar|"
+                          r"ataque|guerra|retalia\w*)\b", folded):
+        return []
+    # Aviso informativo "X warns Y that ..." sem consequencia militar
+    # declarada nao e ameaca de X contra Y.
+    if kinds == ["threat"] and re.search(
+            r"\b(warn\w*|avis\w*)\b[^.]{0,64}\b(that|que)\b", folded) and \
+            not re.search(r"\b(against retaliat\w*|face[sd]?|response|attack|"
+                          r"strike|force|consequences|retalia\w*|resposta|"
+                          r"ataque|forca|consequencias)\b", folded):
+        return []
+    return kinds
 
 
 def _tokens(title):
@@ -170,11 +490,13 @@ def extract_events(headlines, now=None, clamp_future=True):
         if not title:
             continue
         scanned += 1
-        kinds = classify(title)
+        kinds = _classify_event(title)
         if not kinds:
             continue
         typed += 1
-        actor, target = actor_target(title)
+        primary = _primary_kind(title, kinds)
+        kinds = [primary] + [k for k in kinds if k != primary]
+        actor, target = actor_target(title, primary)
         if not actor:
             unlinked += 1
             continue
@@ -189,7 +511,8 @@ def extract_events(headlines, now=None, clamp_future=True):
                                 "url": ref["url"],
                                 "domain": str(ref.get("domain") or "")[:200]})
         events.append({
-            "actor": actor, "target": target, "kind": kinds[0],
+            "actor": actor, "target": target, "kind": primary,
+            "parser_version": PARSER_VERSION,
             "kinds": kinds, "title": title[:500], "ts": ts.isoformat(),
             "sources": sources[:9],
             "domains": sorted({s["domain"] for s in sources if s["domain"]}),
@@ -217,21 +540,33 @@ def dedupe_events(events):
                     and _similar(kept["title"], event["title"]):
                 found = kept
                 break
+        reports = max(1, int(event.get("reports") or 1))
         if found is None:
             row = dict(event)
-            row["reports"] = 1
-            row["last_seen"] = event["ts"]
+            row["reports"] = reports
+            row["last_seen"] = event.get("last_seen") or event["ts"]
+            row["sources"] = list(event.get("sources") or [])
+            row["domains"] = sorted({*(event.get("domains") or []),
+                                     *(s["domain"] for s in row["sources"]
+                                       if s.get("domain"))})
             merged.append(row)
             continue
-        found["reports"] += 1
-        found["last_seen"] = max(found["last_seen"], event["ts"])
         known = {s["url"] for s in found["sources"]}
+        same_report = bool(known & {s["url"] for s in event.get("sources") or []}) \
+            or (_fold(found["title"]) == _fold(event["title"])
+                and found["ts"] == event["ts"])
+        found["reports"] = max(found["reports"], reports) if same_report \
+            else found["reports"] + reports
+        found["last_seen"] = max(found["last_seen"],
+                                 event.get("last_seen") or event["ts"])
         for source in event.get("sources") or []:
             if source["url"] not in known and len(found["sources"]) < 9:
                 found["sources"].append(source)
                 known.add(source["url"])
-        found["domains"] = sorted({s["domain"] for s in found["sources"]
-                                    if s["domain"]})
+        found["domains"] = sorted({*(found.get("domains") or []),
+                                   *(event.get("domains") or []),
+                                   *(s["domain"] for s in found["sources"]
+                                     if s.get("domain"))})
         for kind in event.get("kinds") or []:
             if kind not in found["kinds"]:
                 found["kinds"].append(kind)
@@ -351,18 +686,119 @@ def _resolve_ledger(ledger, events, coverage, now):
     return ledger
 
 
+def _rebuild_stored_events(stored):
+    """Reanalisa eventos guardados com o parser actual (migracao v1->v2).
+
+    Titulo e a fonte: direccao/tipo sao recalculados, ts/fontes/relatos
+    preservados. Evento que ja nao liga explicitamente sai da cadeia e
+    conta em dropped_unlinked — nunca fica com a direccao antiga.
+    Devolve (eventos, stats, pares_corrigidos {(antigo): novo}).
+    """
+    rebuilt, corrected_pairs = [], {}
+    stats = {"stored": 0, "corrected": 0, "retyped": 0,
+             "dropped_unlinked": 0, "already_current": 0}
+    for event in stored or []:
+        if not isinstance(event, dict) or not event.get("actor") \
+                or not event.get("target"):
+            continue
+        stats["stored"] += 1
+        title = str(event.get("title") or "").strip()
+        kinds = _classify_event(title) if title else []
+        primary = _primary_kind(title, kinds) if kinds else event.get("kind")
+        actor, target = actor_target(title, primary) if title else (None, None)
+        if not actor:
+            stats["dropped_unlinked"] += 1
+            continue
+        row = dict(event)
+        old_pair = (event["actor"], event["target"])
+        if old_pair != (actor, target):
+            stats["corrected"] += 1
+            corrected_pairs[old_pair] = (actor, target)
+        elif event.get("parser_version") == PARSER_VERSION:
+            stats["already_current"] += 1
+        if primary and primary != event.get("kind"):
+            stats["retyped"] += 1
+        row["actor"], row["target"] = actor, target
+        if primary:
+            row["kind"] = primary
+            row["kinds"] = [primary] + [k for k in kinds if k != primary] \
+                if kinds else row.get("kinds") or [primary]
+        row["parser_version"] = PARSER_VERSION
+        rebuilt.append(row)
+    return rebuilt, stats, corrected_pairs
+
+
+def _migrate_ledger(ledger, corrected_pairs, now):
+    """Migra candidatos v1 sem duplicar.
+
+    Bloqueado com direccao corrigida e removido (o candidato do par certo
+    e criado no mesmo ciclo se a cadeia existir); emitido nao resolvido
+    com direccao corrigida fica superseded/indeterminado para auditoria e
+    nunca resolve contra o par errado; resolvido fica intacto. IDs
+    duplicados fundem mantendo o estado mais avancado.
+    """
+    stats = {"removed_blocked": 0, "superseded_issued": 0, "deduped": 0,
+             "stamped": 0}
+    priority = {"superseded": 0, "blocked": 1, "issued": 2}
+    by_id = {}
+    for row in ledger or []:
+        if not isinstance(row, dict):
+            continue
+        row_id = row.get("id")
+        if row_id in by_id:
+            stats["deduped"] += 1
+            kept = by_id[row_id]
+            kept_rank = (kept.get("outcome") is not None,
+                         priority.get(kept.get("status"), 0))
+            row_rank = (row.get("outcome") is not None,
+                        priority.get(row.get("status"), 0))
+            if row_rank <= kept_rank:
+                continue
+        by_id[row_id] = row
+    migrated = []
+    for row in by_id.values():
+        if row.get("parser_version") == PARSER_VERSION \
+                or row.get("outcome") is not None:
+            migrated.append(row)
+            continue
+        pair = (row.get("actor"), row.get("target"))
+        if pair in corrected_pairs and corrected_pairs[pair] != pair:
+            if row.get("status") == "blocked":
+                stats["removed_blocked"] += 1
+                continue
+            if row.get("status") == "issued":
+                row = dict(row)
+                row["status"] = "superseded"
+                row["reason"] = "direction_corrected_parser_v2"
+                row["indeterminate"] = True
+                row["resolution"] = "direction_corrected_parser_v2"
+                row["superseded_at"] = now.isoformat()
+                row["parser_version"] = PARSER_VERSION
+                stats["superseded_issued"] += 1
+                migrated.append(row)
+                continue
+        row = dict(row)
+        row["parser_version"] = PARSER_VERSION
+        stats["stamped"] += 1
+        migrated.append(row)
+    return migrated, stats
+
+
 def update_escalation(state, now):
     """Actualiza ledger de eventos/candidatos sombra e resumo API/UI."""
     extracted, denominators = extract_events(state.get("news") or [], now)
-    stored = [e for e in (state.get("escalation_events") or [])
-              if isinstance(e, dict) and e.get("actor") and e.get("target")]
+    stored, migration, corrected_pairs = _rebuild_stored_events(
+        state.get("escalation_events") or [])
     events = dedupe_events(stored + extracted)
+    migration["merged_duplicates"] = len(stored) + len(extracted) - len(events)
     cutoff = now - timedelta(days=180)
     events = [e for e in events if (_parse_ts(e["ts"]) or now) >= cutoff][-2000:]
     state["escalation_events"] = events
     chains = build_chains(events, now)
     coverage = _coverage(state)
-    ledger = [r for r in (state.get("escalation_ledger") or []) if isinstance(r, dict)]
+    ledger, ledger_migration = _migrate_ledger(
+        state.get("escalation_ledger") or [], corrected_pairs, now)
+    migration["ledger"] = ledger_migration
     _resolve_ledger(ledger, events, coverage, now)
     known = {r.get("id") for r in ledger}
     for chain in chains:
@@ -388,14 +824,15 @@ def update_escalation(state, now):
             "prob": chain["prob_7d_shadow"] if eligible else None,
             "baseline": BASELINE, "calibrated": False, "verdict": "abstain",
             "coverage": coverage, "outcome": None, "indeterminate": False,
-            "alerts": False,
+            "alerts": False, "parser_version": PARSER_VERSION,
         })
     state["escalation_ledger"] = ledger[-2000:]
     issued = [r for r in ledger if r.get("status") == "issued"]
     resolved = [r for r in issued if r.get("outcome") in (0, 1)]
     positives = sum(r["outcome"] for r in resolved)
     result = {
-        "version": VERSION, "mode": "shadow", "alerts": False,
+        "version": VERSION, "parser_version": PARSER_VERSION,
+        "mode": "shadow", "alerts": False, "migration": migration,
         "calibrated": False, "validated": False, "verdict": "abstain",
         "horizon_days": HORIZON_DAYS, "baseline": BASELINE,
         "denominators": denominators, "coverage": coverage,
@@ -403,6 +840,8 @@ def update_escalation(state, now):
         "events_n": len(events),
         "issued": len(issued),
         "blocked": len([r for r in ledger if r.get("status") == "blocked"]),
+        "superseded": len([r for r in ledger
+                           if r.get("status") == "superseded"]),
         "resolved": len(resolved), "positives": positives,
         "negatives": len(resolved) - positives,
         "indeterminate": len([r for r in issued if r.get("indeterminate")]),
