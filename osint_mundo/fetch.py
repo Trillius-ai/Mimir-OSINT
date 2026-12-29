@@ -1,4 +1,7 @@
 """Acesso HTTP às fontes públicas."""
+import codecs
+import gzip
+import io
 import json
 import re
 import urllib.request
@@ -84,13 +87,50 @@ def friendly_error(message):
     return f"{source}: resposta inválida ou indisponível"
 
 
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+
+
+def _decode_response(data, headers):
+    """Decode an HTTP body, including unsolicited gzip (UN News RSS).
+
+    Some origins return ``Content-Encoding: gzip`` even when the client did
+    not advertise it.  Passing those bytes to XML/JSON parsers made a valid
+    feed look like ``invalid_response``.  Both compressed and decompressed
+    bodies keep the same hard limit, so a small gzip bomb cannot expand
+    without bound.  Unsupported encodings remain an honest invalid response.
+    """
+    encoding = (headers.get("Content-Encoding") or "").strip().lower()
+    if encoding in ("gzip", "x-gzip") or data[:2] == b"\x1f\x8b":
+        try:
+            with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
+                data = stream.read(MAX_RESPONSE_BYTES + 1)
+        except (OSError, EOFError) as exc:
+            raise ValueError("resposta gzip inválida") from exc
+    elif encoding not in ("", "identity"):
+        raise ValueError(f"content-encoding não suportado: {encoding}")
+    if len(data) > MAX_RESPONSE_BYTES:
+        raise ValueError("resposta excede limite de 16 MiB")
+    charset = "utf-8"
+    get_charset = getattr(headers, "get_content_charset", None)
+    if get_charset:
+        charset = get_charset() or charset
+    try:
+        codecs.lookup(charset)
+    except (LookupError, TypeError):
+        charset = "utf-8"
+    return data.decode(charset, "replace")
+
+
 def _fetch(url, timeout=25, ua=None):
-    req = urllib.request.Request(url, headers={"User-Agent": ua or USER_AGENT})
+    req = urllib.request.Request(url, headers={
+        "User-Agent": ua or USER_AGENT,
+        "Accept-Encoding": "gzip",
+    })
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        data = r.read(16 * 1024 * 1024 + 1)
-        if len(data) > 16 * 1024 * 1024:
+        data = r.read(MAX_RESPONSE_BYTES + 1)
+        if len(data) > MAX_RESPONSE_BYTES:
             raise ValueError("resposta excede limite de 16 MiB")
-        return data.decode("utf-8", "replace")
+        return _decode_response(data, r.headers)
 
 
 def fetch(url, timeout=25, ua=None):
