@@ -270,11 +270,24 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 #maturity-body .m-level{padding:9px 0;border-top:1px solid var(--line)}
 #maturity-body .m-count{display:inline-block;min-width:3ch;text-align:center;margin-right:8px;border-radius:4px;background:#02120a}
 #maturity-body .m-note{display:block;color:var(--mut);margin-top:3px}
+#alert-inbox{margin:14px 0;border:1px solid rgba(255,179,0,.65);border-radius:8px;padding:14px;background:linear-gradient(180deg,rgba(255,179,0,.12),rgba(255,51,85,.06));box-shadow:0 0 22px rgba(255,179,0,.12);overflow-wrap:anywhere}
+#alert-inbox[hidden]{display:none}
+#alert-inbox .alert-kicker{color:var(--warn);font-size:11px;letter-spacing:1.6px;text-transform:uppercase}
+#alert-inbox h2{margin:5px 0 6px;color:#ffd166;font-size:20px}
+#alert-inbox .alert-time{color:var(--mut);font-size:12px}
+#alert-inbox .alert-message{white-space:pre-wrap;line-height:1.55;margin:10px 0}
+#alert-inbox .alert-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#alert-inbox .alert-actions button{min-height:40px;padding:8px 12px}
+#alert-history{margin-top:12px;border-top:1px solid rgba(255,179,0,.35);padding-top:10px}
+#alert-history summary{cursor:pointer;color:#ffd166}
+#alert-history-list{margin:10px 0 0;padding-left:20px}
+#alert-history-list li{margin:0 0 10px}
+#alert-history-list .alert-history-message{white-space:pre-wrap;color:var(--txt)}
 </style><link rel="manifest" href="/manifest.json">
 </head><body><div class="wrap">
 <header>
 <div class="headrow"><div><h1>&gt; MIMIR // OSINT<span class="cur">_</span></h1><div class="sub" id="sub">A ligar às fontes…</div><span class="connection" id="connection" data-state="reconnecting" role="status" aria-live="polite">A ligar…</span><button class="refresh" id="sw-update" type="button" hidden onclick="location.reload()">[ NOVA VERSÃO — ATUALIZAR ]</button></div>
-<div class="headactions"><button class="refresh" id="sentinel" onclick="toggleSentinel()">[ SENTINELA ]</button> <span class="small" id="wakestate" title="Anti-suspensão do ecrã"></span> <button class="refresh" onclick="load()">[ ATUALIZAR ]</button>
+<div class="headactions"><button class="refresh" id="alert-open" type="button" hidden>[ ALERTAS ]</button><button class="refresh" id="sentinel" onclick="toggleSentinel()">[ SENTINELA ]</button> <span class="small" id="wakestate" title="Anti-suspensão do ecrã"></span> <button class="refresh" onclick="load()">[ ATUALIZAR ]</button>
 <button class="refresh cogbtn" id="options-open" type="button" aria-label="Opções" title="Opções" aria-haspopup="dialog" aria-controls="options-modal" aria-expanded="false" onclick="openOptions()"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="currentColor"><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(45 12 12)"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(90 12 12)"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(135 12 12)"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(180 12 12)"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(225 12 12)"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(270 12 12)"/><rect x="10.9" y="1.7" width="2.2" height="4.4" rx=".7" transform="rotate(315 12 12)"/><circle cx="12" cy="12" r="6.1" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="12" cy="12" r="2.1"/></g></svg></button></div></div>
 <div class="tabs" id="tabs">
 <button data-tab="geral" class="on" onclick="tab('geral')">Visão geral</button>
@@ -286,6 +299,14 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <button data-tab="espaco" onclick="tab('espaco')">Espaço</button>
 <button data-tab="portugal" onclick="tab('portugal')">Clima</button>
 </div></header>
+<section id="alert-inbox" hidden aria-live="polite" aria-labelledby="alert-title">
+<div class="alert-kicker" id="alert-kicker">Alerta recebido</div>
+<h2 id="alert-title"></h2>
+<div class="alert-time" id="alert-time"></div>
+<div class="alert-message" id="alert-message"></div>
+<div class="alert-actions"><button class="refresh" id="alert-close" type="button">[ FECHAR DETALHE ]</button><button class="refresh" id="alert-clear" type="button">[ LIMPAR HISTÓRICO ]</button></div>
+<details id="alert-history"><summary id="alert-history-summary">Histórico de alertas neste browser</summary><ol id="alert-history-list"></ol></details>
+</section>
 
 <div class="modal-backdrop" id="options-modal" hidden>
 <div class="card modal" role="dialog" aria-modal="true" aria-labelledby="options-title">
@@ -631,6 +652,101 @@ const TRCACHE=readStorageJSON('osint-tr',{})||{};
 // os estáticos. 'orig' mantém interface PT e manchetes no original.
 const L=(pt,en)=>LANG==='en'?en:pt;
 const LOC=()=>LANG==='en'?'en-GB':'pt-PT';
+
+// Fase 33: detalhe de alerta vindo do clique ntfy. O texto viaja só no
+// fragmento (#alerta?...), nunca para o servidor, e é inserido com
+// textContent (sem innerHTML) com limites duros de tamanho.
+const ALERT_HISTORY_KEY='mimir-alert-history';
+const ALERT_LIMITS={hash:8192,title:160,message:2000,timestamp:64,history:20};
+let CURRENT_ALERT=null;
+function cleanAlertText(value,limit){
+ return String(value??'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').trim().slice(0,limit);
+}
+function parseAlertHash(hash){
+ const raw=String(hash||'');
+ if(!raw.startsWith('#alerta?')||raw.length>ALERT_LIMITS.hash)return null;
+ let params;
+ try{params=new URLSearchParams(raw.slice('#alerta?'.length));}catch(e){return null;}
+ const title=cleanAlertText(params.get('title'),ALERT_LIMITS.title);
+ const message=cleanAlertText(params.get('message'),ALERT_LIMITS.message);
+ const tsRaw=cleanAlertText(params.get('ts'),ALERT_LIMITS.timestamp);
+ if(!title&&!message)return null;
+ const parsed=tsRaw?new Date(tsRaw):null;
+ const ts=parsed&&Number.isFinite(parsed.getTime())?parsed.toISOString():'';
+ return {title:title||L('Alerta OSINT','OSINT alert'),message,ts};
+}
+function readAlertHistory(){
+ const rows=readStorageJSON(ALERT_HISTORY_KEY,[]);
+ if(!Array.isArray(rows))return [];
+ return rows.filter(r=>r&&typeof r==='object').map(r=>({
+  title:cleanAlertText(r.title,ALERT_LIMITS.title),
+  message:cleanAlertText(r.message,ALERT_LIMITS.message),
+  ts:cleanAlertText(r.ts,ALERT_LIMITS.timestamp)
+ })).filter(r=>r.title||r.message).slice(0,ALERT_LIMITS.history);
+}
+function saveAlertHistory(rows){
+ try{localStorage.setItem(ALERT_HISTORY_KEY,JSON.stringify(rows.slice(0,ALERT_LIMITS.history)));}catch(e){}
+}
+function alertKey(a){return [a.title,a.message,a.ts].join('\u0000');}
+function rememberAlert(alert){
+ const rows=readAlertHistory().filter(r=>alertKey(r)!==alertKey(alert));
+ rows.unshift(alert);saveAlertHistory(rows);return rows;
+}
+function formatAlertTime(ts){
+ if(!ts)return L('Hora não indicada na notificação.','Time not included in the notification.');
+ const d=new Date(ts);
+ return Number.isFinite(d.getTime())?d.toLocaleString(LOC(),{dateStyle:'medium',timeStyle:'short'}):L('Hora inválida na notificação.','Invalid time in the notification.');
+}
+function updateAlertOpenButton(){
+ const rows=readAlertHistory();
+ const btn=document.getElementById('alert-open');
+ if(btn){btn.hidden=!rows.length;btn.textContent=L(`[ ALERTAS ${rows.length} ]`,`[ ALERTS ${rows.length} ]`);}
+ return rows;
+}
+function renderAlertInbox(){
+ const box=document.getElementById('alert-inbox');
+ if(!box||!CURRENT_ALERT)return;
+ const rows=updateAlertOpenButton();
+ document.getElementById('alert-kicker').textContent=L('Alerta recebido // detalhe da notificação','Received alert // notification detail');
+ document.getElementById('alert-title').textContent=CURRENT_ALERT.title;
+ document.getElementById('alert-time').textContent=formatAlertTime(CURRENT_ALERT.ts);
+ document.getElementById('alert-message').textContent=CURRENT_ALERT.message||L('Sem texto adicional na notificação.','No additional text in the notification.');
+ document.getElementById('alert-close').textContent=L('[ FECHAR DETALHE ]','[ CLOSE DETAIL ]');
+ document.getElementById('alert-clear').textContent=L('[ LIMPAR HISTÓRICO ]','[ CLEAR HISTORY ]');
+ document.getElementById('alert-history-summary').textContent=L(`Histórico de alertas neste browser (${rows.length})`,`Alert history in this browser (${rows.length})`);
+ const list=document.getElementById('alert-history-list');
+ list.replaceChildren(...rows.map(row=>{
+  const li=document.createElement('li');
+  const head=document.createElement('strong');head.textContent=row.title;
+  const time=document.createElement('div');time.className='alert-time';time.textContent=formatAlertTime(row.ts);
+  const body=document.createElement('div');body.className='alert-history-message';body.textContent=row.message;
+  li.append(head,time,body);return li;
+ }));
+ box.hidden=false;
+}
+function initAlertInbox(){
+ updateAlertOpenButton();
+ const open=document.getElementById('alert-open');
+ if(open&&!open.dataset.bound){open.dataset.bound='1';open.onclick=()=>{
+  const rows=readAlertHistory();if(!rows.length)return;
+  CURRENT_ALERT=rows[0];renderAlertInbox();
+  document.getElementById('alert-inbox').scrollIntoView({block:'start'});
+ };}
+ const alert=parseAlertHash(location.hash);
+ if(alert){CURRENT_ALERT=alert;rememberAlert(alert);renderAlertInbox();}
+ const close=document.getElementById('alert-close');
+ if(close&&!close.dataset.bound){close.dataset.bound='1';close.onclick=()=>{
+  document.getElementById('alert-inbox').hidden=true;
+  if(location.hash.startsWith('#alerta?'))history.replaceState(null,'',location.pathname+location.search+'#geral');
+ };}
+ const clear=document.getElementById('alert-clear');
+ if(clear&&!clear.dataset.bound){clear.dataset.bound='1';clear.onclick=()=>{
+  try{localStorage.removeItem(ALERT_HISTORY_KEY);}catch(e){}
+  if(CURRENT_ALERT)rememberAlert(CURRENT_ALERT);
+  renderAlertInbox();
+ };}
+}
+window.addEventListener('hashchange',initAlertInbox);
 let CONNECTION='reconnecting',LAST_SNAPSHOT_WARM=0,RECONNECT_TIMER=null;
 function setConnection(state,asOf){
  CONNECTION=state;
@@ -702,7 +818,7 @@ function setLang(v){LANG=v;localStorage.setItem('osint-lang',v);applyLang();
  // traduzidas para a língua anterior ficavam visíveis (ou o original EN)
  // quando a nova tradução falhava/demorava.
  if(DATA)DATA.news.forEach(n=>{delete n._shown;});
- if(DATA){load();renderClimate();}}
+ if(DATA){load();renderClimate();} updateAlertOpenButton();if(CURRENT_ALERT)renderAlertInbox();}
 // Interface bilingue: textos estáticos PT/EN conforme a língua preferencial
 const I18N={'Visão geral':'Overview','Manchetes':'Headlines','Desastres':'Disasters','Mercados':'Markets','Cibersegurança':'Cybersecurity','Previsões':'Forecasts','Espaço':'Space','Clima':'Climate',
 'Índice de estabilidade global // tensão':'Global stability index // tension','Mapa mundial de eventos':'World events map',
@@ -773,7 +889,7 @@ function applyLang(){
   while(node=walker.nextNode()){
    const parent=node.parentElement;
    if(!parent||['SCRIPT','STYLE'].includes(parent.tagName))continue;
-   if(parent.closest('#news,#archive-results,#archive-search-status,#tparts,#tdetail,#sub,#connection,#sw-update,#errors,#forecast5,#emergency,#armar-list,#warstats,#wartop,#warlist,#mapinfo'))continue;
+   if(parent.closest('#alert-inbox,#news,#archive-results,#archive-search-status,#tparts,#tdetail,#sub,#connection,#sw-update,#errors,#forecast5,#emergency,#armar-list,#warstats,#wartop,#warlist,#mapinfo'))continue;
    if(node.nodeValue.trim())STATIC_NODES.push([node,node.nodeValue]);
   }
  }
@@ -1729,6 +1845,7 @@ async function load(){
  document.getElementById('errors').textContent=[d.errors.length?('> '+L('fontes com falha: ','failing sources: ')+d.errors.map(cleanErr).join(' · ')):'',gnote].filter(Boolean).join(' · ');
 }
 applyLang();
+initAlertInbox();
 const start=(location.hash||'').slice(1);
 if(['geral','noticias','desastres','mercados','ciber','previsoes','espaco','portugal','clima'].includes(start))tab(start);
 function markScroll(){document.querySelectorAll('.card:not(.modal)').forEach(c=>{c.tabIndex=0;let a=c.querySelector('.scrollarrow');if(c.scrollHeight>c.clientHeight+8){if(!a){a=document.createElement('div');a.className='scrollarrow';a.textContent='▼';a.style.cssText='position:sticky;bottom:2px;float:right;color:#00ff88;font-size:18px;text-shadow:0 0 8px #00ff88;pointer-events:none';c.appendChild(a);}a.style.display=c.scrollTop+c.clientHeight>=c.scrollHeight-8?'none':'block';}else if(a)a.style.display='none';c.onscroll=()=>markScroll();});}
