@@ -201,6 +201,10 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
  #panel-mercados>.grid{grid-template-rows:minmax(0,1fr) minmax(0,1.4fr)}
  #panel-mercados>.grid>.card:nth-child(5){grid-column:span 1}
  #panel-previsoes>.grid{grid-template-rows:minmax(0,1.25fr) minmax(0,.8fr) minmax(0,.55fr)}
+ #panel-eventos>.grid{grid-template-rows:minmax(0,1.35fr) minmax(0,.8fr)}
+ #event-map{flex:1 1 auto;height:100%;min-height:0}
+ #event-list{flex:0 1 auto;max-height:34%;overflow-y:auto}
+ #chokepoints{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:1.4rem;overflow-y:auto}
  #panel-previsoes>.grid>.card:nth-child(4){grid-column:span 2}
  #panel-previsoes>.grid>.card:nth-child(6){grid-column:span 2}
  #panel-previsoes #anomalies{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
@@ -238,6 +242,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
  #panel-espaco .card:last-child{grid-column:span 2}
 }
 @media(max-width:640px){
+ #chokepoints{display:block}
  #panel-espaco .grid{grid-template-columns:1fr !important}
  #panel-espaco .card:last-child{grid-column:span 1}
  .headrow{flex-direction:column;align-items:stretch}
@@ -301,6 +306,7 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <div class="tabs" id="tabs">
 <button data-tab="geral" class="on" onclick="tab('geral')">Visão geral</button>
 <button data-tab="noticias" onclick="tab('noticias')">Manchetes</button>
+<button data-tab="eventos" onclick="tab('eventos')">Eventos</button>
 <button data-tab="desastres" onclick="tab('desastres')">Desastres</button>
 <button data-tab="mercados" onclick="tab('mercados')">Mercados</button>
 <button data-tab="ciber" onclick="tab('ciber')">Cibersegurança</button>
@@ -388,6 +394,23 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 </details>
 <p class="small" id="news-note"></p><ul id="news"></ul></div>
 </section>
+
+<section class="panel" id="panel-eventos">
+<div class="grid">
+<div class="card span2"><h2>Mapa de eventos verificáveis // sombra</h2>
+<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:6px 0">
+<label class="small">Tipo <select id="event-type" onchange="renderFase45(DATA)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit"><option value="">Todos</option></select></label>
+<label class="small">Confiança <select id="event-status" onchange="renderFase45(DATA)" style="background:#02120a;color:#00ff88;border:1px solid rgba(0,255,136,.4);padding:9px;border-radius:4px;font:inherit"><option value="">Todos</option><option value="primary_corroborated">Primária + corroboração</option><option value="corroborated">Corroborado</option><option value="primary_only">Só primária</option><option value="unverified">Não verificado</option><option value="disputed">Disputado</option></select></label>
+</div>
+<p class="small" id="event-map-status"></p>
+<canvas id="event-map" width="1600" height="800" role="img" aria-label="Mapa de eventos verificáveis"></canvas>
+<ul id="event-list"></ul>
+<p class="small">Marcador é relato geolocalizado, não prova de ocorrência. Sem coordenadas da fonte, o evento fica na lista sem localização; nunca recebe centróide inventado. Confiança por componentes, não é probabilidade.</p></div>
+<div class="card"><h2>Perfis de país // exposição Portugal</h2><p class="small" id="country-profiles-status"></p><ul id="country-profiles"></ul>
+<p class="small">Eventos como local/actor/alvo e corroboração. Sem canais bilaterais recolhidos, exposição a Portugal é insuficiente, nunca zero.</p></div>
+<div class="card span3"><h2>Chokepoints // exposição Portugal</h2><p class="small" id="chokepoints-status"></p><ul id="chokepoints"></ul>
+<p class="small">Eventos próximos por raio declarado; AIS seleccionado e ADS-B militar já recolhidos. Sem baseline histórica, desvio é desconhecido, não zero.</p></div>
+</div></section>
 
 <section class="panel" id="panel-desastres">
 <div class="grid">
@@ -838,7 +861,7 @@ function setLang(v){LANG=v;localStorage.setItem('osint-lang',v);applyLang();
  if(DATA)DATA.news.forEach(n=>{delete n._shown;});
  if(DATA){load();renderClimate();} updateAlertOpenButton();if(CURRENT_ALERT)renderAlertInbox();}
 // Interface bilingue: textos estáticos PT/EN conforme a língua preferencial
-const I18N={'Visão geral':'Overview','Manchetes':'Headlines','Desastres':'Disasters','Mercados':'Markets','Cibersegurança':'Cybersecurity','Previsões':'Forecasts','Espaço':'Space','Clima':'Climate',
+const I18N={'Visão geral':'Overview','Manchetes':'Headlines','Desastres':'Disasters','Mercados':'Markets','Cibersegurança':'Cybersecurity','Previsões':'Forecasts','Espaço':'Space','Clima':'Climate','Eventos':'Events','Mapa de eventos verificáveis // sombra':'Verifiable events map // shadow','Perfis de país // exposição Portugal':'Country profiles // Portugal exposure','Chokepoints // exposição Portugal':'Chokepoints // Portugal exposure',
 'Índice de estabilidade global // tensão':'Global stability index // tension','Mapa mundial de eventos':'World events map',
 'Conflitos // países com mais eventos':'Conflicts // countries with most events','Conflitos // eventos mais mencionados':'Conflicts // most mentioned events',
 'Manchetes // últimas 24 h':'Headlines // last 24 h','Pesquisa no arquivo':'Archive search','Manchetes arquivadas e previsões, com fonte e data. Manchetes continuam não verificadas.':'Archived headlines and forecasts, with source and date. Headlines remain unverified.','Tipo':'Type','Tudo':'All','Manchetes':'Headlines','Previsões':'Forecasts','[ PESQUISAR ]':'[ SEARCH ]','Sismos M4.5+ // USGS':'Earthquakes M4.5+ // USGS','Alertas // GDACS':'Alerts // GDACS',
@@ -1229,6 +1252,7 @@ document.addEventListener('mousemove',()=>{document.body.style.cursor='';clearTi
 
 function tab(id){ if(id==='mercados')setTimeout(drawEssChart,30); if(id==='espaco')setTimeout(drawGlobe,30);
  if(id==='geral')setTimeout(()=>{if(DATA)drawMap(DATA);},30);
+ if(id==='eventos')setTimeout(()=>{if(DATA)renderFase45(DATA);},30);
  if(id==='portugal')setTimeout(drawRadar,30);
  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===id));
  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('on',p.id==='panel-'+id));
@@ -1757,6 +1781,53 @@ function renderForecastReview(d){
   (firing.length?firing.join(', '):L('nenhum dispararia','none would fire'))+
   ' · '+L('cobertura de regras ','rule coverage ')+esc(cov.evaluable??'—')+'/'+esc(cov.total??'—');
 }
+function renderFase45(d){
+ if(!d||!document.getElementById('event-map'))return;
+ const f=d.fase45||{},em=f.event_map||{},den=em.denominators||{};
+ const points=em.points||[],unlocated=em.unlocated||[];
+ const typeSel=document.getElementById('event-type'),statusSel=document.getElementById('event-status');
+ const curType=typeSel.value,types=[...new Set([...points,...unlocated].map(e=>e.type).filter(Boolean))].sort();
+ typeSel.innerHTML='<option value="">'+L('Todos','All')+'</option>'+types.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');
+ typeSel.value=types.includes(curType)?curType:'';
+ const keep=e=>(!typeSel.value||e.type===typeSel.value)&&(!statusSel.value||e.confidence?.status===statusSel.value);
+ const shownPoints=points.filter(keep),shownUnlocated=unlocated.filter(keep);
+ document.getElementById('event-map-status').textContent=f.version?
+  `${L('Analisados','Scanned')} ${den.scanned??'—'} · ${L('eventos','events')} ${den.events??'—'} · ${L('no mapa','mapped')} ${shownPoints.length}/${den.mapped??points.length} · ${L('sem localização','unlocated')} ${shownUnlocated.length}/${den.unlocated??unlocated.length} · ${L('relatos deduplicados','deduped reports')} ${den.deduped_reports??'—'} · ${L('corroborados','corroborated')} ${den.corroborated??'—'} · ${L('sombra, sem alertas','shadow, no alerts')}`:
+  L('A recolher eventos verificáveis…','Collecting verifiable events…');
+ const cv=document.getElementById('event-map'),x=cv.getContext('2d'),W=cv.width,H=cv.height;
+ x.fillStyle='#02100a';x.fillRect(0,0,W,H);
+ x.strokeStyle='rgba(0,229,255,.16)';x.lineWidth=1;
+ for(let lon=-180;lon<=180;lon+=30){x.beginPath();x.moveTo((lon+180)/360*W,0);x.lineTo((lon+180)/360*W,H);x.stroke();}
+ for(let lat=-60;lat<=60;lat+=30){x.beginPath();x.moveTo(0,(90-lat)/180*H);x.lineTo(W,(90-lat)/180*H);x.stroke();}
+ if(typeof LAND!=='undefined'){x.fillStyle='rgba(0,255,136,.16)';x.strokeStyle='rgba(0,255,136,.42)';
+  for(const poly of LAND){x.beginPath();poly.forEach((pt,i)=>{const px=(pt[0]+180)/360*W,py=(90-pt[1])/180*H;i?x.lineTo(px,py):x.moveTo(px,py);});x.closePath();x.fill();x.stroke();}}
+ const colors={primary_corroborated:'#00ff88',corroborated:'#00e5ff',primary_only:'#ffd700',unverified:'#ffb300',disputed:'#ff3355'};
+ for(const e of shownPoints){const px=(e.lon+180)/360*W,py=(90-e.lat)/180*H;
+  x.fillStyle=colors[e.confidence?.status]||'#ffb300';x.shadowColor=x.fillStyle;x.shadowBlur=10;
+  x.beginPath();x.arc(px,py,5+(e.confidence?.score||0)/18,0,Math.PI*2);x.fill();}
+ x.shadowBlur=0;
+ const rows=[...shownPoints,...shownUnlocated].sort((a,b)=>(b.confidence?.score||0)-(a.confidence?.score||0)).slice(0,30);
+ document.getElementById('event-list').innerHTML=rows.map(e=>{
+  const url=(e.sources||[]).find(s=>s.url)?.url,domains=(e.provenance?.domains||[]).join(', ');
+  const pair=e.actor||e.target?` · ${esc(e.actor||'—')} → ${esc(e.target||'—')}`:'';
+  const place=e.location_name||e.country||L('sem localização','unlocated');
+  return `<li><b>${esc(e.type)}</b> ${url?`<a href="${safeHref(url)}" target="_blank" rel="noopener">${esc(e.title)}</a>`:esc(e.title)} <span class="small">${esc(place)}${pair} · ${esc(e.confidence?.status||'unverified')} ${e.confidence?.score??'—'}/100 · ${e.reports??1} ${L('relatos','reports')} · ${e.confidence?.components?.independent_clusters??'—'} ${L('clusters independentes','independent clusters')}${domains?' · '+esc(domains):''} · ${rel(e.reported_at)}</span></li>`;}).join('')
+  ||'<li>'+L('Sem eventos neste filtro.','No events in this filter.')+'</li>';
+ const cp=f.country_profiles||{},cpDen=cp.denominators||{},profiles=cp.profiles||[];
+ document.getElementById('country-profiles-status').textContent=f.version?
+  `${L('Países','Countries')} ${cpDen.profiles_returned??profiles.length}/${cpDen.countries??profiles.length} · ${L('com exposição observada','with observed exposure')} ${cpDen.with_exposure??0}/${cpDen.countries??profiles.length}`:'';
+ document.getElementById('country-profiles').innerHTML=profiles.slice(0,20).map(p=>{
+  const types=Object.entries(p.types||{}).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>esc(k)+' '+v).join(', ');
+  const ex=p.portugal_exposure||{};
+  return `<li><b>${esc(p.country)}</b> <span class="small">${p.events} ${L('eventos','events')} (${L('local','location')} ${p.events_as_location} · actor ${p.events_as_actor} · ${L('alvo','target')} ${p.events_as_target}) · ${p.corroborated} ${L('corroborados','corroborated')}${types?' · '+types:''} · ${L('exposição PT','PT exposure')} ${esc(ex.status||'insufficient')} ${ex.channels_observed?.length??0}/${ex.channels_total_declared??0} ${L('canais','channels')}</span></li>`;}).join('')
+  ||'<li>'+L('Sem perfis ainda.','No profiles yet.')+'</li>';
+ const ch=f.chokepoints||{},chDen=ch.denominators||{},cps=ch.chokepoints||[];
+ document.getElementById('chokepoints-status').textContent=f.version?
+  `${L('Chokepoints','Chokepoints')} ${chDen.chokepoints??cps.length} · ${L('com tráfego AIS','with AIS traffic')} ${chDen.with_traffic??0}/${chDen.chokepoints??cps.length} · ${L('com eventos próximos','with nearby events')} ${chDen.with_nearby_events??0}/${chDen.chokepoints??cps.length}`:'';
+ document.getElementById('chokepoints').innerHTML=cps.map(c=>`<li><b>${esc(c.name)}</b> <span class="small">${c.nearby_events} ${L('eventos próximos','nearby events')} (${c.nearby_corroborated} ${L('corroborados','corroborated')}${c.nearby_types?.length?' · '+esc(c.nearby_types.join(', ')):''}) · AIS ${c.ais_ships??'—'} · ADS-B ${c.adsb_aircraft??'—'} · ${L('desvio','deviation')} ${c.traffic_deviation_pct==null?L('sem baseline','no baseline'):fmt(c.traffic_deviation_pct,1)+'%'} · ${L('canais PT','PT channels')}: ${esc((c.portugal_exposure_channels||[]).join(', '))} · ${esc(c.status)}</span></li>`).join('')
+  ||'<li>'+L('Sem chokepoints ainda.','No chokepoints yet.')+'</li>';
+}
+
 async function load(){
  let response;
  try{
@@ -1778,7 +1849,7 @@ async function load(){
  const d=DATA;
  setConnection(d.offline?'offline':'online',d.offline_snapshot?.as_of||d.updated);
  if(d.offline)scheduleReconnect();else warmOfflineSnapshots();
- renderContext(d);renderSeismic(d);renderForecastReview(d);
+ renderContext(d);renderSeismic(d);renderForecastReview(d);renderFase45(d);
  document.getElementById('sub').textContent=`> ${L('atualizado','updated')} ${rel(d.updated)} · ${d.updated?new Date(d.updated).toLocaleString(LOC()):'—'} · ${L('fontes públicas · recolha de 30 em 30 min','public sources · collected every 30 min')}`;
  if(d.quality){document.getElementById('sub').textContent+=' · '+L('Cobertura de dados','Data coverage')+' '+d.quality.coverage+'%'+(d.quality.provisional?' · '+L('Índice provisório','Provisional index'):'');}
  if(d.offline)document.getElementById("sub").textContent+=" · "+L("OFFLINE — snapshot limitado de ","OFFLINE — limited snapshot from ")+(d.offline_snapshot?.as_of?new Date(d.offline_snapshot.as_of).toLocaleString(LOC()):'—');
@@ -1925,7 +1996,7 @@ async function load(){
 applyLang();
 initAlertInbox();
 const start=(location.hash||'').slice(1);
-if(['geral','noticias','desastres','mercados','ciber','previsoes','espaco','portugal','clima'].includes(start))tab(start);
+if(['geral','noticias','eventos','desastres','mercados','ciber','previsoes','espaco','portugal','clima'].includes(start))tab(start);
 function markScroll(){document.querySelectorAll('.card:not(.modal)').forEach(c=>{c.tabIndex=0;let a=c.querySelector('.scrollarrow');if(c.scrollHeight>c.clientHeight+8){if(!a){a=document.createElement('div');a.className='scrollarrow';a.textContent='▼';a.style.cssText='position:sticky;bottom:2px;float:right;color:#00ff88;font-size:18px;text-shadow:0 0 8px #00ff88;pointer-events:none';c.appendChild(a);}a.style.display=c.scrollTop+c.clientHeight>=c.scrollHeight-8?'none':'block';}else if(a)a.style.display='none';c.onscroll=()=>markScroll();});}
 setInterval(markScroll,1500);
 // Anti-suspensão: Wake Lock só existe em contexto seguro (HTTPS/localhost),

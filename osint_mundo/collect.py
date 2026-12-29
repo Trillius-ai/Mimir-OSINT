@@ -1,4 +1,3 @@
-"""Recolha principal de 30 em 30 minutos e índice de tensão."""
 import copy
 import json
 import logging
@@ -17,6 +16,7 @@ from .cyber import collect_cyber_panel, cyber_points, kev_stats
 from .eonet import API as EONET_API
 from .eonet import disaster_points, parse_catalogue, shadow_score
 from .escalation import update_escalation
+from .event_map import update_event_map
 from .evidence import archive_cycle
 from .extra import collect_extra
 from .fetch import fetch, fetch_json, friendly_error
@@ -455,6 +455,9 @@ def collect():
         update_source_rating(state, datetime.now(timezone.utc))
         # Fase 40: backfill walk-forward sombra, coortes separadas.
         update_historical_backfill(state, datetime.now(timezone.utc))
+        # Fase 45: mapa/perfis/chokepoints sombra, so dados ja recolhidos;
+        # sem alertas nem efeito em indice/previsoes/escalada.
+        update_event_map(state, datetime.now(timezone.utc))
         state["analytical_notices"] = update_notices(state["history"], state.get("analytical_notices"))
         state["simulated_alerts"] = update_simulated_alerts(state, state.get("simulated_alerts"), datetime.now(timezone.utc).isoformat())
         state["updated"] = datetime.now(timezone.utc).isoformat()
