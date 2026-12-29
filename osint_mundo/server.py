@@ -297,6 +297,10 @@ class Handler(BaseHTTPRequestHandler):
                     slim["forecast_candidates"] = slim["forecast_candidates"][-16:]
                 if isinstance(slim.get("opportunity_ledger"), list):
                     slim["opportunity_ledger"] = slim["opportunity_ledger"][-45:]
+                if isinstance(slim.get("escalation_ledger"), list):
+                    slim["escalation_ledger"] = slim["escalation_ledger"][-60:]
+                if isinstance(slim.get("escalation_events"), list):
+                    slim["escalation_events"] = slim["escalation_events"][-100:]
             body = json.dumps(slim).encode()
             headers = list(no_store)
             if "gzip" in (self.headers.get("Accept-Encoding") or ""):

@@ -192,8 +192,9 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
  #panel-ciber>.grid{grid-template-columns:repeat(2,minmax(0,1fr))}
  #panel-mercados>.grid{grid-template-rows:minmax(0,1fr) minmax(0,1.4fr)}
  #panel-mercados>.grid>.card:nth-child(5){grid-column:span 1}
- #panel-previsoes>.grid{grid-template-rows:minmax(0,1.35fr) minmax(0,.8fr)}
+ #panel-previsoes>.grid{grid-template-rows:minmax(0,1.25fr) minmax(0,.8fr) minmax(0,.55fr)}
  #panel-previsoes>.grid>.card:nth-child(3){grid-column:span 2}
+ #panel-previsoes>.grid>.card:nth-child(5){grid-column:span 3}
  #panel-previsoes #anomalies{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
    column-gap:1.4rem;overflow:visible}
  #panel-espaco>.grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.8fr)!important;
@@ -428,6 +429,8 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <p class="small" id="fscore"></p><ul id="forecasts"></ul>
 <details style="overflow-y:auto;min-height:0"><summary id="calibration-title">Calibração por tipo de previsão</summary><ul id="calibration-groups"></ul><a href="/api/forecasts" id="forecast-archive" target="_blank" rel="noopener">Arquivo JSON</a></details>
 <p class="small">Cada previsão é registada antes do evento, com probabilidade e linha de base. Ao resolver, comparamos o erro de Brier: menor é melhor. Só vale se bater a linha de base.</p></div>
+<div class="card"><h2>Cadeia de escalada militar // sombra</h2><p class="small" id="escalation-status"></p><ul id="escalation"></ul>
+<p class="small">Precursores relatados por actor→alvo, score transparente com decay de 7 dias. Probabilidade 7d não calibrada, veredicto abstém-se; sem alertas. Ausência de manchete não é zero.</p></div>
 <div class="card"><h2>Sinais físicos e anomalia composta</h2><p class="small" id="composite"></p><ul id="signals"></ul></div>
 <div class="card"><h2>Anomalia por país</h2><ul id="anomalies"></ul>
 <p class="small">Eventos de conflito ativo (War Map) por país nas últimas 24 h, face à linha de base de cada país (z robusto).</p></div>
@@ -1785,6 +1788,9 @@ async function load(){
  document.getElementById('forecasts').innerHTML=groupBy([...(d.forecasts||[])].sort((a,b)=>String(a.created).localeCompare(String(b.created))),f=>f.question).map(g=>{const f=g[g.length-1],prev=g[g.length-2];
   const trend=prev?' · '+L('tendência','trend')+' '+(f.prob>prev.prob?'▲':f.prob<prev.prob?'▼':'=')+' '+fmt(Math.abs(f.prob-prev.prob)*100,0)+' pp':'';
   return `<li><b>${Math.round(f.prob*100)}%</b> ${esc(trForecast(f.question))} <span class="small">${L('base','baseline')} ${Math.round(f.baseline*100)}%${trend} · ${g.length} ${L('emissões, última','issues, latest')} ${new Date(f.created).toLocaleDateString(LOC())} · ${L('resolve','resolves')} ${new Date(f.resolve_at).toLocaleDateString(LOC())}${f.indeterminate?' · '+L('INDETERMINADA','INDETERMINATE'):f.outcome===null?'':f.outcome?' · <span class="up">ACONTECEU</span>':' · <span class="down">NÃO ACONTECEU</span>'}</span></li>`;}).slice(-15).reverse().join('')||'<li>'+L('Sem previsões ainda.','No forecasts yet.')+'</li>';
+ const esc36=d.military_escalation||{},escChains=esc36.chains||[];
+ document.getElementById('escalation-status').textContent=esc36.version?`${L('Manchetes analisadas','Headlines scanned')} ${esc36.denominators?.headlines_scanned??'—'} · ${L('tipificadas','typed')} ${esc36.denominators?.typed??'—'} · ${L('ligadas','linked')} ${esc36.denominators?.linked??'—'} · ${L('emitidas','issued')} ${esc36.issued??'—'} / ${L('resolvidas','resolved')} ${esc36.resolved??'—'} · abstain`:'';
+ document.getElementById('escalation').innerHTML=escChains.slice(0,8).map(c=>`<li><b>${esc(c.actor)} → ${esc(c.target)}</b> · score ${esc(c.score)} · <b>${Math.round((c.prob_7d_shadow||0)*100)}%</b> <span class="small">${L('sombra 7d não calibrada','uncalibrated 7d shadow')} · ${esc(c.precursors_n)} ${L('precursores','precursors')} · ${esc(c.domains_n)} ${L('domínios','domains')}${c.outcome_strike?' · <span class="up">STRIKE</span>':''}<br>${(c.sequence||[]).map(e=>esc(String(e.ts).slice(0,10))+' '+esc(e.kind)).join(' → ')}</span></li>`).join('')||'<li>'+L('Sem cadeia actor→alvo nas manchetes actuais.','No actor→target chain in current headlines.')+'</li>';
  const anom=d.anomalies||[],anomHot=anom.filter(a=>a.z!=null&&Math.abs(a.z)>=1.5);
  document.getElementById('anomalies').innerHTML=anomHot.map(a=>`<li><b>${esc(a.country)}</b>: ${a.today} ${L('eventos War Map/24 h','War Map events/24 h')} <span class="${a.z>=2?'m6':'m5'}">z=${fmt(a.z)}</span>${a.today<10?' <span class="small">('+L('amostra pequena, ler com cautela','small sample, read with caution')+')</span>':''}</li>`).join('')
   +'<li class="small">'+(anom.length-anomHot.length)+' '+L('países dentro do normal ou com linha de base a formar','countries within normal range or with baseline forming')+'</li>';
