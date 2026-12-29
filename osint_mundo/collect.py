@@ -41,6 +41,7 @@ from .signals import update_signals
 from .simulated_alerts import update_simulated_alerts
 from .source_cache import cache_age_hours, cache_fresh, record_cache
 from .source_health import NEWS_MAX_AGE, TIMELINE_MAX_AGE, ship_data_fresh
+from .source_rating import update_source_rating
 from .state import cache_ready, lock, state
 from .storage import prepare_archive_search, read_forecast_archive, record_snapshot, save_cache
 from .ucdp import collect_ucdp
@@ -447,6 +448,9 @@ def collect():
         update_opportunities(state, datetime.now(timezone.utc))
         # Fase 36: cadeia actor->alvo em sombra, sem alertas nem indice.
         update_escalation(state, datetime.now(timezone.utc))
+        # Fase 39: cotacao de fontes em sombra; nao altera indice,
+        # previsoes, escalada nem alertas, e nao exclui fonte nenhuma.
+        update_source_rating(state, datetime.now(timezone.utc))
         state["analytical_notices"] = update_notices(state["history"], state.get("analytical_notices"))
         state["simulated_alerts"] = update_simulated_alerts(state, state.get("simulated_alerts"), datetime.now(timezone.utc).isoformat())
         state["updated"] = datetime.now(timezone.utc).isoformat()

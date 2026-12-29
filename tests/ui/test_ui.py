@@ -714,6 +714,13 @@ def test_forecast_tab_denominators_and_next_resolutions(page_factory, nome):
     esc = page.locator("#escalation-status").inner_text()
     assert "sem ligação 10" in esc and "cadeias 1" in esc
     assert "bloqueadas 1" in esc and "abstain (faltam 30 janelas)" in esc
+    rating = page.locator("#source-rating-status").inner_text()
+    assert "Registo 12" in rating and "observadas 2" in rating
+    assert "com adjudicações suficientes 0/12" in rating
+    assert "insuficiente 12" in rating
+    rating_list = page.locator("#source-rating").inner_text()
+    assert "BBC" in rating_list and "adjudicadas 0/20" in rating_list
+    assert "RTP" in rating_list
     assert _overflow_x(page) <= 1
     assert not errors, errors
 

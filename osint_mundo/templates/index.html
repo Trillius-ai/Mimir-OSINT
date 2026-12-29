@@ -193,8 +193,8 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
  #panel-mercados>.grid{grid-template-rows:minmax(0,1fr) minmax(0,1.4fr)}
  #panel-mercados>.grid>.card:nth-child(5){grid-column:span 1}
  #panel-previsoes>.grid{grid-template-rows:minmax(0,1.25fr) minmax(0,.8fr) minmax(0,.55fr)}
- #panel-previsoes>.grid>.card:nth-child(3){grid-column:span 2}
- #panel-previsoes>.grid>.card:nth-child(5){grid-column:span 3}
+ #panel-previsoes>.grid>.card:nth-child(4){grid-column:span 2}
+ #panel-previsoes>.grid>.card:nth-child(6){grid-column:span 2}
  #panel-previsoes #anomalies{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
    column-gap:1.4rem;overflow:visible}
  #panel-espaco>.grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.8fr)!important;
@@ -431,6 +431,8 @@ canvas{width:100%;height:auto;display:block;border-radius:4px;background:#02100a
 <p class="small">Cada previsão é registada antes do evento, com probabilidade e linha de base. Ao resolver, comparamos o erro de Brier: menor é melhor. Só vale se bater a linha de base.</p></div>
 <div class="card"><h2>Cadeia de escalada militar // sombra</h2><p class="small" id="escalation-status"></p><ul id="escalation"></ul>
 <p class="small">Precursores relatados por actor→alvo, score transparente com decay de 7 dias. Probabilidade 7d não calibrada, veredicto abstém-se; sem alertas. Ausência de manchete não é zero.</p></div>
+<div class="card"><h2>Cotação de fontes // sombra</h2><p class="small" id="source-rating-status"></p><ul id="source-rating"></ul>
+<p class="small">Precisão só com alegações adjudicadas (mínimo 20 resolvidas), com shrinkage e intervalo de Wilson. Sem amostra suficiente: insuficiente, nunca 0%. Sem exclusão automática nem efeito no índice, previsões, escalada ou alertas; evidência preservada.</p></div>
 <div class="card"><h2>Sinais físicos e anomalia composta</h2><p class="small" id="composite"></p><ul id="signals"></ul></div>
 <div class="card"><h2>Anomalia por país</h2><ul id="anomalies"></ul>
 <p class="small">Eventos de conflito ativo (War Map) por país nas últimas 24 h, face à linha de base de cada país (z robusto).</p></div>
@@ -1797,6 +1799,9 @@ async function load(){
  const esc36=d.military_escalation||{},escChains=esc36.chains||[];
  document.getElementById('escalation-status').textContent=esc36.version?`${L('Manchetes analisadas','Headlines scanned')} ${esc36.denominators?.headlines_scanned??'—'} · ${L('tipificadas','typed')} ${esc36.denominators?.typed??'—'} · ${L('ligadas','linked')} ${esc36.denominators?.linked??'—'} · ${L('sem ligação','unlinked')} ${esc36.denominators?.unlinked??'—'} · ${L('cadeias','chains')} ${esc36.chains_n??escChains.length} · ${L('emitidas','issued')} ${esc36.issued??'—'} / ${L('resolvidas','resolved')} ${esc36.resolved??'—'} · ${L('bloqueadas','blocked')} ${esc36.blocked??'—'} · abstain`+(esc36.remaining_to_descriptive?' ('+L('faltam','needs')+' '+esc36.remaining_to_descriptive.windows+' '+L('janelas','windows')+')':''):'';
  document.getElementById('escalation').innerHTML=escChains.slice(0,8).map(c=>`<li><b>${esc(c.actor)} → ${esc(c.target)}</b> · score ${esc(c.score)} · <b>${Math.round((c.prob_7d_shadow||0)*100)}%</b> <span class="small">${L('sombra 7d não calibrada','uncalibrated 7d shadow')} · ${esc(c.precursors_n)} ${L('precursores','precursors')} · ${esc(c.domains_n)} ${L('domínios','domains')}${c.outcome_strike?' · <span class="up">STRIKE</span>':''}<br>${(c.sequence||[]).map(e=>esc(String(e.ts).slice(0,10))+' '+esc(e.kind)).join(' → ')}</span></li>`).join('')||'<li>'+L('Sem cadeia actor→alvo nas manchetes actuais.','No actor→target chain in current headlines.')+'</li>';
+ const sr=d.source_rating||{},srDen=sr.denominators||{},srStates=sr.states||{};
+ document.getElementById('source-rating-status').textContent=sr.version?`${L('Registo','Registry')} ${srDen.registry_n??'—'} · ${L('observadas','observed')} ${srDen.observed_n??'—'} · ${L('manchetes','headlines')} ${srDen.headlines_n??'—'} · ${L('clusters independentes','independent clusters')} ${srDen.clusters_n??'—'} · ${L('com adjudicações suficientes','with enough adjudications')} ${srDen.adjudicated_sources_n??'—'}/${srDen.registry_n??'—'} · ${L('insuficiente','insufficient')} ${srStates.insuficiente??0} · ${L('observação','watch')} ${srStates.observacao??0} · ${L('normal','normal')} ${srStates.normal??0}`:'';
+ document.getElementById('source-rating').innerHTML=(sr.sources||[]).filter(s=>s.headlines_n||s.adjudicated?.resolved).slice(0,12).map(s=>`<li><b>${esc(s.name)}</b> <span class="small">${esc(s.domain)} · ${esc(s.state)} · ${s.headlines_n} ${L('manchetes','headlines')} · ${L('adjudicadas','adjudicated')} ${s.adjudicated?.resolved??0}/${sr.min_adjudicated??20}${s.accuracy_shrunk!=null?' · '+L('precisão encolhida','shrunk accuracy')+' '+Math.round(s.accuracy_shrunk*100)+'%':''}${s.wilson95?' · Wilson '+Math.round(s.wilson95[0]*100)+'–'+Math.round(s.wilson95[1]*100)+'%':''} · ${esc(s.cluster)} · ${esc(s.primacy)}${s.flags?.length?' · '+s.flags.map(esc).join(', '):''}</span></li>`).join('')||'<li>'+L('Sem fontes observadas neste ciclo.','No sources observed this cycle.')+'</li>';
  const anom=d.anomalies||[],anomHot=anom.filter(a=>a.z!=null&&Math.abs(a.z)>=1.5);
  document.getElementById('anomalies').innerHTML=anomHot.map(a=>`<li><b>${esc(a.country)}</b>: ${a.today} ${L('eventos War Map/24 h','War Map events/24 h')} <span class="${a.z>=2?'m6':'m5'}">z=${fmt(a.z)}</span>${a.today<10?' <span class="small">('+L('amostra pequena, ler com cautela','small sample, read with caution')+')</span>':''}</li>`).join('')
   +'<li class="small">'+(anom.length-anomHot.length)+' '+L('países dentro do normal ou com linha de base a formar','countries within normal range or with baseline forming')+'</li>';
