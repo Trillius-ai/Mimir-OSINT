@@ -46,11 +46,12 @@ def test_golden_prob_baseline_unchanged_with_features_and_shadow(monkeypatch):
     expected = {
         "tensao7": (0.639, 0.5, 0.5695),
         "sismo7": (0.753, 0.753, 0.753),
-        "petroleo7": (0.44, 0.30, 0.37),
-        "composto7": (0.41, 0.25, 0.33),
-        "pais1": (0.79, 0.5, 0.645),
-        "guerra7": (0.36, 0.3, 0.33),
-        "drawdown7": (0.75, 0.2, 0.475),
+        # Fase 34: shrinkage 50% para baseline empírica (=constante sem prior)
+        "petroleo7": (0.37, 0.30, 0.335),
+        "composto7": (0.33, 0.25, 0.29),
+        "pais1": (0.645, 0.5, 0.5725),
+        "guerra7": (0.33, 0.3, 0.315),
+        "drawdown7": (0.475, 0.2, 0.3375),
     }
     assert set(issued) == set(expected)
     for topic, (prob, baseline, shadow) in expected.items():
@@ -119,7 +120,7 @@ def _shadow_row(day, **changes):
 
 def _cohort(rows, as_of=None):
     result = calibration(rows, as_of=as_of or START + timedelta(days=900))
-    assert result["evaluation_version"] == EVALUATION_VERSION == 8
+    assert result["evaluation_version"] == EVALUATION_VERSION == 9
     assert result["validated"] is False
     assert result["log_loss_epsilon"] == LOG_LOSS_EPSILON == 1e-6
     return result["cohorts"][0]

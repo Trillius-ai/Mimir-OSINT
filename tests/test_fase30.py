@@ -59,9 +59,9 @@ def test_degraded_emission_and_quota_suspension(monkeypatch):
     issued, candidates = _run(_state(), monkeypatch)
     # Gate degradado: tensao/composto emitem com prob golden inalterada.
     assert issued["tensao7"]["prob"] == 0.639
-    assert issued["composto7"]["prob"] == 0.41
-    assert issued["tensao7"]["model_version"] == 3
-    assert issued["composto7"]["model_version"] == 3
+    assert issued["composto7"]["prob"] == 0.33
+    assert issued["tensao7"]["model_version"] == 4
+    assert issued["composto7"]["model_version"] == 4
     feats = issued["tensao7"]["features"]
     assert feats["quality_coverage"] == 96.2
     assert feats["quality_status"] == "provisional"
@@ -90,9 +90,9 @@ def test_golden_probs_and_versions_non_bumped(monkeypatch):
     state = _state()
     state["tension"]["detail"].update(gdelt_age_hours=2, gdelt_weight_factor=1.0)
     issued, _ = _run(state, monkeypatch, quality=COMPLETE)
-    expected = {"petroleo7": (0.44, 2), "pais1": (0.79, 2), "guerra7": (0.36, 2),
-                "drawdown7": (0.75, 2),
-                "tensao7": (0.639, 3), "composto7": (0.41, 3), "sismo7": (0.753, 3)}
+    expected = {"petroleo7": (0.37, 3), "pais1": (0.645, 3), "guerra7": (0.33, 3),
+                "drawdown7": (0.475, 3),
+                "tensao7": (0.639, 4), "composto7": (0.33, 4), "sismo7": (0.753, 4)}
     assert set(issued) == set(expected)
     for topic, (prob, version) in expected.items():
         assert issued[topic]["prob"] == prob, topic
@@ -132,7 +132,7 @@ def test_degraded_resolution_and_quota_never_resolves_false(monkeypatch):
     quota = by_id["quota30-2026-12-20"]
     assert quota["outcome"] is None and not quota.get("indeterminate")
     # Passada a janela: indeterminada com motivo de suspensão, nunca 0.
-    later = NOW + timedelta(hours=3)
+    later = NOW + timedelta(hours=74)
     monkeypatch.setattr(forecast, "state", state)
     forecast.update_forecasts(later, 60, [], [], [], DEGRADED, quake_complete=True)
     quota = {f["id"]: f for f in state["forecasts"]}["quota30-2026-12-20"]
@@ -182,14 +182,14 @@ def test_calibration_cohorts_split_by_topic_version():
                 "model_version": version, "formula_version": FORMULA_VERSION,
                 "horizon_days": 7, "prob": 0.6, "baseline": 0.5, "outcome": 1,
                 "question": f"{topic}?"}
-    result = calibration([row("tensao7", 2, 0), row("tensao7", 3, 7),
-                          row("petroleo7", 2, 0), row("sismo7", 3, 0)],
+    result = calibration([row("tensao7", 2, 0), row("tensao7", 4, 7),
+                          row("petroleo7", 3, 0), row("sismo7", 4, 0)],
                          as_of=datetime(2027, 2, 1, tzinfo=timezone.utc))
     assert result["validated"] is False
-    assert result["model_versions"]["tensao7"] == 3
+    assert result["model_versions"]["tensao7"] == 4
     assert result["legacy_count"] == 1  # só tensao7 v2 é legacy
-    assert result["groups"]["tensao7"]["model_version"] == 3
-    assert result["groups"]["petroleo7"]["model_version"] == 2
+    assert result["groups"]["tensao7"]["model_version"] == 4
+    assert result["groups"]["petroleo7"]["model_version"] == 3
     assert len([c for c in result["cohorts"] if c["topic"] == "tensao7"]) == 2
     assert all(c["validated"] is False for c in result["cohorts"])
 

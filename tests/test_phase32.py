@@ -60,5 +60,5 @@ def test_ai_budget_abstains_without_reviews():
 
 def test_precision_clock_present():
     result = calibration([], NOW)
-    assert result["evaluation_version"] == 8
+    assert result["evaluation_version"] == 9
     assert result["validated"] is False

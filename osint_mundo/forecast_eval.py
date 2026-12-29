@@ -3,16 +3,18 @@ import math
 from datetime import datetime, timedelta, timezone
 
 MODEL_VERSION = 2
-# Fase 30: versão do modelo por tópico. Só as perguntas cujo regime de
-# emissão/resolução ou definição da taxa mudou sobem para v3 (tensao7 e
-# composto7 passam a emitir/resolver sob degradação declarada; sismo7
-# passa a usar taxa de backfill refrescada com denominador de janela
-# declarada). As restantes ficam em v2: probabilidades, baselines,
-# shadow e coortes existentes não são fragmentadas sem mudança real.
+# Fase 34: probabilidades/baselines mudam (prior empírico Beta +
+# shrinkage; sismo por janelas empíricas; prior do índice sob degradação
+# declarada) e a resolução passa a usar observação arquivada perto do
+# vencimento. Cada tópico afectado sobe de versão: coortes antigas não
+# são misturadas nem reescritas. quota30 aposentada fica em v2.
 TOPIC_MODEL_VERSIONS = {
-    "tensao7": 3, "composto7": 3, "sismo7": 3,
-    "petroleo7": 2, "pais1": 2, "guerra7": 2, "drawdown7": 2, "quota30": 2, "quotarss7": 1,
+    "tensao7": 4, "composto7": 4, "sismo7": 4,
+    "petroleo7": 3, "pais1": 3, "guerra7": 3, "drawdown7": 3,
+    "quota30": 2, "quotarss7": 2,
 }
+RESOLUTION_OBSERVATION_TOLERANCE_HOURS = 12
+RESOLUTION_PROCESSING_GRACE_HOURS = 72
 
 
 def model_version_for(topic):
@@ -37,16 +39,30 @@ def finite(value):
 
 
 def daily_index_prior(rows, now, formula_version):
-    """At most one value per UTC day; only earlier complete observations."""
+    """At most one value per UTC day; earlier complete/degraded observations.
+
+    Fase 34: exigir cobertura 100% fazia daily_n=0 para sempre enquanto
+    a news GDELT estivesse stale, apesar do gate de degradação declarada
+    (cobertura >=90, sem indisponíveis, stale só news) já aceitar esse
+    índice para emitir/resolver. O prior usa o mesmo gate; linhas legacy
+    sem unavailable/degraded são aceites só nesse subconjunto declarado.
+    """
     latest = {}
     for row in rows:
         t = timestamp(row.get("t"))
+        value = row.get("index_observed", row.get("index"))
+        stale = set(row.get("stale") or [])
+        coverage = row.get("coverage")
+        coverage = 100 if coverage is None else coverage
+        degraded_ok = (finite(coverage) and not row.get("unavailable")
+                       and ((coverage == 100 and not stale)
+                            or (90 <= coverage < 100 and stale == {"news"})))
         if (t is None or t >= now or t.date() >= now.date()
-                or row.get("v") != formula_version or not finite(row.get("index"))
-                or row.get("coverage", 100) != 100 or row.get("stale") or row.get("provisional")):
+                or row.get("v") != formula_version or not finite(value)
+                or not degraded_ok):
             continue
         if t.date() not in latest or t > latest[t.date()][0]:
-            latest[t.date()] = (t, row["index"])
+            latest[t.date()] = (t, value)
     return [v for _, v in sorted(latest.values())]
 
 
@@ -74,7 +90,7 @@ def seismic_outcome(forecast, observations):
     windows = []
     for row in observations:
         observed = timestamp(row.get("quake_observed"))
-        if observed is None or observed < start or observed > end + timedelta(hours=2):
+        if observed is None or observed < start or observed > end + timedelta(hours=RESOLUTION_PROCESSING_GRACE_HOURS):
             continue
         for raw in row.get("m6_times") or []:
             event = timestamp(raw)
@@ -100,7 +116,7 @@ MIN_DESCRIPTIVE_WINDOWS = 30
 MIN_DESCRIPTIVE_EACH_OUTCOME = 5
 MIN_REVIEWABLE_WINDOWS = 100
 MIN_REVIEWABLE_EACH_OUTCOME = 10
-EVALUATION_VERSION = 8  # fase 32: relógio de precisão por coorte
+EVALUATION_VERSION = 9  # fase 34: resolução arquivada auditável
 # Fase 29: log loss com clip declarado. Sem clip, uma probabilidade 0/1
 # errada daria infinito e uma única janela dominaria a média; o epsilon
 # faz parte da definição da métrica e é exposto em cada bloco.
@@ -151,13 +167,21 @@ def _outcome_status(f, window, as_of):
     if f.get("indeterminate"):
         return "indeterminate" if outcome is None else "invalid"
     if outcome is None:
-        return "overdue" if as_of > window[1] + timedelta(hours=2) else "open"
+        return "overdue" if as_of > window[1] + timedelta(hours=RESOLUTION_PROCESSING_GRACE_HOURS) else "open"
     if type(outcome) is not int or outcome not in (0, 1):
         return "invalid"
     resolved = timestamp(f.get("resolved_at"))
     if resolved is None:
         return "unverified"
-    if not window[1] <= resolved <= min(as_of, window[1] + timedelta(hours=2)):
+    if not window[1] <= resolved <= min(as_of, window[1] + timedelta(hours=RESOLUTION_PROCESSING_GRACE_HOURS)):
+        return "invalid"
+    observed = timestamp(f.get("resolution_observation_at"))
+    if observed is not None:
+        tolerance = timedelta(hours=RESOLUTION_OBSERVATION_TOLERANCE_HOURS)
+        if not window[1] - tolerance <= observed <= window[1] + tolerance:
+            return "invalid"
+    elif resolved > window[1] + timedelta(hours=2):
+        # Legacy sem observação arquivada só era válido na graça antiga.
         return "invalid"
     return "resolved"
 

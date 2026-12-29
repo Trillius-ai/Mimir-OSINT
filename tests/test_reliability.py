@@ -106,7 +106,7 @@ def test_forecast_waits_for_data_and_marks_overdue_indeterminate(monkeypatch):
     monkeypatch.setattr(forecast, "state", state)
     forecast.update_forecasts(now, 45, [], [], [], {"provisional": True, "stale": ["cyber"]})
     assert not f.get("indeterminate")
-    forecast.update_forecasts(now + timedelta(hours=3), 45, [], [], [], {"provisional": True, "stale": ["cyber"]})
+    forecast.update_forecasts(now + timedelta(hours=73), 45, [], [], [], {"provisional": True, "stale": ["cyber"]})
     assert f["indeterminate"] and f["outcome"] is None
 
 
