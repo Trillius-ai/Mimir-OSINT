@@ -3,7 +3,7 @@ import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from xml.etree import ElementTree
 
 CATS = {
@@ -134,9 +134,47 @@ def safe_url(url):
         return False
 
 
+# Typographic punctuation variants of the same headline (measured
+# 2026-12-30: one UN story listed twice, titles differing only in curly
+# vs straight quotes). Fold them before keying; negation/numbers stay.
+_PUNCT_FOLD = str.maketrans({
+    "‘": "'", "’": "'", "‚": "'", "‛": "'", "´": "'", "`": "'",
+    "“": '"', "”": '"', "„": '"', "‟": '"', "«": '"', "»": '"',
+    "–": "-", "—": "-", "―": "-", "‐": "-", "‑": "-", "−": "-",
+    "…": "...",
+})
+
+
 def title_key(title):
     """Normalize text, without removing negation or numbers."""
-    return " ".join(unicodedata.normalize("NFKC", str(title or "")).casefold().split())
+    text = unicodedata.normalize("NFKC", str(title or "")).casefold()
+    return " ".join(text.translate(_PUNCT_FOLD).split())
+
+
+_TRACKING_PARAMS = {"fbclid", "gclid", "mc_cid", "mc_eid", "ref", "ref_src"}
+
+
+def url_key(url):
+    """Canonical URL identity for dedupe, or None when unsafe.
+
+    Scheme/host case, default ports, fragments, a trailing slash and
+    tracking parameters do not make a new story; path and remaining
+    query still do.
+    """
+    if not safe_url(url):
+        return None
+    p = urlsplit(url)
+    scheme = p.scheme.lower()
+    host = (p.hostname or "").lower()
+    port = p.port
+    if (scheme, port) in (("http", 80), ("https", 443)):
+        port = None
+    netloc = host if port is None else f"{host}:{port}"
+    path = p.path.rstrip("/") or "/"
+    query = urlencode(sorted(
+        (k, v) for k, v in parse_qsl(p.query, keep_blank_values=True)
+        if not k.lower().startswith("utm_") and k.lower() not in _TRACKING_PARAMS))
+    return urlunsplit((scheme, netloc, path, query, ""))
 
 
 def report_reference(row):
@@ -157,12 +195,14 @@ def report_reference(row):
 
 
 def merge_news(primary, secondary, limit=60):
-    """Keep one visible row per title, with links to exact-title copies.
+    """Keep one visible row per story, with links to its other copies.
 
+    A copy is the same normalized title or the same canonical URL
+    (fase 46: the same UN story arrived with curly and straight quotes).
     Do not increase the count used by the legacy risk index for copies of a
     headline. Preserve alternate publication links, bounded per visible row.
     """
-    seen, out = {}, []
+    seen, seen_url, out = {}, {}, []
     # Interleave by domain so the visible cap cannot be filled by the
     # first feed alone (measured 2026-12-25: 43/58 from one domain).
     queues = {}
@@ -178,23 +218,29 @@ def merge_news(primary, secondary, limit=60):
         key = title_key(n.get("title"))
         if not key:
             continue
-        if key not in seen:
+        ukey = url_key(n.get("url"))
+        row = seen.get(key) or (seen_url.get(ukey) if ukey else None)
+        if row is None:
             if len(out) >= limit:
                 continue
             row = dict(n)
             row["alternate_reports"] = []
-            seen[key] = row
             out.append(row)
-        row = seen[key]
+        # Register both identities so a later copy matching either the
+        # title or the URL of any merged copy lands on the same row.
+        seen.setdefault(key, row)
+        if ukey:
+            seen_url.setdefault(ukey, row)
         main = report_reference(row)
-        known = {r["url"] for r in row["alternate_reports"]}
+        known = {url_key(r["url"]) for r in row["alternate_reports"]}
         if main:
-            known.add(main["url"])
+            known.add(url_key(main["url"]))
         for ref in [n, *(n.get("alternate_reports") or [])[:8]]:
             report = report_reference(ref)
-            if report and report["url"] not in known and len(row["alternate_reports"]) < 8:
+            rkey = url_key(report["url"]) if report else None
+            if report and rkey not in known and len(row["alternate_reports"]) < 8:
                 row["alternate_reports"].append(report)
-                known.add(report["url"])
+                known.add(rkey)
     return out
 
 
