@@ -34,3 +34,4 @@ exactos — é a correcção, não uma fonte nova nem removida.
 `tests/test_news.py`: regressão da manchete ONU com aspas diferentes e
 mesmo URL, mesmo URL canónico com títulos diferentes, distinção entre
 histórias/URLs inseguros e preservação de alternate_reports reais.
+Suite non-UI completa: 613 passed; ruff limpo.
